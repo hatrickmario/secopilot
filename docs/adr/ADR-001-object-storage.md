@@ -1,4 +1,4 @@
-# ADR-002 — Almacenamiento de documentos originales
+# ADR-001 — Almacenamiento de documentos originales
 
 **Estado** aceptado para el MVP local · **Fecha de decisión** 2026-11-23
 
