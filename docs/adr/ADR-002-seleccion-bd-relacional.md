@@ -1,4 +1,4 @@
-# ADR-001: Selección de la base de datos relacional para el MVP
+# ADR-002: Selección de la base de datos relacional para el MVP
 
 - **Estado:** Propuesto
 - **Fecha:** 2026-11-26
