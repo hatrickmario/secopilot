@@ -1,318 +1,515 @@
-# ADR-003 — Setup RAG que avanza a la siguiente fase (S5, S2, S1, S7 y propuesta local S8/S9)
+# ADR-003 — Arquitectura RAG para la siguiente fase: S5 con Qdrant server
 
-- **Estado:** Propuesto (para decisión del equipo)
-- **Fecha:** 2026-11-30 (actualizado 2026-12-01 con la validación S9 de S8)
-- **Naturaleza:** PoC **exploratorio y trazable**. No determina elegibilidad legal real ni está listo para producción.
-- **Evidencia:** `results/comparison.md` / `.json` (matriz generada por código), `results/matrices/*.md`,
-  `results/runs/*`, `results/traces/*`, Phoenix (`.data/phoenix/phoenix.db`), `results/tdd/*`.
-  S9 (test v2): `results/comparison_test_v2.md`, `results/comparison_test_v2base.md`, `results/tuning/s9_changes.json`.
+| Campo | Valor |
+|---|---|
+| Estado | **Aceptado** (decisión del equipo, 2026-12-03) |
+| Decisión | Arquitectura **S5** con **Qdrant server** como base de datos vectorial. Alternativa local definida: **LanceDB embebido** (variante S7). |
+| Fechas | Mediciones 2026-11-30 (test v1) y 2026-12-01 (test v2, validación S9). Revisión del ADR 2026-12-03. |
+| Alcance | PoC **exploratorio y trazable**. No determina elegibilidad legal real y no está listo para producción. |
+| Equipo de medición | MacBook M5 Pro, 48 GB de memoria unificada. No se midió en el equipo de 32 GB del encargo. |
 
-## 1. Contexto
-Empresas colombianas necesitan saber si los requisitos de un pliego de SECOP II **les aplican** y si tienen
-**evidencia** para acreditarlos. La salida es una matriz requisito–evidencia–cumplimiento con citas
-verificables, separando hechos de inferencias y escalando a revisión humana cuando corresponde.
-La investigación previa (`../reports/RAG documental SECOP II brechas.md`) recomendó probar S5, S2 y S1, y un
-ADR anterior fijó MariaDB como base estructurada.
+## 0. Resumen ejecutivo
 
-**Muestra:** 3 procesos reales (licitación ONBASE de la CNSC; dos de mínima cuantía, ARC e ISER), 3 empresas
-reales (documentos aportados en otras convocatorias) y entidades sintéticas `SINT-*` rotuladas. 89 documentos,
-83 con capa de texto; 6 PDF escaneados excluidos (OCR fuera de alcance). 2.102 chunks indexados (parent-child)
-o 1.963 (flat). Para S9 se añadieron 2 procesos y 3 empresas sintéticos; el índice pasó a 105 documentos y 2.142
-chunks (`results/indexing.json`; el anterior está en `results/s9_dev/indexing_v1_before_s9.json`).
+**Qué se decide.** La siguiente fase se construye sobre S5:
+- recuperación híbrida local (embeddings bge-m3 + BM25 en español) almacenada en **Qdrant server**;
+- reranker local bge-reranker-v2-m3;
+- reglas deterministas sobre MariaDB;
+- **Claude Haiku 5.5 por API** con salida JSON estricta;
+- verificación de cada cita contra el texto fuente.
 
-**Prioridad de decisión del encargo:** 1) calidad de evidencia y citas, 2) latencia; luego costo y operación.
+**Por qué Qdrant y no la base local.** En el PoC, Qdrant y LanceDB dieron **la misma calidad de recuperación** (recall@5 0,789 en ambos; diferencia de latencia de recuperación 1 ms). La elección no depende de la calidad medida. Depende de lo que exige la siguiente fase:
+- más empresas y más documentos;
+- acceso concurrente de varios usuarios;
+- aislamiento por empresa;
+- soporte del proveedor.
 
-## 2. Alternativas comparadas
-Todas comparten contrato, prompt `judgement-v1.1`, política `policy-v1.1`, capa determinista (SQL parametrizado
-por categoría y por umbrales, comparaciones de números/fechas/vigencias en código, detección de conflictos) y
-verificación de citas por subcadena. Diagramas en `docs/DIAGRAMAS.md`.
+Qdrant es un servidor con API de red, filtros por empresa ya usados en el PoC, modo distribuido y oferta de soporte comercial. LanceDB es una biblioteca dentro del proceso de la aplicación. Esas capacidades de producto vienen de la documentación de cada proveedor: **el PoC no las probó** (§ 2.3).
 
-| | S5 | S2 | S1 | S7 (4.º, añadido) |
-|---|---|---|---|---|
-| Chunking | numeral hijo + sección padre + filas de tabla | numeral con breadcrumb, sin padre | = S5 | = S5 |
-| Denso | bge-m3 local (MPS) | EmbeddingGemma 2 270M (Ollama) | bge-m3 | bge-m3 |
-| Sparse | BM25 nativo Qdrant, Snowball español | FTS LanceDB español | = S5 | FTS LanceDB español |
-| Fusión | convexa, alpha=0,2 (dev); RRF k=60 línea base | RRF por defecto LanceDB | RRF k=60 explícito | convexa alpha=0,2 |
-| Almacén | Qdrant server 1.20.2 | LanceDB 0.41 en proceso | Qdrant server | LanceDB 0.41 en proceso |
-| Reranker | bge-reranker-v2-m3 | ninguno | bge-reranker-v2-m3 | bge-reranker-v2-m3 |
-| LLM | Claude Haiku 5.5 (API) | Qwen3.5-9B MLX, sin razonamiento | Gemma 4 12B QAT | Claude Haiku 5.5 (API) |
-| Tracing | OTel+OpenInference → Phoenix/SQLite + JSONL | OTel → JSONL | OTel+OpenInference → Phoenix + JSONL | = S5 |
+**Valor para el negocio (medido en el PoC, extrapolado donde se indica).**
 
-**Por qué se añadió S7.** Dos hallazgos lo justificaron: (a) S5 lideró en calidad de citas y su principal
-carga operativa es el servidor Qdrant; (b) en test, con reranker, la fusión convexa y RRF dieron recuperación
-idéntica (recall@5 0,789; MRR 0,758 — `results/tuning/s5_fusion_test_comparison.json`), así que la ventaja del
-híbrido nativo del servidor pesa poco. S7 aísla el efecto del almacén cambiando solo Qdrant por LanceDB embebido.
+| Indicador | Resultado S5 | Por qué importa |
+|---|---|---|
+| "Cumple" falsos (declarar que la empresa acredita un requisito cuando no) | **0 en 159 ejecuciones** (51 test v1 + 108 test v2) | Es el error más costoso: lleva a presentar una oferta que será rechazada. |
+| Citas verificadas sobre citas emitidas | **0,994** (v1) / **0,997** (v2) | Cada fila de la matriz se puede auditar contra el documento original. |
+| Exactitud de cumplimiento (acepta escalamiento a humano como válido) | **0,941** (v1, 17 casos) / **0,944** (v2, 36 casos) | Proporción de requisitos con el estado correcto o escalado correctamente. |
+| Latencia por requisito (p50 / p95) | **14,1 s / 29,8 s** (v1) | Unas 2,3 h por pliego de 600 requisitos en serie (extrapolación; no se midió en paralelo). |
+| Costo de API por pliego de 600 requisitos | **≈ USD 1,5** (extrapolado de 51 ejecuciones) | El costo variable es despreciable frente al tiempo del analista. |
+| Memoria en el equipo | ≈ 2–2,5 GB (suma de componentes medidos) | Cabe en el equipo de 32 GB del encargo (estimado, no medido allí). |
 
-## 3. Evidencia (17 casos de test × 3 repeticiones; exploratoria, sin significancia estadística)
+**Qué no se afirma.**
+- Las muestras son pequeñas (17 y 36 casos de test), así que no hay significancia estadística.
+- La salida es una ayuda para un revisor humano, no un dictamen jurídico.
+- Los documentos y el contexto recuperado salen del equipo hacia la API de Anthropic (§ 6).
+
+## 1. Contexto y problema de negocio
+
+Una empresa colombiana que evalúa presentarse a un proceso de SECOP II necesita responder, requisito por requisito, dos preguntas:
+1. ¿Este requisito del pliego **le aplica**?
+2. ¿Tiene **evidencia documental** para acreditarlo?
+
+Hoy esa revisión es manual. Un pliego tiene del orden de 500–700 requisitos, que se cruzan con los documentos de la empresa: RUT, certificados de existencia, estados financieros, experiencia y similares.
+
+El sistema produce una **matriz requisito–evidencia–cumplimiento**. Cada fila tiene:
+- un estado de aplicabilidad;
+- un estado de cumplimiento;
+- citas textuales verificadas contra el documento fuente;
+- separación entre hechos e inferencias;
+- escalamiento a revisión humana cuando la evidencia falta o se contradice.
+
+**Orden de prioridad fijado por el encargo:** 1) calidad de la evidencia y de las citas; 2) latencia; 3) costo y operación.
+
+**Estados de salida**
+- **Aplicabilidad:** `aplica`, `no_aplica`, `requiere_revision`.
+- **Cumplimiento:** `cumple`, `no_cumple`, `evidencia_insuficiente`, `requiere_revision_humana`.
+- **Regla de seguridad:** el LLM propone y una política en código decide. Ningún `cumple` o `no_aplica` llega a la matriz sin una cita verificada que lo respalde.
+
+**Muestra del PoC**
+- **Procesos reales:**
+  - licitación ONBASE de la CNSC;
+  - mínima cuantía de ARC;
+  - mínima cuantía de ISER.
+- **Empresas reales:** 3, con documentos aportados en otras convocatorias.
+- **Datos de prueba:** entidades sintéticas rotuladas `SINT-*`, que no describen empresas reales.
+- **Corpus de la evaluación v1:**
+  - 89 documentos, de los que 83 tienen capa de texto;
+  - 6 PDF escaneados excluidos, porque el OCR queda fuera de alcance;
+  - 2.102 fragmentos indexados.
+- **Validación S9:** se añadieron 2 procesos y 3 empresas sintéticos; el índice pasó a 105 documentos y 2.142 fragmentos.
+- **Base estructurada:** MariaDB, fijada por un ADR anterior. Contiene los hechos tabulados de las empresas: indicadores financieros, fechas y vigencias.
+
+## 2. Decisión
+
+### 2.1 Arquitectura decidida: S5 con Qdrant server
+
+El sistema tiene dos flujos.
+- **Indexación:** se ejecuta por lote cuando se cargan documentos de un proceso o de una empresa.
+- **Consulta:** se ejecuta por cada requisito del pliego.
+
+La base de datos vectorial (Qdrant) es el punto donde ambos flujos se encuentran.
+
+```mermaid
+flowchart TD
+    subgraph ING["Indexación (por lote, al cargar documentos)"]
+        direction TB
+        DOCS["Documentos con capa de texto<br/>pliegos del proceso y documentos de la empresa"] --> CH["Fragmentación parent-child<br/>numeral hijo + sección padre + filas de tabla"]
+        CH --> EMB_I["bge-m3 local en MPS<br/>vector denso de 1.024 dimensiones"]
+        CH --> MAP["Mapa de fragmentos en memoria<br/>texto completo de hijos y padres"]
+    end
+
+    EMB_I -- "upsert: vector + texto + owner_id" --> QD
+    QD[("BASE DE DATOS VECTORIAL<br/>Qdrant server 1.20.2 en contenedor<br/>colección de fragmentos:<br/>· vector denso, distancia coseno<br/>· índice full-text BM25, Snowball español<br/>· índices de payload: owner_id, owner_type, level, doc_id")]
+    DB[("MariaDB 12.3<br/>hechos tabulados de la empresa<br/>usuario de solo lectura")]
+
+    subgraph QRY["Consulta (por requisito)"]
+        direction TB
+        Q["Requisito del pliego + empresa + proceso"] --> RT["Ruteo por categoría<br/>reglas"]
+        RT --> EMB_Q["bge-m3: vector de la consulta"]
+        EMB_Q -- "búsqueda densa<br/>filtro owner_id, 30 candidatos" --> QD
+        RT -- "búsqueda BM25<br/>filtro owner_id, 30 candidatos" --> QD
+        QD --> FU["Fusión convexa<br/>0,2 denso + 0,8 BM25, 20 candidatos"]
+        FU --> RR["Reranker bge-reranker-v2-m3 local<br/>6 fragmentos empresa + 3 del proceso"]
+        RR --> PX["Expansión a sección padre<br/>solo fragmentos del proceso, máx. 2.500 caracteres"]
+        MAP --> PX
+        RT -- "SQL parametrizado" --> DB
+        DB --> DET["Comprobaciones deterministas en código<br/>números, fechas, vigencias, conflictos"]
+        PX --> LLM["Claude Haiku 5.5 por API<br/>JSON Schema estricto"]
+        DET --> LLM
+        LLM --> VER["Verificación de citas por subcadena<br/>contra el texto fuente"]
+        MAP --> VER
+        VER --> POL["Política de abstención<br/>el código decide el estado final"]
+        DET --> POL
+        POL --> OUT["Fila de la matriz<br/>estado + evidencia tipada + citas verificadas"]
+    end
+
+    OUT --> TR["Trazas OTel + OpenInference<br/>Phoenix sobre SQLite y JSONL"]
+
+    classDef vdb fill:#E1F5EE,stroke:#0F6E56,stroke-width:3px,color:#085041
+    classDef sdb fill:#E6F1FB,stroke:#185FA5,color:#0C447C
+    classDef api fill:#FAEEDA,stroke:#854F0B,color:#633806
+    class QD vdb
+    class DB sdb
+    class LLM api
+```
+
+### 2.2 Componentes y parámetros congelados
+
+Los valores de esta tabla son los que se midieron en test. Cambiar cualquiera de ellos exige volver a medir.
+
+| Componente | Elección | Parámetros |
+|---|---|---|
+| Base de datos vectorial | **Qdrant server 1.20.2** (imagen `qdrant/qdrant:v1.20.2`, un nodo) | Una colección; vector `dense` de 1.024 dimensiones con distancia coseno; índice full-text con tokenizer `word`, minúsculas, ASCII folding, stopwords y stemmer Snowball en español, con `scoring=True` (BM25 en el servidor); índices de payload `owner_id`, `owner_type`, `level`, `doc_id` |
+| Aislamiento por empresa / proceso | Filtro `owner_id` en cada búsqueda | Ninguna búsqueda devuelve fragmentos de otra empresa |
+| Fragmentación | Parent-child | Numeral hijo, sección padre y filas de tabla como fragmentos propios |
+| Embeddings | BAAI/bge-m3 (licencia MIT), local en MPS | Sin prefijos |
+| Recuperación híbrida | Dos búsquedas en Qdrant y fusión convexa en código | 30 candidatos por rama; peso denso alpha = 0,2, ajustado solo con dev; 20 candidatos tras la fusión |
+| Reranker | bge-reranker-v2-m3, local | 6 fragmentos de la empresa y 3 del proceso pasan al LLM |
+| Contexto del proceso | Expansión a la sección padre | Máximo 2.500 caracteres por padre |
+| Hechos estructurados | MariaDB 12.3 | SQL parametrizado por categoría y umbral; usuario de solo lectura |
+| Generación | **Claude Haiku 5.5 por API** (`claude-haiku-5-5`) | Salida estricta con JSON Schema; esfuerzo `medium`; 1 reintento si el JSON es inválido; prompt `judgement-v1.2` |
+| Control | Verificación de citas por subcadena y política `policy-v1.2` | Una cita cuyo texto no aparece en el fragmento se descarta |
+| Trazabilidad | OpenTelemetry + OpenInference | Phoenix (SQLite) y JSONL por ejecución |
+
+**Por qué salida JSON estricta.** Se usa por formato, no por rendimiento: el código necesita leer campos fijos de la respuesta (estados, citas con fragmento y texto, IDs de hechos) para verificar citas y aplicar la política de forma determinista. "Estricta" significa que la API restringe la generación al JSON Schema del contrato. En S5 dio JSON válido al primer intento en el 100 % de las ejecuciones, sin reintentos; S2, sin esa garantía, tuvo 22 % de JSON inválido. El esquema garantiza la forma de la respuesta, no que su contenido sea correcto; eso lo controlan la verificación de citas y la política.
+
+`policy-v1.2` y `judgement-v1.2` son los cambios S9 adoptados. Se describen en § 4.3 y en test v2 no empeoraron a S5.
+
+### 2.3 Por qué Qdrant server es la base de datos vectorial
+
+**Lo que el PoC midió.** Qdrant no tiene desventaja de calidad frente a LanceDB:
+
+| Medida (test v1, 17 casos × 3 repeticiones) | Qdrant (S5) | LanceDB (S7) |
+|---|---|---|
+| Recall@5 / MRR / nDCG@10 | 0,789 / 0,758 / 0,726 | 0,789 / 0,758 / 0,727 |
+| Latencia de recuperación p50 | 16 ms | 15 ms |
+| Exactitud de cumplimiento, repetición 0 / todas las repeticiones | 0,941 / 0,941 | 0,941 / 0,922 |
+| Consistencia de etiquetas entre repeticiones | 0,941 | 0,882 |
+| Precisión de citas | 0,994 | 0,994 |
+| Tiempo de indexación (2.142 fragmentos, embeddings incluidos) | 117 s | 134 s |
+| Memoria del almacén | 359 MiB (contenedor) | dentro del proceso de la aplicación |
+| Servicios que operar | Qdrant, MariaDB, Phoenix, API | MariaDB, Phoenix, API |
+
+Las diferencias en exactitud y consistencia entre repeticiones vienen del LLM, no del almacén: la recuperación es idéntica. Están dentro del ruido de una muestra de 17 casos.
+
+**Lo que la siguiente fase requiere y Qdrant ofrece.** Esto sale de la documentación de Qdrant. **No se probó en el PoC:**
+
+1. **Escala en documentos.**
+   - Modo distribuido con fragmentación de colecciones (sharding) y réplicas.
+   - Snapshots para respaldo y restauración.
+   - El índice crece sin cambiar el código de la aplicación.
+2. **Escala en empresas.**
+   - El aislamiento por `owner_id` ya funciona en el PoC.
+   - Qdrant documenta un índice de payload marcado como tenant para optimizar colecciones con muchos inquilinos.
+   - También documenta sharding definido por el usuario, para separar inquilinos grandes.
+3. **Varios usuarios y procesos.** Es un servicio con API REST y gRPC: varias instancias de la aplicación leen y escriben el mismo índice sin compartir archivos.
+4. **Soporte.** Qdrant ofrece servicio gestionado y soporte comercial. LanceDB también tiene oferta comercial, pero **no se evaluó**; lo medido fue LanceDB OSS embebido.
+
+**Orden de magnitud del almacenamiento (cálculo, no medición).**
+- Un vector de 1.024 dimensiones en float32 ocupa 4 KiB.
+- 2.142 fragmentos ≈ 8,4 MiB de vectores.
+- 1 millón de fragmentos ≈ 3,9 GiB de vectores, sin contar el índice HNSW, el payload ni el índice full-text.
+
+**Costo de esta elección frente a la alternativa local.** Hay que operar un servicio más: contenedor, volumen persistente, actualizaciones y respaldo. Al nivel de calidad medido, ese es el único costo.
+
+## 3. Alternativa de base de datos local: LanceDB embebido (variante S7)
+
+### 3.1 Qué es y qué cambia
+
+S7 es **la misma arquitectura S5 con un único cambio**: Qdrant server se reemplaza por LanceDB 0.41 embebido. LanceDB es una biblioteca dentro del proceso Python de la aplicación que guarda el índice en archivos Lance en el disco local. No hay servicio de red.
+
+Todo lo demás es idéntico:
+- fragmentos;
+- bge-m3;
+- peso denso 0,2;
+- reranker;
+- expansión a padre;
+- MariaDB;
+- prompt;
+- política;
+- Claude Haiku 5.5.
+
+```mermaid
+flowchart TD
+    subgraph APP["Proceso de la aplicación (Python, un solo equipo)"]
+        direction TB
+        CH["Fragmentación parent-child"] --> EMB["bge-m3 local en MPS"]
+        EMB -- "add: vector + texto + owner_id" --> LDB
+        LDB[("BASE DE DATOS VECTORIAL LOCAL<br/>LanceDB 0.41 embebido<br/>archivos Lance en disco local<br/>· vector denso<br/>· índice FTS, español con stemming<br/>· filtro owner_id")]
+        Q["Requisito + empresa + proceso"] --> EMBQ["bge-m3: vector de la consulta"]
+        EMBQ -- "búsqueda densa" --> LDB
+        Q -- "búsqueda FTS" --> LDB
+        LDB --> FU["Fusión convexa 0,2 / 0,8"]
+        FU --> RR["Reranker bge-reranker-v2-m3"]
+        RR --> PX["Expansión a sección padre"]
+    end
+    DB[("MariaDB 12.3<br/>hechos tabulados")] --> DET["Comprobaciones deterministas"]
+    PX --> LLM["Claude Haiku 5.5 por API"]
+    DET --> LLM
+    LLM --> VER["Verificación de citas + política"]
+    VER --> OUT["Fila de la matriz"]
+    QDX[("Qdrant server<br/>no se despliega")]
+
+    classDef vdb fill:#E1F5EE,stroke:#0F6E56,stroke-width:3px,color:#085041
+    classDef sdb fill:#E6F1FB,stroke:#185FA5,color:#0C447C
+    classDef api fill:#FAEEDA,stroke:#854F0B,color:#633806
+    classDef off fill:#F1EFE8,stroke:#888780,color:#444441,stroke-dasharray: 4 3
+    class LDB vdb
+    class DB sdb
+    class LLM api
+    class QDX off
+```
+
+### 3.2 Cuándo usar la alternativa local
+
+Se usa LanceDB **solo si se cumplen las cuatro condiciones**. Si falla una, se usa Qdrant.
+
+```mermaid
+flowchart TD
+    A{"¿Una sola instancia de la aplicación<br/>lee y escribe el índice?"} -- No --> QD["Qdrant server"]
+    A -- Sí --> B{"¿Un solo usuario a la vez<br/>(sin acceso concurrente)?"}
+    B -- No --> QD
+    B -- Sí --> C{"¿Volumen ≤ 2.142 fragmentos medidos,<br/>o se re-midió recuperación y latencia<br/>con el volumen real?"}
+    C -- No --> QD
+    C -- Sí --> D{"¿Se acepta operar sin<br/>soporte del proveedor del almacén?"}
+    D -- No --> QD
+    D -- Sí --> L["LanceDB embebido (S7)"]
+
+    classDef q fill:#E1F5EE,stroke:#0F6E56,color:#085041
+    classDef l fill:#E6F1FB,stroke:#185FA5,color:#0C447C
+    class QD q
+    class L l
+```
+
+Casos típicos que cumplen las cuatro condiciones:
+- un analista que trabaja en su portátil;
+- una demostración sin conexión a servicios internos;
+- un entorno sin Docker.
+
+### 3.3 Qué se gana y qué se pierde
+
+| | Qdrant server (decidido) | LanceDB embebido (alternativa) |
+|---|---|---|
+| Calidad de recuperación medida | Igual | Igual |
+| Servicios a operar | +1 (contenedor Qdrant) | 0 adicionales |
+| Varios usuarios o procesos sobre el mismo índice | Sí, por API de red | No previsto en el modo embebido; exige almacenamiento compartido y coordinar escrituras (no probado) |
+| Escalado horizontal | Modo distribuido documentado (no probado) | No aplica al modo embebido |
+| Aislamiento por empresa | Filtro `owner_id` en el servidor (probado); índice tenant documentado | Filtro `owner_id` en la consulta (probado) |
+| BM25 en español | Nativo, Snowball español (probado) | FTS en español con stemming (probado) |
+| Soporte | Comercial disponible | OSS medido; oferta comercial no evaluada |
+
+### 3.4 Costo de cambiar entre ambas
+
+- El código ya tiene los dos almacenes detrás de la misma interfaz: búsqueda densa, búsqueda léxica y filtro por propietario.
+- Elegir uno u otro es un parámetro de configuración (`store_kind = qdrant | lance`).
+- Cambiar de almacén exige **reindexar**: 117–134 s para 2.142 fragmentos en el equipo medido.
+- No hay migración de datos entre formatos, porque el índice se reconstruye desde los documentos.
+
+## 4. Alternativas evaluadas y por qué no se eligen
+
+### 4.1 Setups comparados
+
+Todos los setups comparten:
+- el contrato de salida;
+- la capa determinista (SQL parametrizado; comparación de números, fechas y vigencias en código; detección de conflictos);
+- la verificación de citas por subcadena.
+
+S1, S2, S5 y S7 se midieron con `judgement-v1.1` y `policy-v1.1`.
+
+| | S5 (decidido) | S7 (alternativa local de BD) | S1 | S2 | S8 / S8F |
+|---|---|---|---|---|---|
+| Base de datos vectorial | Qdrant server | LanceDB embebido | Qdrant server | LanceDB embebido | LanceDB embebido |
+| Fragmentación | parent-child | = S5 | = S5 | numeral con ruta de títulos, sin padre | = S5 |
+| Embedding | bge-m3 | bge-m3 | bge-m3 | EmbeddingGemma 2 270M | bge-m3 |
+| Léxico | BM25 Qdrant, español | FTS LanceDB, español | = S5 | FTS LanceDB, español | = S7 |
+| Fusión | convexa 0,2 | convexa 0,2 | RRF k=60 | RRF por defecto de LanceDB | convexa 0,2 |
+| Reranker | bge-reranker-v2-m3 | = S5 | = S5 | ninguno | = S5 |
+| LLM | Claude Haiku 5.5 API | = S5 | Gemma 4 12B QAT local | Qwen3.5-9B MLX local | qwen3.8 27B MLX local (S8 con razonamiento; S8F sin él) |
+| Citas | por texto | por texto | por texto | por texto | por referencia: el LLM da fragmento y número de frase, y el código copia el texto |
+
+### 4.2 Evidencia principal (test v1: 17 casos × 3 repeticiones)
 
 | Dimensión | S5 | S7 | S1 | S2 |
 |---|---|---|---|---|
-| Recall@5 / MRR / nDCG@10 (por spans) | 0,789 / 0,758 / 0,726 | 0,789 / 0,758 / 0,727 | 0,789 / 0,758 / 0,736 | 0,737 / 0,744 / 0,704 |
-| Recall de spans en el contexto del LLM | 0,667 | 0,698 | 0,667 | 0,760 |
-| **Precisión de citas (verificadas/total)** | **0,994** | **0,994** | 0,714 | 0,697 |
+| Recall@5 / MRR / nDCG@10 | 0,789 / 0,758 / 0,726 | 0,789 / 0,758 / 0,727 | 0,789 / 0,758 / 0,736 | 0,737 / 0,744 / 0,704 |
+| **Precisión de citas** | **0,994** | **0,994** | 0,714 | 0,697 |
 | Cobertura de spans esperados por citas verificadas | 0,573 | 0,552 | 0,479 | 0,469 |
-| Afirmaciones sin respaldo que llegaron a la matriz | 0 | 0 | 0 | 0 |
-| Exactitud aplicabilidad (rep 0) | 0,941 | 0,941 | 0,882 | 0,824 |
-| **Exactitud cumplimiento (acepta alternativas)** | **0,941** | **0,941** | 0,765 | 0,706 |
+| Exactitud de aplicabilidad (rep. 0) | 0,941 | 0,941 | 0,882 | 0,824 |
+| **Exactitud de cumplimiento (rep. 0)** | **0,941** | **0,941** | 0,765 | 0,706 |
 | Exactitud estricta (etiqueta exacta) | 0,588 | 0,588 | 0,647 | 0,529 |
 | **"Cumple" falsos** | **0** | **0** | 1 (T07) | 1 (T14) |
-| Abstención: acuerdo / precisión / recall | 0,765 / 0,70 / 0,875 | 0,765 / 0,70 / 0,875 | 0,765 / 0,83 / 0,625 | 0,706 / 0,80 / 0,50 |
-| Consistencia de etiquetas entre repeticiones | 0,941 | 0,882 | 1,000 | 0,882 |
-| Identificación de requisitos P / R / F1 (4 secciones) | 0,91 / 1,00 / 0,95 | 0,83 / 1,00 / 0,89 | 0,94 / 0,95 / 0,94 | 0,98 / 0,66 / 0,75 |
+| Abstención: precisión / recall | 0,70 / 0,875 | 0,70 / 0,875 | 0,83 / 0,625 | 0,80 / 0,50 |
+| Consistencia entre repeticiones | 0,941 | 0,882 | 1,000 | 0,882 |
+| Identificación de requisitos F1 | 0,95 | 0,89 | 0,94 | 0,75 |
 | JSON válido al primer intento | 1,000 | 1,000 | 1,000 | 0,784 |
-| Latencia extremo a extremo p50 / p95 | **14,1 s / 29,8 s** | **13,8 s / 24,1 s** | 44,8 s / 69,1 s | 30,8 s / 125,0 s |
-| — generación p50 / reranking p50 / recuperación p50 | 11,4 s / 2,4 s / 16 ms | 11,3 s / 2,4 s / 15 ms | 41,3 s / 3,3 s / 16 ms | 30,7 s / — / 15 ms |
-| Arranque en frío (1.ª llamada) | 9,4 s | 16,3 s | 58,3 s | 34,0 s |
-| Memoria (estimada por suma de componentes medidos) | ≈ 2–2,5 GB | ≈ 2 GB | ≈ 10 GB | ≈ 10 GB |
-| Costo API por requisito / extrapolado a 600 requisitos | USD 0,0025 / 1,49 | USD 0,0025 / 1,50 | 0 (local) | 0 (local) |
-| Cómputo local por requisito (e2e) | 14,7 s | 13,9 s | 44,0 s | 49,4 s |
-| Juez (1-5): fidelidad / citas / cumplimiento / abstención / utilidad | 4,12 / 3,88 / 4,47 / 4,24 / 4,06 | 4,12 / 3,88 / 4,41 / 4,18 / 4,00 | 3,71 / 3,59 / 3,94 / 3,94 / 3,65 | 3,29 / 3,24 / 3,71 / 3,47 / 2,76 |
-| Juez: "inferencia presentada como hecho" (filas) | 8 | 8 | 6 | 11 |
-| Servicios a operar | Qdrant, MariaDB, Phoenix, API | MariaDB, Phoenix, API | Qdrant, MariaDB, Phoenix, Ollama | MariaDB, Ollama |
+| Latencia e2e p50 / p95 | **14,1 s / 29,8 s** | **13,8 s / 24,1 s** | 44,8 s / 69,1 s | 30,8 s / 125,0 s |
+| Tiempo por pliego de 600 requisitos en serie (extrapolación de p50) | ≈ 2,3 h | ≈ 2,3 h | ≈ 7,5 h | ≈ 5,1 h |
+| Costo API por pliego de 600 requisitos | ≈ USD 1,5 | ≈ USD 1,5 | 0 | 0 |
+| Memoria estimada | ≈ 2–2,5 GB | ≈ 2 GB | ≈ 10 GB | ≈ 10 GB |
+| Juez (1–5): fidelidad / citas / cumplimiento / utilidad | 4,12 / 3,88 / 4,47 / 4,06 | 4,12 / 3,88 / 4,41 / 4,00 | 3,71 / 3,59 / 3,94 / 3,65 | 3,29 / 3,24 / 3,71 / 2,76 |
 
-Notas de lectura: la memoria proviene de `results/memory_probe.txt` (el muestreo por RSS no captura la memoria
-Metal/MLX). S7 produjo **las mismas etiquetas que S5 en los 17 casos**. La concordancia del juez con la métrica
-determinista de cumplimiento fue 0,94 (S5, S2) y 0,88 (S7, S1). Las notas del juez son de la re-ejecución
-conjunta de los seis setups (ver § 8); difieren de la primera en ≤ 0,12 y el orden no cambió. Costo total de API
-del PoC: ≈ USD 4,5 (generación 0,32 + juez 1,62 en la primera corrida + 2,59 en la re-ejecución + un juicio
-parcial interrumpido).
+**Conclusión de la tabla.** S5, S7 y S1 tienen la misma recuperación, así que la diferencia de calidad la explica el generador. El LLM por API:
+- cita bien 99,4 % de las veces, frente a ~70 % de los LLM locales;
+- no dio ningún "cumple" falso;
+- es ~3 veces más rápido.
 
-## 3 bis. 5.º setup: S8, 100 % local (añadido; detalle en `docs/PROPUESTA-S8.md`)
-Objetivo del encargo: una arquitectura **solo local** en el M5 Pro de 48 GB, con el LLM usando < 50 % de la
-memoria (< 24 GB), que iguale o supere a S5. Diseño: recuperación de S7 sin cambios + **citas por referencia**
-(el LLM devuelve alias de fragmento y números de frase; el código copia el texto exacto) + LLM MLX más capaz
-elegido **solo con dev** entre cuatro candidatos: `qwen3.8:27b-mlx` (NVFP4, 22 GB en `ollama ps`) con
-razonamiento (`think=true`). Criterios de éxito fijados antes de test; ablación S8F (`think=false`) declarada
-antes de test.
+### 4.3 Setup 100 % local (S8) y su validación S9
 
-| Test (17 × 3) | S8 (congelado) | S8F (ablación) | S5 |
+**Objetivo.** S8 buscaba una arquitectura sin API en el equipo de 48 GB, con un LLM de menos de 24 GB, que igualara a S5.
+
+**Diseño**
+- Recuperación de S7.
+- Citas por referencia.
+- `qwen3.8:27b-mlx`, que ocupa 22 GB según `ollama ps`.
+- El modelo se eligió solo con dev, entre cuatro candidatos.
+
+**Resultado en test v1**
+
+| Medida | S8 | S8F | S5 |
 |---|---|---|---|
-| Exactitud cumplimiento rep 0 (umbral ≥ 0,88) | **0,765** | 0,882 | 0,941 |
-| "Cumple" falsos | 0 | 0 | 0 |
-| Precisión de citas / citas alteradas | 1,000 / 0 % | 1,000 / 0 % | 0,994 / 0,6 % |
-| Cobertura de spans por citas verificadas | **0,677** | 0,656 | 0,573 |
-| Juez: cumplimiento / calidad de citas / utilidad | 4,12 / 3,65 / 3,47 | 4,35 / 4,00 / 3,47 | 4,47 / 3,88 / 4,06 |
-| Consistencia entre repeticiones | 0,765 | 0,882 | 0,941 |
-| Identificación de requisitos F1 | 0,85 | 0,75 | 0,95 |
-| Latencia e2e p50 / p95 | 176 s / 410 s | 66 s / 93 s | 14 s / 30 s |
-| Memoria LLM / memoria libre mínima del sistema | 22 GB / 4,2 GB | 22 GB / 4,7 GB | API / 19,9 GB |
+| Exactitud de cumplimiento | 0,765 | 0,882 | 0,941 |
+| Latencia p50 | 176 s | 66 s | 14 s |
+| Precisión de citas | 1,000 | 1,000 | 0,994 |
 
-**Resultado:** S8 congelado **no cumple** los criterios (exactitud y juez de cumplimiento bajo umbral; el
-razonamiento que ganó en 6 casos dev no generalizó). S8F cumple todos los criterios bloqueantes, pero no puede
-elegirse con este mismo test y sigue por debajo de S5 en exactitud, utilidad, abstención, identificación de
-requisitos y latencia (~4,7×). Hallazgo transferible: **las citas por referencia eliminaron las citas alteradas
-y dieron la mayor cobertura de spans del PoC**, sin depender del LLM.
+- S8 no cumplió los criterios fijados antes de test.
+- S8F cumplió los criterios bloqueantes, pero se eligió después de ver test.
 
-**Validación S9 (`docs/PROPUESTA-S9.md`).** Sobre el diagnóstico de S8 (el LLM local trataba lo desconocido como
-negativo) se implementaron: un conjunto de evaluación nuevo (v2: 25 dev, 36 test), guardas epistémicas en la
-política (`policy-v1.2`), nulos explícitos y reglas de mundo abierto en el prompt (`judgement-v1.2`) y un canal de
-recuperación de exenciones. En dev (regla fijada antes de medir) se adoptaron las guardas y los nulos y se
-rechazó el canal de exenciones (+2 casos en S8, −2 en S5). Test v2 con la configuración congelada (36 × 3):
+**Cambios S9.** El diagnóstico fue que el LLM local trataba un dato desconocido como un dato negativo. Se probaron cuatro cambios, ajustados solo con dev:
+1. **Conjunto de evaluación v2:** 25 casos de dev y 36 de test, con datos `SINT-*`.
+2. **Guardas epistémicas (`policy-v1.2`):**
+   - (a) un `no_aplica` exige una cita verificada de aplicabilidad y no puede apoyarse en un dato ausente, salvo que haya lenguaje explícito de exclusión;
+   - (b) un `no_cumple` sin comprobación determinista fallida y sin cita de incumplimiento pasa a `evidencia_insuficiente`;
+   - (c) una aplicabilidad dudosa lleva el cumplimiento a `requiere_revision_humana`.
+3. **Nulos explícitos (`judgement-v1.2`):** el dato ausente se muestra como "NO CONSTA", con reglas de mundo abierto.
+4. **Canal de exenciones:** una segunda búsqueda de lenguaje de exclusión.
 
-| Test v2 (36 × 3) | S8 + cambios | S5 + cambios | S5 sin cambios | Umbral S9 para S8 |
+Se adoptaron 2 y 3. Se rechazó 4, que dio +2 casos en S8 y −2 en S5 en dev.
+
+**Resultado en test v2 (36 casos × 3 repeticiones, configuración congelada)**
+
+| Medida | S8 + cambios | S5 + cambios | S5 sin cambios | Criterio para S8 |
 |---|---|---|---|---|
-| Exactitud conjunta aplicabilidad + cumplimiento (rep 0) | 32/36 | 34/36 | 34/36 | ≥ 33/36 ❌ |
-| Exactitud cumplimiento, todas las repeticiones | 0,944 | 0,981 | 0,954 | — |
-| Exactitud estricta (rep 0) | **0,667** | 0,556 | 0,556 | ≥ S5 ✅ |
+| Exactitud conjunta aplicabilidad + cumplimiento (rep. 0) | 32/36 | 34/36 | 34/36 | ≥ 33/36 ❌ |
+| Exactitud de cumplimiento, todas las repeticiones | 0,944 | 0,981 | 0,954 | — |
 | "Cumple" falsos | 0 | 0 | 0 | 0 ✅ |
-| Abstención recall / precisión | 0,933 / **0,667** | 1,0 / 0,577 | 1,0 / 0,577 | ≥ 0,80 / ≥ 0,65 ✅ |
-| Precisión de citas / cobertura de spans | **1,000 / 0,886** | 0,997 / 0,829 | 0,991 / 0,819 | ≥ 0,95 / ≥ S5 ✅ |
-| Juez: fidelidad / cumplimiento / calidad de citas | 4,08 / 4,50 / 4,44 | 4,28 / 4,44 / 4,53 | 4,25 / 4,42 / 4,53 | ≥ S5 − 0,2 ✅ (fidelidad por 0,006) |
-| Identificación de requisitos (recall)* | 0,858 | 0,95 | 0,908 | ≥ 0,95 ❌ |
+| Precisión de citas / cobertura de spans | 1,000 / 0,886 | 0,997 / 0,829 | 0,991 / 0,819 | ≥ 0,95 / ≥ S5 ✅ |
+| Identificación de requisitos (recall)¹ | 0,858 | 0,95 | 0,908 | ≥ 0,95 ❌ |
 | Consistencia entre repeticiones | 0,806 | 0,889 | 0,917 | ≥ 0,88 ❌ |
-| Latencia e2e p50 / p95 | 121 s / 246 s | 11 s / 19 s | 10 s / 19 s | ≤ 40 s / ≤ 60 s ❌ (no bloqueante) |
-| Memoria LLM / memoria libre mínima | 21 GB / 7,7 GB | API / 9,7 GB** | API / 9,3 GB | < 24 GB ✅ / ≥ 10 GB ❌ (no bloqueante) |
+| Latencia e2e p50 / p95 | 121 s / 246 s | 11 s / 19 s | 10 s / 19 s | ≤ 40 s / ≤ 60 s ❌ |
+| Memoria del LLM / memoria libre mínima | 21 GB / 7,7 GB | API / 9,7 GB² | API / 9,3 GB | < 24 GB ✅ / ≥ 10 GB ❌ |
 
-\* Se mide sobre las mismas 4 secciones de pliego que en v1, no sobre los casos nuevos.
-\*\* El modelo local de la fase dev seguía cargado en memoria durante esta corrida (S5 no lo usa).
+¹ Se mide sobre las mismas 4 secciones de pliego que en v1.
+² El modelo local de la fase dev seguía cargado durante esta corrida; S5 no lo usa.
 
-**Resultado S9:** S8 **sigue sin cumplir** (3 criterios bloqueantes). Supera a S5 en exactitud estricta,
-precisión de abstención y citas, y la brecha de cumplimiento baja de 0,18 (v1) a 0,056 (v2; tests distintos, no
-directamente comparables). Los cambios no perjudican a S5 (diferencias de 1–3 filas de 108, dentro del ruido).
-Un error de S8 (NT32) lo causó la guarda (b) al depender de las etiquetas `supports` del LLM (ver § 7).
-S8F (`think=false`) no se volvió a medir en v2.
+**Conclusión.** S8 sigue sin cumplir tres criterios bloqueantes y tarda unas 11 veces más que S5 (≈ 20 h por pliego de 600 requisitos en serie). Deja menos de 8 GB libres en 48 GB, así que no cabe en el equipo de 32 GB del encargo.
 
-## 4. Decisión propuesta
-**Avanza la arquitectura S5**: recuperación local (bge-m3 + BM25 en español + reranker bge-reranker-v2-m3),
-capa determinista sobre MariaDB y Claude Haiku 5.5 por API con salida estructurada estricta y verificación de
-citas. **Para la siguiente fase se recomienda desplegarla en su variante S7 (LanceDB embebido en lugar de Qdrant
-server)**, porque en esta muestra iguala a S5 en todas las métricas de decisión y elimina un servicio.
-El 5.º setup, S8 (100 % local), **no cambia esta decisión**: queda como respaldo local si la API no pudiera
-usarse (§ 3 bis). Qué variante (S8 con razonamiento o S8F sin él) debe confirmarse en un test nuevo: S8F cumplió
-en v1 pero no se midió en v2, y S8 con los cambios S9 no cumple en v2.
-La validación S9 (guardas epistémicas y nulos explícitos, test v2 de 36 casos) acercó S8 a S5 (cumplimiento
-0,889 frente a 0,944; sin "cumple" falsos; mejor exactitud estricta, abstención y citas), pero **S8 sigue sin
-cumplir**: falla exactitud conjunta (−2 casos frente a −1 permitido), recall de identificación de requisitos
-(0,858) y consistencia (0,806); latencia p50 121 s. Detalle: § 3 bis y `docs/PROPUESTA-S9.md` § 8.
+S8 queda como **contingencia** únicamente si una restricción de confidencialidad prohíbe usar la API. Esa contingencia es independiente de la elección de base de datos: S8 funciona igual sobre Qdrant o sobre LanceDB.
 
-### 4.1 Arquitectura medida: S5 (igual al diagrama de `docs/DIAGRAMAS.md`)
+### 4.4 Por qué no se eligen
 
-```mermaid
-flowchart TD
-    Q["Requisito del pliego + empresa + proceso"] --> R["Ruteo por categoría: reglas"]
-    R --> DB[("MariaDB 12.3: SQL parametrizado, usuario solo lectura")]
-    R --> E["bge-m3 local: embedding de la consulta"]
-    E --> D["Qdrant 1.20: rama densa, filtro owner_id"]
-    R --> S["Qdrant 1.20: BM25 nativo Snowball español, filtro owner_id"]
-    D --> F["Fusión convexa alpha ajustado en dev; RRF k60 como línea base"]
-    S --> F
-    F --> RR["bge-reranker-v2-m3 local en MPS"]
-    RR --> P["Expansión a sección padre en ámbito del proceso"]
-    DB --> C["Comprobaciones deterministas y detección de conflictos"]
-    P --> L["Claude Haiku 5.5 por API: JSON Schema estricto"]
-    C --> L
-    L --> V["Verificación de citas por subcadena"]
-    V --> PO["Política de abstención y control de afirmaciones sin respaldo"]
-    PO --> M["Fila de la matriz con evidencia tipada"]
-    M --> T["OTel + OpenInference: Phoenix SQLite y JSONL; juez y métricas"]
-```
+- **S7 (LanceDB):** iguala a S5 en calidad. No es la opción principal por lo explicado en § 2.3. Es la alternativa local definida en § 3.
+- **S1 (todo local con Gemma 4 12B):**
+  - 29 % de citas alteradas o inventadas (el verificador las descartó todas);
+  - un "cumple" falso (T07);
+  - referencias a IDs de hechos inexistentes en 18 de 51 ejecuciones;
+  - ~45 s por requisito.
+- **S2 (embebido mínimo):**
+  - peor calidad (citas 0,697, cumplimiento 0,706);
+  - un "cumple" falso (T14);
+  - 22 % de JSON inválido al primer intento;
+  - colas de 125 s.
+- **S8 / S8F (local con LLM de 27B):** ver § 4.3.
 
-### 4.2 Arquitectura recomendada para la siguiente fase: S5 desplegado con LanceDB (variante S7)
+## 5. Condiciones que revocan esta decisión
 
-Se mantiene todo el flujo de S5; solo el índice vectorial cambia de Qdrant server a LanceDB embebido en el
-proceso. En esta muestra S7 dio las mismas etiquetas que S5 en los 17 casos de test v1 y opera un servicio menos.
-S8 (100 % local) queda fuera del flujo principal, como respaldo si la API no pudiera usarse.
-
-```mermaid
-flowchart TD
-    subgraph ARQ["Arquitectura S5 (recomendada)"]
-        direction TB
-        IDX_OLD[("Qdrant server<br/>medido en S5")] -. "se sustituye por" .-> IDX_NEW[("LanceDB embebido<br/>despliegue S7")]
-        IDX_NEW --> RET["Recuperación híbrida local<br/>bge-m3 + BM25 español, fusión convexa alpha 0,2"]
-        RET --> RR["Reranker local<br/>bge-reranker-v2-m3"]
-        RR --> LLM["Claude Haiku 5.5 por API<br/>JSON Schema estricto"]
-        DB[("MariaDB<br/>hechos deterministas")] --> LLM
-        LLM --> VER["Verificación de citas<br/>+ política de abstención"]
-        DB --> VER
-        VER --> OUT["Matriz requisito–evidencia–cumplimiento<br/>con citas verificadas"]
-    end
-    S8["Respaldo: S8 / S8F 100 % local<br/>qwen3.8 27B MLX, sin API<br/>solo si la API no puede usarse"] -. "sustituye al LLM" .-> LLM
-
-    classDef rec fill:#E1F5EE,stroke:#0F6E56,color:#085041
-    classDef old fill:#F1EFE8,stroke:#888780,color:#444441,stroke-dasharray: 4 3
-    classDef alt fill:#FAECE7,stroke:#993C1D,color:#712B13,stroke-dasharray: 4 3
-    class IDX_NEW rec
-    class IDX_OLD old
-    class S8 alt
-```
-
-| Componente | S5 (medido) | Despliegue recomendado (S7) |
-|---|---|---|
-| Índice vectorial y léxico | Qdrant server 1.20 (BM25 nativo, Snowball español) | LanceDB 0.41 embebido (FTS español con stemming) |
-| Embeddings, fusión, reranker | bge-m3, convexa alpha 0,2, bge-reranker-v2-m3 | Iguales |
-| LLM | Claude Haiku 5.5 por API | Igual |
-| Verificación de citas, política, MariaDB | Iguales | Iguales |
-| Servicios a operar | Qdrant, MariaDB, Phoenix, API | MariaDB, Phoenix, API |
-| Cuándo volver a Qdrant | — | Concurrencia multiusuario, volúmenes muy superiores o filtrado multitenant en servidor (§ 5) |
-
-Justificación según la prioridad pedida:
-1. **Calidad de evidencia y citas.** S5/S7 tienen 0,994 de precisión de citas frente a ~0,70 de los setups
-   locales; 0 "cumple" falsos; mayor exactitud de aplicabilidad (0,94) y cumplimiento (0,94); mejor puntuación
-   del juez en fidelidad, citas, cumplimiento y utilidad. La recuperación es prácticamente igual entre S5, S7 y
-   S1, de modo que la diferencia la explica el generador.
-2. **Latencia.** S5/S7 son ~3 veces más rápidos que S1 en p50 (14 s vs 45 s) y tienen el p95 más bajo; S2 tiene
-   colas de hasta 125 s por reintentos de esquema.
-
-## 5. Por qué los otros no son la primera opción
-- **S1 (local integral):** misma recuperación que S5, pero Gemma 4 12B alteró o inventó el 29 % de las citas
-  (todas atrapadas por el verificador), dio un "cumple" falso (T07: requisito no aplicable en mínima cuantía),
-  referenció IDs de hechos inexistentes (18 de 51 ejecuciones) y tarda ~45 s por requisito (≈ 7,5 h por pliego de 600 requisitos
-  en serie; extrapolación). Su ventaja es la privacidad: nada sale del equipo, y fue el más consistente entre
-  repeticiones. **Cambiaría la decisión:** una restricción de residencia o confidencialidad que prohíba enviar
-  documentos a una API, o un generador local que alcance precisión de citas ≥ 0,95 con latencia aceptable
-  (ambas vías se probaron en S8: las citas por frase resolvieron la precisión de citas, pero ningún LLM local
-  ≤ 24 GB igualó todavía la exactitud y la latencia de S5).
-- **S8 / S8F (local con LLM de 27B y citas por referencia):** mejor setup local medido y el de mejores citas,
-  pero S8 congelado no alcanzó los criterios en v1, y S8F (que sí) es de 4 a 5 veces más lento que S5 y menos
-  útil según el juez. Con los cambios S9, S8 se acercó a S5 en test v2 (cumplimiento 0,889 frente a 0,944; mejor
-  exactitud estricta, abstención y citas), pero falla exactitud conjunta, identificación de requisitos y
-  consistencia, y tarda ~11 veces más (121 s p50). Deja entre 4 y 8 GB libres en 48 GB, así que no cabe en el
-  equipo de 32 GB del encargo.
-  **Cambiaría la decisión:** una restricción de confidencialidad que prohíba la API; entonces S8/S8F con los
-  cambios S9 es el respaldo, previa confirmación en un test nuevo.
-- **S2 (embebido mínimo):** el más simple de operar, pero el de peor calidad (citas 0,697, exactitud 0,706,
-  recall de abstención 0,50, un "cumple" falso en T14), 22 % de respuestas con JSON inválido al primer
-  intento y colas de latencia de 125 s. Su almacén embebido sí resultó adecuado (confirmado por S7).
-  **Cambiaría la decisión:** si el uso fuese solo de preclasificación sin citas, o con un generador local más
-  capaz manteniendo LanceDB.
-- **S5 con Qdrant server (frente a S7):** no es inferior; se prefiere S7 solo por tener un servicio menos.
-  **Cambiaría la decisión:** concurrencia multiusuario o multiproceso, volúmenes muy superiores a la muestra,
-  o necesidad de filtrado multitenant en servidor; entonces Qdrant vuelve a ser la opción.
+| Si ocurre… | Entonces… |
+|---|---|
+| Una norma o un contrato prohíbe enviar documentos a una API externa | Cambiar el LLM a S8 o S8F, tras confirmarlo en un test nuevo (v3). La base de datos sigue siendo Qdrant. |
+| El despliegue es de un solo usuario, una sola instancia y sin Docker | Usar LanceDB embebido (§ 3.2). |
+| El volumen real degrada recall o latencia frente a lo medido | Re-medir con el volumen real antes de escalar. Ajustar el sharding o el índice tenant de Qdrant. |
+| Anthropic retira o cambia de forma sustancial Claude Haiku 5.5 | Volver a medir con el modelo sucesor en dev y en test nuevo. |
 
 ## 6. Consecuencias
-- Los documentos y el contexto recuperado salen del equipo hacia la API de Anthropic. Las empresas aportan
-  datos personales (cédulas, nombres de representantes): antes de producción hay que evaluar Ley 1581 de 2012,
-  la política de retención y la disponibilidad de retención cero para el modelo (**no verificada en este PoC**).
-- Costo operativo bajo y lineal: ≈ USD 1,5 por pliego de 600 requisitos (extrapolación de 51 ejecuciones;
-  incluye tokens de razonamiento de Haiku, ~2.700 de salida por requisito).
-- La calidad depende de la capa determinista común (reglas, SQL y política), que es un activo independiente
-  del setup y debe mantenerse con pruebas.
+
+**Para el negocio**
+- La matriz es auditable: el 99,4–99,7 % de las citas se verificaron literalmente contra el documento.
+- No se observó ningún "cumple" falso en 159 ejecuciones de S5.
+- El sistema prefiere escalar a un humano antes que afirmar sin evidencia. El costo de esa prudencia es la sobreabstención: en test v2, S5 se abstuvo 77 veces donde se esperaban 45 abstenciones, con precisión de abstención 0,58. Ese trabajo recae en el revisor.
+- Costo variable ≈ USD 1,5 por pliego de 600 requisitos. Incluye unos 2.700 tokens de salida por requisito, contando el razonamiento de Haiku.
+- Tiempo ≈ 2,3 h por pliego en serie. No se midió con llamadas concurrentes.
+
+**Para la operación**
+- Servicios a operar:
+  - Qdrant (contenedor y volumen persistente);
+  - MariaDB;
+  - Phoenix;
+  - la clave de API, que se guarda en un archivo `.env` no versionado y nunca en código ni en trazas.
+- La calidad depende de la capa determinista (reglas, SQL y política), que es común a todos los setups y debe mantenerse con pruebas.
+
+**Para datos personales.** Los documentos de las empresas incluyen cédulas y nombres de representantes, y salen del equipo hacia la API de Anthropic. Antes de producción hay que evaluar:
+- la Ley 1581 de 2012;
+- la política de retención;
+- la disponibilidad de retención cero para el modelo.
+
+**Ninguno de estos tres puntos se verificó en el PoC.**
 
 ## 7. Riesgos y limitaciones observadas
-1. **Muestra pequeña** (17 casos de test): sin significancia estadística; los empates S5/S7 pueden no
-   mantenerse a escala.
-2. **Detección de conflictos no acotada al requisito** (hallazgo en test, T12): marcó el conflicto de liquidez en
-   un requisito de endeudamiento y convirtió un `no_cumple` correcto en revisión humana en todos los setups. No
-   se corrigió en esta medición para no ajustar contra test.
-3. **Sobreabstención de S5** (10 abstenciones vs 8 esperadas; exactitud estricta 0,588): seguro pero costoso
-   para el revisor humano.
-4. **Hechos frente a inferencias:** el juez marcó filas con inferencias rotuladas como hecho en todos los
-   setups (S5: 8); la política actual valida la base solo por fila, no por afirmación.
-5. **Truncamiento de secciones padre** a 2.500 caracteres: S5 deja fuera spans relevantes (recall de spans en
-   contexto 0,667 vs 0,760 en S2).
-6. **Tablas e imágenes:** los umbrales financieros del pliego ONBASE están en una tabla-imagen; el sistema solo
-   pudo escalar (T17). Seis PDF escaneados quedaron fuera.
-7. **Español:** el BM25 con Snowball español (Qdrant) y el FTS en español (LanceDB) funcionan (pruebas de
-   stemming en verde); los modelos locales alteran tildes y mayúsculas al citar, lo que el verificador rechaza.
-8. **Hardware:** se midió en un M5 Pro de 48 GB, no en el M5 de 32 GB del encargo; las huellas estimadas
-   (≈ 10 GB local, ≈ 2 GB S5/S7) sugieren que caben en 32 GB, pero no se midió en ese equipo.
-9. **Juez de la misma familia** que el generador de S5/S7 (Claude): posible sesgo; mitigado porque las
-   métricas principales son deterministas y la concordancia juez–métrica fue alta en todos los setups.
-10. **Dependencia de proveedor** para S5/S7 (disponibilidad, cambios de modelo y precio).
-11. **Guarda (b) de `policy-v1.2` dependiente de etiquetas del LLM** (hallazgo S9, NT32): exige que alguna cita
-    verificada esté etiquetada `incumplimiento` (o `cumplimiento` de la empresa); si el LLM etiqueta sus citas como
-    `contexto`, un `no_cumple` correcto pasa a `evidencia_insuficiente`. El texto de la cita se verifica; la
-    etiqueta no. No se corrigió para no ajustar contra test.
-12. **Conjunto de test reutilizado:** test v1 y test v2 ya se han visto; cualquier cambio adicional (incluido S8F
-    o el canal de exenciones solo para S8) necesita un test v3.
+
+1. **Muestra pequeña:** 17 casos en v1 y 36 en v2, sin significancia estadística. Además, test v1 y test v2 ya se usaron: cualquier cambio nuevo exige un test v3.
+2. **Capacidades de escala de Qdrant no probadas.** El modo distribuido, el índice tenant y la concurrencia multiusuario vienen de la documentación del producto. El PoC usó un solo nodo, con un solo proceso cliente y 2.142 fragmentos.
+3. **Detección de conflictos no acotada al requisito** (caso T12):
+   - un conflicto de liquidez se aplicó a un requisito de endeudamiento;
+   - eso convirtió un `no_cumple` correcto en revisión humana, en todos los setups.
+4. **Sobreabstención de S5**: exactitud estricta 0,556–0,588. Es seguro, pero es trabajo para el revisor.
+5. **Inferencias rotuladas como hechos**: el juez marcó 8 filas en S5. La política valida la base por fila, no por afirmación.
+6. **Truncamiento de padres a 2.500 caracteres**: el recall de spans en el contexto fue 0,667 en S5, frente a 0,760 en S2, que no trunca.
+7. **Tablas-imagen y PDF escaneados fuera de alcance:**
+   - los umbrales financieros del pliego ONBASE están en una imagen y el sistema solo pudo escalar (T17);
+   - 6 PDF escaneados no se indexaron.
+8. **Hardware:** todo se midió en un equipo de 48 GB, no en el de 32 GB.
+9. **Juez de la misma familia que el generador (Claude):** posible sesgo. Se mitiga porque las métricas principales son deterministas y la concordancia entre juez y métrica fue de 0,88 a 0,94.
+10. **Dependencia de proveedor del LLM:** disponibilidad, cambios de modelo y precio.
+11. **Guarda (b) dependiente de etiquetas del LLM** (caso NT32): si el LLM etiqueta sus citas como `contexto`, un `no_cumple` correcto pasa a `evidencia_insuficiente`. Lo que se verifica es el texto de la cita, no su etiqueta.
+    - Ejemplo: el certificado de la empresa se expidió 50 días antes del cierre y el pliego exige 30 días o menos.
 
 ## 8. Incidencias metodológicas (transparencia)
-- Una primera corrida de test se **abortó** al tercer caso por un bug de política (la regla de abstención
-  anulaba la regla documentada de comprobaciones deterministas). Se archivó sin usar
-  (`results/discarded/`), se corrigió con TDD (`results/tdd/04*`, `05*`) y la depuración continuó solo en dev.
-- En dev se detectaron y corrigieron con TDD: consultas SQL guiadas por umbrales (`06*`, `07*`), comprobación de
-  vigencia documental (`08*`, `09*`), tope `num_predict` de Ollama tras una generación sin fin de 10 minutos y
-  el prompt v1.1 (reglas 8–10). Dev v1.0 y v1.1 quedan archivados en `results/runs/*_dev*`.
-- Test se ejecutó una sola vez con la configuración congelada.
-- **S8:** el juez se sobrescribió al juzgar solo S8/S8F (script en modo escritura). Se corrigió el script
-  (archiva antes de escribir) y se re-juzgaron los seis setups juntos; evidencia en
-  `results/discarded/judge_incidente_20261130/`. La selección del modelo de S8 usó solo dev
-  (`results/tuning/s8_model.json`); S8 añadió 13 pruebas unitarias (76 en total) y 1 de integración.
-- **S9:** los cambios se ajustaron solo en dev (replay de la política sin LLM, `results/s9_dev/`; selección con
-  `scripts/select_s9.py`) y test v2 se ejecutó una sola vez. En dev se corrigieron con TDD dos errores del canal
-  de exenciones (padre nulo y padre truncado, `results/tdd/22*`–`25*`) y la guarda (a) para aceptar lenguaje
-  explícito de exclusión (`26*`, `27*`). El canal de exenciones quedó implementado pero desactivado.
-- **Pruebas:** al cierre de S9 pasan 99 unitarias y las de integración de S5 y S8 sobre v2
-  (`results/tdd/27_green_guard_a_exclusion_language.txt`, `28_integration_s5_s8_v2.txt`); al cierre de la fase
-  S1/S2/S5/S7 pasaban 63 unitarias y 5 de integración (`results/tdd/10_final_unit.txt`,
-  `11_final_integration.txt`); ninguna omitida. Las pruebas de búsqueda (LanceDB/Qdrant) se escribieron antes que
-  los almacenes, en el mismo paso, y pasaron en su primera ejecución, así que no hay salida de fase roja propia
-  para ellas.
 
-## 9. Próximos pasos
-0. Adoptar las **citas por referencia** de S8 (frases numeradas + alias de fragmento) en S5/S7 y medirlo, junto
-   con S8F, en un test nuevo (v3). **Pendiente:** S9 no lo hizo (S5 sigue citando por texto). S9 sí implementó y
-   midió los cambios 0–3 de `docs/PROPUESTA-S9.md` (§ 3 bis). Para S8, en orden: que la guarda (b) acepte citas
-   verificadas de la empresa con fechas o cifras comparables sin depender de `supports`; el canal de exenciones
-   solo en S8; S8F con los cambios S9; votación de 3 muestras si la consistencia sigue < 0,88.
-1. Acotar la detección de conflictos a las métricas o documentos del requisito y medirlo en un nuevo conjunto
-   de test.
-2. Validar la base de cada riesgo y recomendación por afirmación (que cite un ID de evidencia) en lugar de
-   por fila.
-3. Medir latencia por pliego completo con concurrencia de API y esfuerzo `low` vs `medium`; reducir el costo del
-   reranker (2,4 s/requisito) con menos candidatos.
-4. Ampliar el conjunto de evaluación (≥ 100 casos, más procesos y empresas) con anotación por expertos del
-   dominio y evaluación humana ciega.
-5. Evaluar la extracción de requisitos a escala (500–700 por pliego) y el tratamiento de tablas-imagen.
-6. Revisión jurídica de tratamiento de datos personales y de la retención en la API; repetir la medición en un
-   equipo de 32 GB.
+- **Primera corrida de test abortada.**
+  - Se detuvo al tercer caso por un bug de política.
+  - Se archivó sin usar, se corrigió con TDD y la depuración continuó solo en dev.
+  - Test se ejecutó una sola vez con la configuración congelada.
+- **Correcciones en dev, todas con TDD:**
+  - consultas SQL guiadas por umbrales;
+  - comprobación de vigencia documental;
+  - tope de generación de Ollama tras una generación sin fin de 10 minutos;
+  - reglas 8–10 del prompt v1.1.
+- **Juez de S8 sobrescrito.**
+  - El juez se sobrescribió al juzgar solo S8 y S8F.
+  - Se corrigió el script y se re-juzgaron los seis setups juntos.
+  - Las notas variaron ≤ 0,12 y el orden no cambió.
+- **Ajustes de S9 solo en dev.**
+  - Se corrigieron con TDD dos errores del canal de exenciones.
+  - Se ajustó la guarda (a) para aceptar lenguaje explícito de exclusión.
+- **Pruebas al cierre de S9:**
+  - 99 pruebas unitarias;
+  - las de integración de S5 y S8 sobre v2;
+  - ninguna prueba omitida.
+- **Costo total de API del PoC:** ≈ USD 4,5. La generación costó 0,32; el resto fue el juez.
+
+## 9. Próximos pasos con criterio de aceptación
+
+| # | Paso | Criterio de aceptación |
+|---|---|---|
+| 1 | Desplegar Qdrant con volumen persistente, snapshots programados y el índice `owner_id` configurado como índice tenant | Restaurar un snapshot reproduce recall@5 = 0,789 en test v1 |
+| 2 | Prueba de carga de Qdrant con el volumen objetivo (número de empresas y de pliegos a definir por negocio) y con usuarios concurrentes | Recall@5 sin caída mayor de 0,02 y recuperación p95 ≤ 100 ms |
+| 3 | Adoptar en S5 las citas por referencia de S8 | En test v3: cobertura de spans ≥ 0,886 y precisión de citas ≥ 0,997 |
+| 4 | Acotar la detección de conflictos al requisito (T12) y que la guarda (b) no dependa de las etiquetas del LLM (NT32) | Ambos casos correctos en test v3, sin nuevos "cumple" falsos |
+| 5 | Medir un pliego completo con llamadas concurrentes a la API | Tiempo por pliego de 600 requisitos medido, no extrapolado |
+| 6 | Ampliar la evaluación a ≥ 100 casos anotados por expertos del dominio, con evaluación humana ciega | Intervalos de confianza para exactitud de cumplimiento y para "cumple" falsos |
+| 7 | Revisión jurídica de datos personales (Ley 1581 de 2012) y de la retención en la API | Dictamen escrito antes de usar datos reales en producción |
+| 8 | Repetir la medición en el equipo de 32 GB | Memoria libre mínima ≥ 10 GB con S5 |
+
+## Anexo A. Glosario de métricas
+
+- **Recall@5 / MRR / nDCG@10:** calidad de la recuperación, medida contra fragmentos anotados como relevantes.
+- **Precisión de citas:** citas cuyo texto aparece literalmente en el fragmento citado, dividido por las citas emitidas.
+- **Cobertura de spans:** proporción de los pasajes de evidencia esperados que quedaron cubiertos por citas verificadas.
+- **Exactitud de cumplimiento:** estado correcto. Acepta `requiere_revision_humana` cuando el caso lo admite como alternativa.
+- **Exactitud estricta:** coincidencia exacta con la etiqueta esperada.
+- **"Cumple" falso:** `cumple` emitido cuando lo esperado es otro estado.
+- **Consistencia:** casos con la misma etiqueta en las 3 repeticiones.
+- **Abstención: precisión y recall.**
+  - Precisión: de las veces que el sistema escaló, cuántas debían escalarse.
+  - Recall: de los casos que debían escalarse, cuántos escaló.
+- **Juez:** Claude puntúa de 1 a 5 contra una rúbrica fija. Es un apoyo, no la métrica principal.
+- **Rep. 0:** primera de las tres repeticiones de cada caso.
+
+## Anexo B. Índice de evidencia (rutas en el repositorio del PoC)
+
+| Tema | Ruta |
+|---|---|
+| Matriz comparativa test v1 | `results/comparison.md`, `results/comparison.json` |
+| Test v2 (S9) | `results/comparison_test_v2.md`, `results/comparison_test_v2base.md`, `results/tuning/s9_changes.json` |
+| Fusión e indexación | `results/tuning/s5_alpha.json`, `results/tuning/s5_fusion_test_comparison.json`, `results/indexing.json` |
+| Memoria | `results/memory_probe.txt` |
+| Ejecuciones, trazas y matrices | `results/runs/*`, `results/traces/*`, `results/matrices*/*`, `.data/phoenix/phoenix.db` |
+| Pruebas (TDD) | `results/tdd/*` |
+| Implementación de los almacenes | `src/secop_poc/stores/qdrant_store.py`, `src/secop_poc/stores/lance_store.py`, `docker-compose.yml` |
