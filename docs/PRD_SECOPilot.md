@@ -4,10 +4,21 @@ Los estados, permisos y reglas de publicación y revisión se detallan en el [fl
 
 | Campo | Valor |
 |---|---|
-| Versión | 1.4-autónoma, 2026-12-08 |
+| Versión | 1.5-autónoma, 2026-12-09 |
 | Alcance del documento | Documento completo en sí mismo: no depende de ningún otro PRD. Contiene lo necesario para diseñar, construir y evaluar el MVP |
 | Origen | Propuesta del TFM (`Propuesta_TFM_SECOPilot_V1.pdf`), cinco rondas de preguntas con el autor y contraste con 21 procesos reales (sección 12) |
 | Estado | Borrador sin validar con un experto de dominio ni con usuarios |
+
+**Cambios de la versión 1.5** (decisión del autor, 2026-12-09)
+
+| Cambio | Secciones |
+|---|---|
+| Se definen los flujos de administración y empresa. Administración prepara y publica licitaciones. Cada empresa gestiona su repositorio privado y sus postulaciones | 2, 3, D2, [Flujo de licitaciones](workflows/tender-management.md) |
+| Administración busca la licitación por código en SECOP II, selecciona la ficha recuperada y adjunta los pliegos para crear el borrador | 3, FR-01, FR-28, D22 |
+| Administración puede agregar, reemplazar y retirar documentos en el borrador. Para publicar, debe haber documentos vigentes, el procesamiento debe haber terminado y los requisitos pendientes deben estar resueltos. La ficha publicada queda en solo lectura | 3, [Flujo de administración](workflows/tender-management.md#flujo-de-administración) |
+| Un agente comprueba los requisitos extraídos contra sus fuentes. Administración revisa los que queden pendientes y puede corregir la lista antes de publicar | FR-09, FR-20, FR-30, 5.6, D23 |
+| Cada empresa puede asociar documentos reutilizables o nuevos a cada requisito, confirmar su postulación y consultar el análisis de brechas | 3, FR-31, FR-32, [Flujo de empresa](workflows/tender-management.md#flujo-de-empresa) |
+| Se define la autenticación como requisito obligatorio para ambos roles. Las cuentas pueden iniciar y cerrar sesión, y el acceso respeta los permisos de cada rol y el aislamiento entre empresas | FR-27, FR-33, 8 |
 
 **Cambios de la versión 1.4** (decisión del autor, 2026-12-08)
 
