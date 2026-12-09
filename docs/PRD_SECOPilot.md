@@ -4,16 +4,22 @@ Los estados, permisos y reglas de publicación y revisión se detallan en el [fl
 
 | Campo | Valor |
 |---|---|
-| Versión | 1.3-autónoma, 2026-11-25 |
+| Versión | 1.4-autónoma, 2026-12-08 |
 | Alcance del documento | Documento completo en sí mismo: no depende de ningún otro PRD. Contiene lo necesario para diseñar, construir y evaluar el MVP |
 | Origen | Propuesta del TFM (`Propuesta_TFM_SECOPilot_V1.pdf`), cinco rondas de preguntas con el autor y contraste con 21 procesos reales (sección 12) |
 | Estado | Borrador sin validar con un experto de dominio ni con usuarios |
+
+**Cambios de la versión 1.4** (decisión del autor, 2026-12-08)
+
+| Cambio | Secciones |
+|---|---|
+| El RUP entra en el MVP cuando la empresa lo aporta en PDF: sus indicadores y contratos se extraen del certificado y mandan sobre los calculados. Sin RUP se mantiene el cálculo desde los demás documentos de la empresa. Lo que no existe es acceso al sistema del RUP para consultarlo o descargarlo por internet | 1, 2, FR-03, FR-04, 5.3, 5.4, 5.7, 6, 7.1, 9, 10, 11, 13 |
 
 **Cambios de la versión 1.3** (feedback del autor, 2026-11-25)
 
 | Cambio | Secciones |
 |---|---|
-| Sin RUP en el MVP: el perfil se construye con documentos de la empresa, reales públicos y sintéticos | 2, 5.3, 5.7, 7.1, 11 |
+| Sin RUP en el MVP: el perfil se construye con documentos de la empresa, reales públicos y sintéticos (revisado en la versión 1.4) | 2, 5.3, 5.7, 7.1, 11 |
 | Los procesos con adendas quedan fuera del MVP y pasan a la versión 2 | 2, 3, 4, 5.5, 7.1, 13 |
 | Descomprimir ZIP pasa a Must | FR-02 |
 | Reanálisis Must, en dos modos: por categorías y completo | 2, 3, FR-24, FR-29 |
@@ -37,7 +43,7 @@ Los estados, permisos y reglas de publicación y revisión se detallan en el [fl
 | Habilitante | Condición que el proponente debe acreditar para que su oferta se evalúe. No da puntaje |
 | Ponderable | Criterio que otorga puntaje |
 | Subsanable | Requisito cuya falta puede corregirse después de presentar la oferta, dentro del plazo que da la entidad |
-| RUP | Registro Único de Proponentes: certificado de la cámara de comercio con los indicadores financieros y los contratos ejecutados de la empresa. Los pliegos lo exigen, pero el MVP no dispone de él (sección 5.3) |
+| RUP | Registro Único de Proponentes: certificado de la cámara de comercio con los indicadores financieros y los contratos ejecutados de la empresa. Los pliegos lo exigen. El MVP lo lee cuando la empresa lo aporta en PDF; no lo consulta en línea (sección 5.3) |
 | RUT | Registro Único Tributario de la empresa |
 | PyG | Estado de pérdidas y ganancias (estado de resultados) |
 | UNSPSC | Clasificador de bienes y servicios con el que se codifican los objetos contractuales y la experiencia |
@@ -62,7 +68,7 @@ SECOPilot recibe los documentos de un proceso de SECOP II y los documentos de un
 
 - Entrega del TFM: 5 de enero de 2027. Equipo: 2 ingenieros, 5 horas semanales cada uno más asistentes de IA; las horas pueden aumentar **[Decidido]**.
 - Todos los documentos son públicos o sintéticos y pueden enviarse a servicios externos de IA **[Decidido]**.
-- No hay acceso al RUP. La información de la empresa llega en documentos reales públicos y sintéticos: acta de constitución, certificado de existencia y representación legal, RUT, estados financieros (balance y PyG), certificados de experiencia, página web, certificaciones y similares **[Decidido]**.
+- No hay acceso al sistema del RUP para consultar o descargar la información por internet (API). El RUP solo entra cuando la empresa aporta su certificado en PDF; entonces el sistema extrae de él los indicadores y los contratos. El resto de la información de la empresa llega en documentos reales públicos y sintéticos: acta de constitución, certificado de existencia y representación legal, RUT, estados financieros (balance y PyG), certificados de experiencia, página web, certificaciones y similares **[Decidido]**.
 - No hay acceso a un experto real en licitaciones: la validación de dominio se hará con un experto sintético, que no permite dar por validada ninguna regla **[Decidido]**.
 - La elección de modelos, embeddings y almacenamiento se documenta durante la implementación; este documento no la fija.
 
@@ -88,7 +94,7 @@ SECOPilot recibe los documentos de un proceso de SECOP II y los documentos de un
 - Cuatro tipos de requisito **[Decidido]**: habilitantes, documentos obligatorios, criterios ponderables y especificaciones técnicas. Las especificaciones que el pliego acepta con una carta firmada se extraen pero no se contrastan (FR-16).
 - Seis categorías: jurídica, financiera, técnica, experiencia, equipo de trabajo y documental.
 - Dos roles en la interfaz, administración y empresa. Cada empresa tiene un repositorio y postulaciones propios. El proponente sigue siendo singular.
-- Perfil de empresa, sin RUP: acta de constitución, existencia y representación legal, RUT, balance, PyG, certificados de experiencia o contratos, certificaciones, página web, catálogo, tamaño empresarial (Mipyme) y, de forma opcional, documentos de personas del equipo. Los indicadores financieros se calculan y los contratos de experiencia se extraen de estos documentos (sección 5.3).
+- Perfil de empresa: certificado RUP en PDF cuando la empresa lo aporta (opcional), acta de constitución, existencia y representación legal, RUT, balance, PyG, certificados de experiencia o contratos, certificaciones, página web, catálogo, tamaño empresarial (Mipyme) y, de forma opcional, documentos de personas del equipo. Con RUP, los indicadores financieros y los contratos de experiencia se extraen del certificado; sin él, los indicadores se calculan y los contratos se extraen de los demás documentos (sección 5.3).
 - Reanálisis por categorías y completo, conservando las correcciones (FR-24, FR-29).
 - Revisión humana con citas; harness de evaluación, gold set y API.
 
@@ -97,7 +103,7 @@ SECOPilot recibe los documentos de un proceso de SECOP II y los documentos de un
 | Excluido | Qué hace el producto |
 |---|---|
 | Procesos con adendas (versión 2, sección 13) | Un documento clasificado como adenda no produce requisitos, y el análisis muestra el aviso "Proceso con adendas: fuera del alcance del MVP; el análisis no las refleja". Aviso permanente: hay que comprobar en SECOP II que el proceso no tenga adendas |
-| RUP | Los requisitos que el pliego exige acreditar con el RUP se evalúan con los documentos de la empresa. Su resultado no se presenta como certificado, y el RUP aparece como documento que falta (sección 5.3) |
+| Consulta o descarga del RUP por internet | El sistema no se conecta al RUP: solo lee el certificado en PDF que cargue el usuario. Si no se carga, los requisitos que el pliego exige acreditar con el RUP se evalúan con los demás documentos de la empresa. Su resultado no se presenta como certificado, y el RUP aparece como documento que falta (sección 5.3) |
 | Proponentes plurales | Avisa si el pliego tiene reglas para consorcios o uniones temporales; esas reglas quedan "No aplica". Cuando una condición no se cumple, la recomendación recuerda que participar en plural es una vía que el producto no analiza |
 | Puntaje total, ranking, probabilidad de adjudicación, porcentaje global de confianza | No se muestra ninguno |
 | Factores de desempate y evaluación de la oferta económica | No se valoran. Sus documentos aparecen en la lista de tareas de la oferta |
@@ -164,8 +170,8 @@ Todos son Must salvo indicación. Los identificadores se conservan entre version
 |---|---|---|---|---|
 | FR-01 | Crear y listar licitaciones y postulaciones | Administración busca un proceso por código en la fuente oficial de SECOP II, selecciona la ficha y adjunta sus documentos. Cada empresa prepara una postulación independiente por licitación | Administración puede crear el borrador con el código y los documentos. Dos empresas pueden consultar postulaciones independientes para la misma licitación | Flujo |
 | FR-02 | Cargar documentos del proceso y de la empresa | PDF, DOCX, XLSX y la página HTML del proceso. Sin duplicados por huella. Un ZIP se descomprime y cada archivo se trata como un documento independiente, con la ruta dentro del ZIP como parte de su nombre; un ZIP dentro de otro se descomprime también. RAR, .doc, .xls y .xlsb se rechazan con mensaje, también dentro de un ZIP | Un ZIP con tres archivos válidos y uno inválido produce tres documentos y un aviso con el nombre del inválido | Flujo |
-| FR-03 | Gestionar documentos de la empresa | Cada documento tiene tipo, titular (la empresa o una persona del equipo) y las categorías que puede acreditar; el sistema los propone y el usuario los corrige. Tipos mínimos: acta de constitución, existencia y representación legal, RUT, balance, PyG, certificado de experiencia o contrato, certificación, página web, catálogo, documento de persona | Cambiar un documento marca como desactualizadas sus categorías | Flujo |
-| FR-04 | Confirmar datos estructurados del perfil | Ningún dato se usa en una regla sin confirmar. Origen visible: extraído de un documento (con su cita), calculado o introducido por el usuario. Incluye los indicadores financieros, los contratos de experiencia (sección 5.3) y el tamaño empresarial | Un dato sin confirmar deja el requisito "Incierto", no "Cumple" ni "No cumple" | H2 |
+| FR-03 | Gestionar documentos de la empresa | Cada documento tiene tipo, titular (la empresa o una persona del equipo) y las categorías que puede acreditar; el sistema los propone y el usuario los corrige. Tipos mínimos: acta de constitución, existencia y representación legal, RUT, certificado RUP, balance, PyG, certificado de experiencia o contrato, certificación, página web, catálogo, documento de persona | Cambiar un documento marca como desactualizadas sus categorías | Flujo |
+| FR-04 | Confirmar datos estructurados del perfil | Ningún dato se usa en una regla sin confirmar. Origen visible: extraído del RUP o de otro documento (con su cita), calculado o introducido por el usuario. Incluye los indicadores financieros, los contratos de experiencia (sección 5.3) y el tamaño empresarial. Los datos extraídos del RUP también se confirman | Un dato sin confirmar deja el requisito "Incierto", no "Cumple" ni "No cumple" | H2 |
 | FR-05 | Lectura con calidad por página | Calidad de 0 a 1. Bajo el umbral se marca como "Lectura deficiente". El localizador depende del formato. En PDF se usa página y zona, en DOCX se usa párrafo, fila o referencia de nota, en XLSX se usa hoja y rango y en HTML se usa el numeral del cuestionario o el encabezado. El 17 % de las páginas del dataset son imagen y requieren OCR **[Pliegos]** | Ningún requisito extraído carece de localizador | H1, H3 |
 | FR-06 | Clasificar rol, versión y categorías de cada documento | Rol: pliego o complemento, anexo técnico, formato, estudio previo, adenda, cuestionario, otro. Versión: proyecto, definitivo o única. Además, las categorías de requisito que contiene; las usa el reanálisis por categorías (FR-29). Precedencia en la sección 5.5. El usuario puede cambiar todo. Una adenda no produce requisitos y activa el aviso de proceso fuera de alcance. Avisa si hay reglas para plurales | Un documento marcado "Sustituido" o "Adenda" no produce requisitos; cada documento muestra su rol, versión, categorías y si está vigente | H1 |
 | FR-07 | Extraer requisitos estructurados | Solo de documentos vigentes. Una obligación verificable por requisito, salvo la experiencia, que es un requisito compuesto (5.3). Texto literal y localizador obligatorios; umbrales, fechas y unidades como valores. Se extrae además si el requisito es subsanable (5.4) | El 100 % de los extraídos tiene cita | H1, H3 |
@@ -245,10 +251,13 @@ Los "No aplica" y "No valorable" no tienen estado, no generan brechas y no entra
 
 - **Dato único bajo el umbral** (un indicador financiero): "No cumple".
 - **Evidencia vencida** en la fecha de referencia: "Insuficiente". La fecha de referencia es la de cierre (FR-28); si falta, la del análisis.
-- **Requisitos que el pliego acredita con RUP, sin RUP en el MVP** **[Supuesto]**. Los 11 procesos de licitación y selección abreviada leídos toman del RUP en firme los indicadores financieros y la experiencia **[Pliegos]**. El MVP separa la condición del documento:
-  - La **condición** (indicador o experiencia) se valora con los documentos de la empresa: indicadores calculados desde balance y PyG, y contratos extraídos de certificados. Puede dar "Cumple" si los datos están confirmados (FR-04). Lleva siempre la marca "Calculado, no certificado".
-  - El **documento** (RUP vigente y en firme) es un requisito documental propio. Sin él queda "Sin evidencia", con brecha "falta el documento". Por eso la recomendación nunca llega a "Documentación lista" en un proceso que exige RUP.
-  - El cálculo usa los estados financieros del año que el pliego indica. Si no consta el año o los estados son de otro, el indicador queda "Incierto".
+- **Requisitos que el pliego acredita con RUP** **[Decidido]**. Los 11 procesos de licitación y selección abreviada leídos toman del RUP en firme los indicadores financieros y la experiencia **[Pliegos]**. El sistema no consulta el RUP en línea: lo lee cuando la empresa aporta el certificado en PDF. El MVP separa la **condición** (indicador o experiencia) del **documento** (RUP vigente y en firme, que es un requisito documental propio) y admite dos vías:
+  - **Con RUP en PDF**. Los indicadores y los contratos se extraen del certificado, con cita, y el usuario los confirma (FR-04). La condición se valora con esos datos y no lleva la marca "Calculado, no certificado". El documento se valora con las reglas de existencia y vigencia.
+  - **Sin RUP**. La condición se valora con los demás documentos de la empresa: indicadores calculados desde balance y PyG, y contratos extraídos de certificados. Puede dar "Cumple" si los datos están confirmados (FR-04) y lleva siempre la marca "Calculado, no certificado". El documento queda "Sin evidencia", con brecha "falta el documento". Por eso, sin RUP, la recomendación no llega a "Documentación lista" en un proceso que lo exige.
+  - **Las dos fuentes a la vez**. Manda el RUP. Si además hay balance y PyG del mismo año y el indicador calculado no coincide con el certificado, el requisito queda "Incierto", con la marca "contradicción" y las dos cifras con sus citas; decide el usuario (FR-21). Dos valores coinciden si el calculado, redondeado a los decimales que muestra el RUP, es igual al certificado **[Supuesto]**. Lo mismo vale para un contrato que figura en el RUP y en un certificado de experiencia con valores distintos.
+  - **RUP vencido o que no está en firme** en la fecha de referencia **[Supuesto]**. No manda: el documento queda "Insuficiente" (regla de evidencia vencida) y la condición se valora por la vía sin RUP.
+  - **Año de la información financiera**. Se usa la del año que el pliego indica, sea la fecha de corte del RUP o el ejercicio de los estados financieros. Si no consta el año o la información es de otro, el indicador queda "Incierto".
+  - **Qué trae el certificado**. Los dos RUP de `data/sample/empresas/` son PDF con capa de texto, de 62 y 106 páginas. Declaran la firmeza de la información y traen los indicadores financieros y organizacionales con su fecha de corte. De cada contrato traen el contratante, el valor en SMMLV y los códigos del clasificador de bienes y servicios en el tercer nivel; no traen el objeto ni la fecha de terminación. Es lo observado en dos certificados, no una validación de experto.
 - **Mínima cuantía**: no exige RUP ni indicadores financieros **[Pliegos]**; estas reglas no se ejercitan en esa modalidad.
 - **Umbral como porcentaje del presupuesto oficial** (capital de trabajo, experiencia): se calcula con el presupuesto de FR-28; si falta, "Incierto".
 - **Indicador indeterminado o umbral mal redactado en el pliego**: "Incierto". Las excepciones que el pliego declare (sin gastos de intereses, pasivo corriente cero) se extraen como condición del requisito.
@@ -264,12 +273,13 @@ Los "No aplica" y "No valorable" no tienen estado, no generan brechas y no entra
 | Objeto igual o similar al del proceso | IA, por contrato y con cita |
 | Umbral diferencial para Mipyme o empresas de mujeres | Regla, según el tamaño empresarial del perfil |
 
-- Cada contrato del perfil tiene: contratante, objeto, códigos UNSPSC, valor, fecha de terminación, porcentaje de participación y el certificado del que se extrajo. Sin RUP, la IA extrae estos datos de certificados de experiencia o contratos, y el usuario los confirma (FR-04).
-- Los certificados no suelen traer códigos UNSPSC **[Dominio-NV]**. Si un contrato no tiene códigos confirmados, la subcondición de códigos queda "Incierto" para ese contrato, y el usuario puede introducirlos.
+- Cada contrato del perfil tiene: contratante, objeto, códigos UNSPSC, valor, fecha de terminación, porcentaje de participación y el documento del que se extrajo. La IA extrae estos datos del RUP cuando se aporta y, si no, de certificados de experiencia o contratos; el usuario los confirma (FR-04).
+- El RUP no trae el objeto ni la fecha de terminación de cada contrato. Las subcondiciones de objeto similar y de antigüedad y estado se valoran con el certificado de experiencia del mismo contrato, que el usuario empareja y confirma (FR-04); sin ese certificado quedan "Incierto" para ese contrato **[Supuesto]**.
+- El RUP trae los códigos del clasificador de cada contrato; los certificados de experiencia no suelen traerlos **[Dominio-NV]**. Si un contrato no tiene códigos confirmados, la subcondición de códigos queda "Incierto" para ese contrato, y el usuario puede introducirlos.
 - El sistema filtra los contratos elegibles y elige, dentro del tope, los de mayor valor. Si el umbral es por tramos, prueba cada tramo y se queda con la primera combinación que cumple. La operación muestra qué contratos y qué tramo usó.
 - Si los tramos del pliego se solapan o dejan huecos, el requisito queda "Incierto".
 - Si la suma no alcanza: "Insuficiente" con el déficit, porque el perfil puede estar incompleto. Si el usuario confirma que no tiene más contratos, lo corrige a "No cumple".
-- El valor en pesos del certificado se convierte a SMMLV con el salario mínimo del año de terminación, y la conversión es visible.
+- El valor en pesos del certificado se convierte a SMMLV con el salario mínimo del año de terminación, y la conversión es visible. El RUP ya expresa el valor en SMMLV y se usa sin convertir.
 
 ### 5.4 Subsanabilidad, criticidad y recomendación
 
@@ -299,7 +309,7 @@ Recomendación, aplicando la primera condición que se cumpla:
 
 Va con la lista de requisitos que la causan, el avance del análisis y el avance de la revisión. Lleva la marca "Preliminar" si hay brechas bloqueantes o altas sin revisar. No se muestra si el perfil está vacío.
 
-**Aviso permanente**: el análisis mide preparación documental frente a los documentos cargados. No es un concepto jurídico y no garantiza la habilitación. No analiza adendas ni proponentes plurales. Los datos que el pliego exige con RUP se calculan desde los documentos de la empresa y no están certificados. La subsanabilidad mostrada es la que declara el pliego, no una garantía de que la entidad la conceda.
+**Aviso permanente**: el análisis mide preparación documental frente a los documentos cargados. No es un concepto jurídico y no garantiza la habilitación. No analiza adendas ni proponentes plurales. Cuando no se aporta el RUP, los datos que el pliego exige con él se calculan desde los documentos de la empresa y no están certificados. La subsanabilidad mostrada es la que declara el pliego, no una garantía de que la entidad la conceda.
 
 ### 5.5 Precedencia entre documentos
 
@@ -336,8 +346,8 @@ No es un esquema de base de datos; es lo que debe poder consultarse.
 | Documento del proceso | Nombre (con la ruta dentro del ZIP si viene de uno), huella, rol, versión, vigencia, categorías, calidad de lectura por página |
 | Requisito | Texto literal y enunciado normalizado; localizadores; tipo y categoría; obligatoriedad y condición; aplicabilidad y su motivo; subsanable; efecto del incumplimiento; umbral (magnitud, operador, valor, unidad); fechas exigidas; puntos máximos y tramos si es ponderable; subcondiciones si es de experiencia; marcas; origen (IA o usuario); estado y origen de la decisión de revisión |
 | Documento de la empresa | Tipo, titular (empresa o persona), categorías que acredita, fechas de expedición y vencimiento, origen (real público o sintético) |
-| Dato estructurado del perfil | Valor, origen (extraído, calculado o introducido), confirmado o no, fragmento de procedencia |
-| Contrato de experiencia | Contratante, objeto, códigos UNSPSC, valor en pesos y en SMMLV, fecha de terminación, porcentaje de participación, certificado de procedencia |
+| Dato estructurado del perfil | Valor, origen (extraído del RUP, extraído de otro documento, calculado o introducido), confirmado o no, fragmento de procedencia |
+| Contrato de experiencia | Contratante, objeto, códigos UNSPSC, valor en pesos y en SMMLV, fecha de terminación, porcentaje de participación, documento de procedencia (RUP o certificado) |
 | Valoración | Estado de cumplimiento y de revisión; origen (Regla, IA o Usuario); explicación; citas; confianza si es de IA; operación si es de regla; motivo si la corrigió el usuario; versión del análisis y tipo de reanálisis (por categorías o completo) |
 
 **Marcas** que pueden acompañar a cualquier estado: lectura deficiente, redacción ambigua, fuente faltante, contradicción, calculado no certificado, declarado sin soporte, debe ir en la oferta.
@@ -352,14 +362,14 @@ No es un esquema de base de datos; es lo que debe poder consultarse.
 | Rol, versión y categorías de cada documento | IA | Editable; la precedencia y las categorías a reanalizar se aplican por regla |
 | Extracción, clasificación, atributos, subsanabilidad | IA | Texto literal y cita obligatorios; editable |
 | Validación de requisitos antes de publicar | IA | Confirma solo las propuestas respaldadas por su fuente. Las dudas quedan pendientes para administración |
-| Datos del perfil desde documentos (indicadores, contratos, tamaño) | IA | Cita del documento; no se usan sin confirmar |
+| Datos del perfil desde documentos, incluido el RUP en PDF (indicadores, contratos, tamaño) | IA | Cita del documento; no se usan sin confirmar |
 | Recuperación de evidencias | IA | Solo del repositorio de la empresa |
-| Comparaciones, vigencias, existencia, experiencia compuesta | Regla | Reproducible; operación visible |
+| Comparaciones, vigencias, existencia, experiencia compuesta, coincidencia entre el RUP y el dato calculado | Regla | Reproducible; operación visible |
 | Suficiencia no numérica, objeto similar y explicación | IA | Citas y confianza; nada fuera de los fragmentos |
 | Criticidad, distribución, recomendación | Regla | Derivadas del estado efectivo |
 | Confirmar, corregir, declarar | Usuario | Prevalece y queda atribuido |
 
-- **Abstención**: "Incierto" ante redacción ambigua, documentos vigentes contradictorios, lectura deficiente, fuente faltante, confianza bajo el umbral o dato del perfil sin confirmar. Entre "Cumple" e "Incierto", se elige "Incierto".
+- **Abstención**: "Incierto" ante redacción ambigua, documentos vigentes contradictorios, lectura deficiente, fuente faltante, confianza bajo el umbral, dato del perfil sin confirmar o dato del RUP que no coincide con el calculado. Entre "Cumple" e "Incierto", se elige "Incierto".
 - **Confianza**: número de 0 a 1 que estima la probabilidad de que el estado coincida con el de un anotador experto. Al usuario se le muestra en tres bandas (alta, media, baja). Las bandas y el umbral de abstención se fijan con los procesos de desarrollo y se verifican con los de prueba. Las reglas no llevan confianza: muestran la operación realizada.
 - **Documentos como datos**: un texto dentro de un documento que intente dirigir al sistema no altera el análisis.
 - **Titular**: una evidencia de empresa cuyo titular no es la empresa del perfil no acredita. Una evidencia de una persona solo acredita requisitos de equipo de trabajo.
@@ -383,8 +393,8 @@ No es un esquema de base de datos; es lo que debe poder consultarse.
 
 Reglas de construcción:
 
-1. Guía de anotación escrita antes de anotar. Incluye la precedencia de la sección 5.5 (se anota el requisito vigente, no el del proyecto) y la separación entre condición y RUP (sección 5.3).
-2. Perfiles sin RUP, construidos con documentos reales públicos y sintéticos (sección 2). Variantes controladas por perfil: cumple todo, falta un certificado, indicador bajo el umbral, certificado vencido, evidencia de otro titular, experiencia parcial, contratos sin los códigos UNSPSC exigidos, estados financieros de un año distinto al exigido.
+1. Guía de anotación escrita antes de anotar. Incluye la precedencia de la sección 5.5 (se anota el requisito vigente, no el del proyecto) y la separación entre la condición y el documento RUP, con sus dos vías (sección 5.3).
+2. Perfiles con y sin RUP en PDF, construidos con documentos reales públicos y sintéticos (sección 2); al menos un perfil base de cada clase. Variantes controladas por perfil: cumple todo, falta un certificado, indicador bajo el umbral, certificado vencido, evidencia de otro titular, experiencia parcial, contratos sin los códigos UNSPSC exigidos, estados financieros de un año distinto al exigido, RUP vencido o sin firmeza, RUP que no coincide con los estados financieros.
 3. Preanotación con IA permitida; la doble anotación se hace a ciegas, sin ver ninguna salida de modelo.
 4. Doble extracción completa, sin preanotación, de al menos un proceso de prueba.
 5. Perfiles base distintos en desarrollo y en prueba; el conjunto de prueba no se usa para ajustar nada y se congela en una fecha fijada.
@@ -464,6 +474,7 @@ Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado 
 | Umbral derogado por una versión definitiva | Precedencia (5.5); métrica propia |
 | Proceso con adendas analizado como si no las tuviera | Una adenda cargada activa el aviso de fuera de alcance; si no se carga, el producto no la detecta. Aviso permanente; el gold set excluye estos procesos |
 | Sin RUP, un indicador calculado difiere del certificado | Marca "Calculado, no certificado"; el RUP queda como brecha propia; "Incierto" si el año de los estados no coincide |
+| Datos del RUP en PDF mal extraídos (certificados de más de 100 páginas, con decenas de contratos en tablas de texto) | Cita obligatoria y confirmación del usuario (FR-04); "Incierto" si no coinciden con los estados financieros |
 | Contratos de experiencia sin códigos UNSPSC en el certificado | Subcondición "Incierto" y códigos introducidos por el usuario |
 | Reanálisis por categorías que no detecta una dependencia entre categorías | Cambios de presupuesto o fecha de cierre marcan todas las categorías; el reanálisis completo siempre está disponible; métrica de coincidencia entre ambos |
 | Umbral o fecha mal leídos | Valores editables con la página original a la vista |
@@ -483,7 +494,8 @@ Queda por definir qué revisiones o nuevos envíos debe permitir una postulació
 3. ¿Qué fecha se fija para congelar el gold set de prueba?
 4. Los ponderables valorables se reducen a certificaciones corporativas y equipo de trabajo. ¿Se mantiene su evaluación con pocos casos?
 5. ¿Cuántas horas adicionales se comprometen?
-6. Sin RUP, ¿se acepta separar la condición, que puede dar "Cumple", del documento RUP, que queda como brecha (sección 5.3)? La alternativa es más conservadora: que nada exigido con RUP llegue a "Cumple". Pero dejaría sin casos "Cumple" los requisitos financieros y de experiencia de licitación y selección abreviada.
+6. Resuelta en la versión 1.4: se separa la condición del documento RUP. Con el RUP en PDF mandan sus datos; sin él, la condición puede dar "Cumple" con la marca "Calculado, no certificado" y el RUP queda como brecha (sección 5.3).
+
 **Siguiente paso**: piloto de anotación de 30 requisitos sobre uno de los pliegos de `sample-dataset/` por los dos ingenieros, para medir tiempo, acuerdo y validez de las reglas de la sección 5.
 
 ---
@@ -501,6 +513,8 @@ La evaluación de habilitantes y documentos obligatorios no se recorta. Si el pl
 - los perfiles se construyen con documentos en lugar de un RUP sintético;
 - hay que descargar 8 procesos nuevos.
 
+La versión 1.4 añade la lectura del RUP en PDF (indicadores, contratos, vigencia y firmeza) y la regla de coincidencia con los datos calculados. Su coste no está medido.
+
 ---
 
 ## 11. Decisiones y supuestos
@@ -516,7 +530,7 @@ La evaluación de habilitantes y documentos obligatorios no se recorta. Si el pl
 | D5 | Prioridad: evaluación, aplicación, memoria | Criterio del TFM |
 | D6 | Dos ejes de estado (cumplimiento y revisión) y estado "Sin evidencia" | Un solo eje mezclaba cumplir con estar revisado |
 | D7 | Distribución por estado en lugar de un porcentaje único de cobertura | Un porcentaje único se lee como probabilidad de quedar habilitado |
-| D8 | Sin RUP en el MVP: perfiles con documentos de la empresa, reales públicos y sintéticos; indicadores calculados y contratos extraídos (revisada en la versión 1.3) | No se dispone del RUP |
+| D8 | El RUP entra cuando la empresa lo aporta en PDF y manda sobre lo calculado. Sin él, indicadores calculados y contratos extraídos de los demás documentos de la empresa. Si las dos fuentes no coinciden, "Incierto" (revisada en la versión 1.4) | Algunas empresas aportan el RUP en PDF; no hay acceso al sistema del RUP para consultarlo por internet |
 | D9 | La corrección del usuario prevalece, con motivo obligatorio | Supervisión humana efectiva y auditable |
 | D10 | Recomendación por reglas, sin porcentaje global de confianza | No podría calibrarse: los perfiles son sintéticos |
 | D11 | Las correcciones se conservan al reanalizar, por categorías o completo; ambos modos son Must (versión 1.3) | No destruir trabajo humano; no repetir el análisis entero por un cambio acotado |
@@ -540,6 +554,9 @@ La evaluación de habilitantes y documentos obligatorios no se recorta. Si el pl
 | Quien usa el producto es el responsable comercial o de licitaciones | Entrevista con 2 o 3 profesionales |
 | Las seis categorías cubren los requisitos reales | Piloto de anotación |
 | Separar la condición (calculada desde documentos) del documento RUP refleja cómo se evalúa el requisito | Norma vigente; experto |
+| Un RUP vencido o sin firmeza no debe mandar sobre los datos calculados | Norma vigente; experto |
+| Redondear a los decimales del RUP basta para decidir si un dato calculado coincide con el certificado | Procesos de desarrollo |
+| El objeto y la fecha de terminación de un contrato del RUP pueden completarse con su certificado de experiencia | Construcción de los perfiles del gold set |
 | Los certificados de experiencia y los estados financieros públicos bastan para construir perfiles realistas | Construcción de los perfiles del gold set |
 | Las categorías asignadas a un documento en la carga bastan para decidir qué reanalizar | Coincidencia entre reanálisis por categorías y completo |
 | La regla por defecto de subsanabilidad refleja cómo actúan las entidades | Experto; informes de evaluación |
@@ -581,4 +598,4 @@ El 22 de noviembre de 2026 se revisaron 18 procesos de `sample-dataset/` (4 lici
 5. Métrica: requisitos con el valor vigente tras las adendas. Gold set: al menos 2 procesos con adendas, tomados de los reservados (sección 7.1).
 6. Detección: las adendas pueden publicarse como documento o solo como mensaje en SECOP II. En la versión 2 hay que leer también los mensajes de la página del proceso.
 
-**RUP.** Si se dispone del certificado, sus indicadores y contratos sustituyen a los calculados, y la marca "Calculado, no certificado" desaparece.
+**RUP en línea.** Consultar o descargar el RUP desde su sistema, sin que el usuario cargue el PDF. La lectura del certificado en PDF pasó al MVP en la versión 1.4 (sección 5.3).
