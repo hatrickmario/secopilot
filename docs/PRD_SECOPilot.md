@@ -1,5 +1,7 @@
 # PRD — SECOPilot (MVP), versión corta autónoma
 
+Los estados, permisos y reglas de publicación y revisión se detallan en el [flujo de licitaciones](workflows/tender-management.md).
+
 | Campo | Valor |
 |---|---|
 | Versión | 1.3-autónoma, 2026-11-25 |
@@ -85,7 +87,7 @@ SECOPilot recibe los documentos de un proceso de SECOP II y los documentos de un
 - Procesos sin adendas. Dentro de ellos, el sistema aplica una regla de precedencia entre proyecto y definitivo (sección 5.5) **[Pliegos]**.
 - Cuatro tipos de requisito **[Decidido]**: habilitantes, documentos obligatorios, criterios ponderables y especificaciones técnicas. Las especificaciones que el pliego acepta con una carta firmada se extraen pero no se contrastan (FR-16).
 - Seis categorías: jurídica, financiera, técnica, experiencia, equipo de trabajo y documental.
-- Una empresa en la interfaz; proponente singular.
+- Dos roles en la interfaz, administración y empresa. Cada empresa tiene un repositorio y postulaciones propios. El proponente sigue siendo singular.
 - Perfil de empresa, sin RUP: acta de constitución, existencia y representación legal, RUT, balance, PyG, certificados de experiencia o contratos, certificaciones, página web, catálogo, tamaño empresarial (Mipyme) y, de forma opcional, documentos de personas del equipo. Los indicadores financieros se calculan y los contratos de experiencia se extraen de estos documentos (sección 5.3).
 - Reanálisis por categorías y completo, conservando las correcciones (FR-24, FR-29).
 - Revisión humana con citas; harness de evaluación, gold set y API.
@@ -107,7 +109,6 @@ SECOPilot recibe los documentos de un proceso de SECOP II y los documentos de un
 | Subasta inversa, concurso de méritos y acuerdos marco | Alcance. Parte de la compra pública de tecnología usa estas vías, lo que limita la representatividad de los resultados |
 | Descarga automática desde SECOP II | El portal exige CAPTCHA; el usuario carga los documentos |
 | Redacción o presentación de la oferta | Fuera del propósito del producto |
-| Varias empresas en la interfaz, roles y permisos | El usuario es la empresa proponente. Analizar un proceso con varios perfiles solo existe en el harness |
 | Informes de evaluación como insumo del análisis | No existen cuando el usuario decide; solo sirven de referencia al anotar el gold set |
 
 **Deliberadamente simple en el MVP**
@@ -126,49 +127,50 @@ Ninguna de estas simplificaciones interviene en las métricas de H1 a H5.
 
 ## 3. Flujo principal
 
+La preparación y el análisis de una postulación ocurren dentro de SECOPilot. La presentación oficial de la oferta permanece fuera del alcance.
+
 ```mermaid
 flowchart TD
-    A[Crear análisis] --> B[Cargar documentos del proceso y la página de SECOP II]
-    B --> B2[Descomprimir ZIP; tratar cada archivo por separado]
-    B2 --> C[Lectura y OCR con calidad por página]
-    C --> C2[Clasificar rol, versión y categorías; aplicar precedencia]
-    C2 --> D[Extraer y clasificar requisitos de los documentos vigentes]
-    D --> E[Usuario revisa requisitos: edita, añade, descarta]
-    E --> F[Cargar documentos de la empresa y confirmar datos estructurados]
-    F --> G[Recuperar evidencias; validar por reglas e interpretar con IA]
-    G --> H[Estado por requisito con explicación y citas]
-    H --> I[Resumen: recomendación, distribución, brechas y tareas de la oferta]
-    I --> J[Usuario confirma o corrige los pendientes]
-    J --> K{Cambia un documento del proceso o de la empresa?}
-    K -- Sí --> M{Tipo de reanálisis}
-    M -- Por categorías --> G
-    M -- Completo --> C2
-    K -- No --> L[Decidir]
+    A[Administración busca el proceso por su código en SECOP II] --> B[Selecciona la ficha y adjunta pliegos y anexos]
+    B --> C[SECOPilot crea el borrador y extrae requisitos con citas]
+    C --> V[Un agente comprueba si la fuente respalda cada requisito]
+    V --> D[Administración resuelve los requisitos pendientes]
+    D --> P[Administración publica la licitación]
+    P --> E[Empresa consulta la licitación publicada y sus requisitos]
+    E --> F[Abrir postulación como borrador]
+    R[Empresa carga su repositorio reutilizable] --> G[Asociar evidencias a cada requisito]
+    F --> G
+    G --> H[Guardar vínculos o subir evidencia para el requisito]
+    H --> I[Enviar postulación para análisis interno]
+    I --> J[Leer y contrastar solo evidencias asociadas]
+    J --> K[Consultar resultados y brechas con citas]
 ```
 
-En el reanálisis por categorías solo se reextraen los documentos del proceso que cambiaron, y solo se revaloran los requisitos de las categorías afectadas (FR-29).
+1. **Administración.** Ingresa el código del proceso y consulta la ficha recuperada de la fuente oficial de SECOP II. Selecciona el proceso y adjunta los pliegos para crear un borrador privado. Después de la extracción, un agente verifica qué requisitos están respaldados por su fuente. Los que no pueda comprobar quedan pendientes de revisión humana. En el borrador se pueden agregar, retirar o reemplazar documentos, y confirmar o descartar requisitos pendientes de forma individual o en bloque. **Publicar licitación** requiere documentos vigentes, ningún documento en procesamiento o en cola y ningún requisito vigente pendiente. La ficha publicada queda en solo lectura.
+2. **Empresa.** Carga documentos en un repositorio propio y consulta el catálogo de licitaciones publicadas. **Aplicar a esta licitación** abre o recupera un borrador de la empresa para ese proceso. Por requisito, la empresa puede asociar archivos del repositorio o cargar archivos nuevos y asociarlos directamente. Los nuevos archivos quedan también en el repositorio.
+3. **Análisis.** **Confirmar e iniciar análisis** fija los requisitos y vínculos de la postulación y solicita el análisis de las evidencias asociadas. La empresa puede volver a consultar el resultado y su fuente. Los requisitos sin archivos asociados muestran «Sin evidencia». **Reintentar pendientes** vuelve a analizar los requisitos en estado «No analizado».
 
-**Vistas**: Análisis · Documentos del proceso · Perfil de empresa · Requisitos (tabla con filtros) · Detalle de requisito con visor de fuente · Resumen.
-
-**Fallos**: un archivo inválido se rechaza con su causa y el resto continúa. Un requisito cuyo análisis falla queda "No analizado" con opción de reintentar; nunca recibe un estado por defecto.
+**Vistas**. Listado y detalle de licitaciones, formulario de nueva licitación, repositorio de empresa y postulación con evidencias y brechas. Los fallos de lectura de un documento se muestran en el detalle sin invalidar los demás.
 
 ---
 
 ## 4. Requisitos funcionales
 
-Todos son Must salvo indicación. Los identificadores no son consecutivos (no existen FR-23 ni FR-25) y FR-29 se añade al final: se conservan estables entre versiones del documento. La columna H indica a qué hipótesis sirve; "Flujo" significa que hace falta para completar el flujo principal.
+Las operaciones de FR-02 y FR-03 en la entrega actual se detallan en [documentos de la licitación](workflows/tender-management.md#documentos-y-requisitos) y en el [repositorio de empresa](workflows/tender-management.md#repositorio-de-documentos-de-empresa).
+
+Todos son Must salvo indicación. Los identificadores se conservan entre versiones del documento. La columna H indica a qué hipótesis sirve. "Flujo" identifica los requisitos necesarios para completar el flujo principal.
 
 | ID | Requisito | Reglas esenciales | Criterio de aceptación | H |
 |---|---|---|---|---|
-| FR-01 | Crear y listar análisis | Una empresa en la interfaz; cada análisis referencia a su empresa por identificador | Se crea un análisis con solo el nombre | Flujo |
+| FR-01 | Crear y listar licitaciones y postulaciones | Administración busca un proceso por código en la fuente oficial de SECOP II, selecciona la ficha y adjunta sus documentos. Cada empresa prepara una postulación independiente por licitación | Administración puede crear el borrador con el código y los documentos. Dos empresas pueden consultar postulaciones independientes para la misma licitación | Flujo |
 | FR-02 | Cargar documentos del proceso y de la empresa | PDF, DOCX, XLSX y la página HTML del proceso. Sin duplicados por huella. Un ZIP se descomprime y cada archivo se trata como un documento independiente, con la ruta dentro del ZIP como parte de su nombre; un ZIP dentro de otro se descomprime también. RAR, .doc, .xls y .xlsb se rechazan con mensaje, también dentro de un ZIP | Un ZIP con tres archivos válidos y uno inválido produce tres documentos y un aviso con el nombre del inválido | Flujo |
 | FR-03 | Gestionar documentos de la empresa | Cada documento tiene tipo, titular (la empresa o una persona del equipo) y las categorías que puede acreditar; el sistema los propone y el usuario los corrige. Tipos mínimos: acta de constitución, existencia y representación legal, RUT, balance, PyG, certificado de experiencia o contrato, certificación, página web, catálogo, documento de persona | Cambiar un documento marca como desactualizadas sus categorías | Flujo |
 | FR-04 | Confirmar datos estructurados del perfil | Ningún dato se usa en una regla sin confirmar. Origen visible: extraído de un documento (con su cita), calculado o introducido por el usuario. Incluye los indicadores financieros, los contratos de experiencia (sección 5.3) y el tamaño empresarial | Un dato sin confirmar deja el requisito "Incierto", no "Cumple" ni "No cumple" | H2 |
-| FR-05 | Lectura con calidad por página | Calidad de 0 a 1; bajo el umbral, "Lectura deficiente". Localizador por formato: página y zona en PDF, hoja y rango en XLSX, numeral en el cuestionario HTML; DOCX se convierte a PDF. El OCR es camino habitual: el 17 % de las páginas del dataset son imagen **[Pliegos]** | Ningún requisito extraído carece de localizador | H1, H3 |
+| FR-05 | Lectura con calidad por página | Calidad de 0 a 1. Bajo el umbral se marca como "Lectura deficiente". El localizador depende del formato. En PDF se usa página y zona, en DOCX se usa párrafo, fila o referencia de nota, en XLSX se usa hoja y rango y en HTML se usa el numeral del cuestionario o el encabezado. El 17 % de las páginas del dataset son imagen y requieren OCR **[Pliegos]** | Ningún requisito extraído carece de localizador | H1, H3 |
 | FR-06 | Clasificar rol, versión y categorías de cada documento | Rol: pliego o complemento, anexo técnico, formato, estudio previo, adenda, cuestionario, otro. Versión: proyecto, definitivo o única. Además, las categorías de requisito que contiene; las usa el reanálisis por categorías (FR-29). Precedencia en la sección 5.5. El usuario puede cambiar todo. Una adenda no produce requisitos y activa el aviso de proceso fuera de alcance. Avisa si hay reglas para plurales | Un documento marcado "Sustituido" o "Adenda" no produce requisitos; cada documento muestra su rol, versión, categorías y si está vigente | H1 |
 | FR-07 | Extraer requisitos estructurados | Solo de documentos vigentes. Una obligación verificable por requisito, salvo la experiencia, que es un requisito compuesto (5.3). Texto literal y localizador obligatorios; umbrales, fechas y unidades como valores. Se extrae además si el requisito es subsanable (5.4) | El 100 % de los extraídos tiene cita | H1, H3 |
 | FR-08 | Clasificar por tipo y categoría | Regla de decisión del tipo en la sección 5.1 | Ningún requisito sin tipo o categoría; ambos editables | H1 |
-| FR-09 | Editar, añadir y descartar requisitos | Todo cambio queda marcado como del usuario | Un requisito añadido recibe estado en el siguiente análisis | Flujo, H5 |
+| FR-09 | Editar, añadir y descartar requisitos | Administración puede revisar los requisitos del borrador, incluidos los validados automáticamente, y agregar los que falten. Todo cambio humano queda atribuido al usuario | Administración puede descartar una propuesta y registrar un requisito faltante con su fuente. El requisito añadido recibe un estado en el siguiente análisis | Flujo, H5 |
 | FR-10 | Contradicciones entre documentos vigentes | Si dos documentos vigentes dan valores distintos para el mismo requisito y la precedencia no lo resuelve, el sistema no elige: "Incierto" con ambas citas | Un requisito contradictorio muestra los dos textos y sus fuentes | H2, H4 |
 | FR-11 | Recuperar evidencias | Solo del repositorio de la empresa; asociación manual permitida | Sin candidatas, el estado es "Sin evidencia", nunca "No cumple" | H2 |
 | FR-12 | Validación determinista | Comparación numérica, vigencia por fecha, existencia de documento y experiencia compuesta. Reglas en la sección 5.3 | Mismos datos, mismo resultado; la operación es visible | H2 |
@@ -179,14 +181,18 @@ Todos son Must salvo indicación. Los identificadores no son consecutivos (no ex
 | FR-17 | Brechas (como filtro) | Requisitos valorables que no están en "Cumple" u "Obtenible", con criticidad, naturaleza (falta la condición o falta el documento) y qué falta | Orden por criticidad descendente | Flujo |
 | FR-18 | Distribución por estado | Recuentos por estado, tipo y categoría; cobertura de requisitos como cifra secundaria | La suma de recuentos coincide con los requisitos valorables | Flujo |
 | FR-19 | Recomendación por reglas | Sección 5.4; nunca la genera el modelo | Mismos estados, misma recomendación; sin porcentaje global | Flujo |
-| FR-20 | Pendientes de revisión (como filtro) | Cuatro disparadores: "Incierto" o "No analizado"; lectura deficiente; brecha bloqueante; evidencia o texto cambiado | Ningún caso de los cuatro queda sin marcar | H4, H5 |
+| FR-20 | Pendientes de revisión (como filtro) | Antes de publicar, los requisitos que el agente no pudo validar quedan pendientes. En el análisis de una postulación, se marcan los estados "Incierto" o "No analizado", la lectura deficiente, las brechas bloqueantes y los cambios de evidencia o texto | Administración puede filtrar los pendientes del borrador y la empresa puede identificar los casos que requieren revisión en su análisis | H4, H5 |
 | FR-21 | Confirmar o corregir | Motivo obligatorio al corregir; el valor del usuario es el efectivo; se conserva el del sistema | No se guarda una corrección sin motivo | H5 |
 | FR-22 | Visor de fuente | Toda cita abre el documento en su localizador | La cita abre la página u hoja correcta | H3, H5 |
 | FR-24 | Reanálisis completo | A petición del usuario se repite todo el análisis: lectura, clasificación, extracción y valoración. Los requisitos se emparejan por texto literal y localizador y conservan sus correcciones, marcadas "Revisar de nuevo" si cambió su texto o su evidencia | Un requisito sin cambios en sus fuentes conserva la corrección del usuario | Flujo |
 | FR-26 | Harness de evaluación | Registra código, modelos, prompts y parámetros; analiza un proceso con varios perfiles | Informe con todas las métricas e intervalos, reproducible | H1–H5 |
-| FR-27 | API | Toda operación identifica la empresa; el harness usa la misma API que la interfaz | Dos perfiles contra un mismo proceso dan resultados independientes | H1–H5 |
-| FR-28 | Datos generales mínimos | Fecha de cierre y presupuesto oficial, extraídos del cuestionario o del pliego cuando constan y siempre editables. El presupuesto es necesario para los umbrales expresados como porcentaje de él | Un dato no encontrado se muestra como "No encontrado", nunca con un valor supuesto | H2 |
+| FR-27 | API | Las operaciones respetan el rol de la sesión autenticada (FR-33) y limitan el acceso de cada empresa a su propio repositorio y postulaciones. La cobertura del portal por el harness sigue pendiente | Dos perfiles contra un mismo proceso dan resultados independientes | H1–H5 |
+| FR-28 | Datos generales mínimos | Se recuperan de SECOP II el nombre, la descripción, la referencia, la entidad, la fase, la fecha de cierre y el presupuesto oficial disponibles. En el borrador, administración puede corroborar y corregir la fecha de cierre y el presupuesto con el expediente. El presupuesto se usa para los umbrales expresados como porcentaje de él | La ficha se completa con los datos informados por la fuente. Cuando falta un dato, la ficha lo indica | H2 |
 | FR-29 | Reanálisis por categorías | Al cargar, cambiar o quitar un documento, el sistema marca como desactualizadas las categorías asociadas a él (FR-03, FR-06) y propone reanalizarlas; el usuario puede añadir o quitar categorías. Solo se reextraen los documentos del proceso que cambiaron. Solo se revaloran los requisitos de las categorías elegidas; el resto conserva su estado. Las correcciones se conservan como en FR-24. Si cambia el presupuesto o la fecha de cierre (FR-28), se marcan todas las categorías | Cambiar el PyG de la empresa marca "financiera"; tras reanalizarla, los requisitos de las demás categorías conservan su estado y su versión de análisis | Flujo |
+| FR-30 | Consultar extracción y validación de la licitación | Después de la extracción, un agente comprueba si la fuente respalda el requisito y sus condiciones. El detalle muestra los documentos, las citas y el estado de revisión de cada propuesta | Una propuesta respaldada se distingue como validada automáticamente. Una propuesta sin respaldo suficiente queda pendiente para administración. Se pueden consultar las fuentes y reintentar lecturas fallidas en el borrador | Flujo |
+| FR-31 | Guardar evidencias por requisito | Una postulación vincula empresa y licitación. Cada vínculo identifica requisito y documento de la misma empresa. Los archivos nuevos también se pueden reutilizar | Al volver a la postulación se conservan sus asociaciones y ninguna empresa puede leer evidencias de otra | Flujo |
+| FR-32 | Enviar para análisis interno | Se fija el conjunto de requisitos y evidencias del borrador. El análisis usa solo archivos asociados y guarda el resultado por requisito | La empresa puede consultar el resultado al volver a iniciar sesión. Un requisito sin archivos muestra «Sin evidencia» | Flujo |
+| FR-33 | Autenticar usuarios | Las cuentas de administración y empresa pueden iniciar y cerrar sesión. El acceso al catálogo, a sus fuentes y a las operaciones del portal requiere una sesión autenticada | Una cuenta con credenciales válidas puede iniciar sesión. Las credenciales inválidas no dan acceso. Tras cerrar sesión, el portal vuelve a requerir autenticación | Flujo |
 
 ---
 
@@ -310,6 +316,10 @@ El usuario puede cambiar el rol, la versión y la vigencia de cualquier document
 
 ### 5.6 Revisión humana
 
+En el borrador de una licitación, los requisitos comprobados por el agente se identifican como validados automáticamente. Administración resuelve las propuestas pendientes y conserva la facultad de revisar las ya comprobadas y de agregar las que falten. Un requisito pendiente impide la publicación.
+
+En el análisis de una postulación se aplican estas reglas:
+
 - **Entrada**: un requisito pasa a "Pendiente" por cualquiera de los cuatro disparadores de FR-20. El resto queda en "Sin revisión requerida", aunque el usuario puede confirmarlo o corregirlo igualmente.
 - **Confirmar o corregir**: lleva a "Confirmado" o "Corregido". Corregir exige un motivo. Deshacer devuelve el requisito a su estado de revisión anterior.
 - **Revisar de nuevo**: un requisito confirmado o corregido vuelve a pedir revisión si un reanálisis, por categorías o completo, cambia su texto o su evidencia. La corrección del usuario no se sobrescribe.
@@ -321,8 +331,10 @@ No es un esquema de base de datos; es lo que debe poder consultarse.
 
 | Entidad | Atributos esenciales |
 |---|---|
+| Licitación | Código de SECOP II, nombre, referencia, descripción, entidad, fase, fecha de cierre, presupuesto, estado de lectura por documento y fecha de publicación |
+| Postulación | Empresa y licitación, estado, fechas de envío y análisis, requisitos evaluados y documentos asociados a cada uno |
 | Documento del proceso | Nombre (con la ruta dentro del ZIP si viene de uno), huella, rol, versión, vigencia, categorías, calidad de lectura por página |
-| Requisito | Texto literal y enunciado normalizado; localizadores; tipo y categoría; obligatoriedad y condición; aplicabilidad y su motivo; subsanable; efecto del incumplimiento; umbral (magnitud, operador, valor, unidad); fechas exigidas; puntos máximos y tramos si es ponderable; subcondiciones si es de experiencia; marcas; origen (IA o usuario) |
+| Requisito | Texto literal y enunciado normalizado; localizadores; tipo y categoría; obligatoriedad y condición; aplicabilidad y su motivo; subsanable; efecto del incumplimiento; umbral (magnitud, operador, valor, unidad); fechas exigidas; puntos máximos y tramos si es ponderable; subcondiciones si es de experiencia; marcas; origen (IA o usuario); estado y origen de la decisión de revisión |
 | Documento de la empresa | Tipo, titular (empresa o persona), categorías que acredita, fechas de expedición y vencimiento, origen (real público o sintético) |
 | Dato estructurado del perfil | Valor, origen (extraído, calculado o introducido), confirmado o no, fragmento de procedencia |
 | Contrato de experiencia | Contratante, objeto, códigos UNSPSC, valor en pesos y en SMMLV, fecha de terminación, porcentaje de participación, certificado de procedencia |
@@ -339,6 +351,7 @@ No es un esquema de base de datos; es lo que debe poder consultarse.
 | Lectura y OCR | Probabilística | Calidad por página; lo dudoso se marca |
 | Rol, versión y categorías de cada documento | IA | Editable; la precedencia y las categorías a reanalizar se aplican por regla |
 | Extracción, clasificación, atributos, subsanabilidad | IA | Texto literal y cita obligatorios; editable |
+| Validación de requisitos antes de publicar | IA | Confirma solo las propuestas respaldadas por su fuente. Las dudas quedan pendientes para administración |
 | Datos del perfil desde documentos (indicadores, contratos, tamaño) | IA | Cita del documento; no se usan sin confirmar |
 | Recuperación de evidencias | IA | Solo del repositorio de la empresa |
 | Comparaciones, vigencias, existencia, experiencia compuesta | Regla | Reproducible; operación visible |
@@ -432,7 +445,7 @@ Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado 
 - **Reproducibilidad**: cada análisis y cada evaluación registra modelos, prompts, parámetros y versión del código.
 - **Fiabilidad**: un fallo en un documento o requisito no invalida el resto.
 - **Privacidad**: aviso visible de que el contenido se envía a servicios externos de IA y de que no deben cargarse documentos confidenciales. Los documentos de personas del equipo son datos personales: en el TFM solo se usan sintéticos.
-- **Acceso**: un inquilino con autenticación básica **[Supuesto]**.
+- **Acceso**. Las operaciones y los documentos del portal se rigen por la autenticación de FR-33 y los permisos de FR-27.
 - **Trazabilidad**: todo requisito, evidencia y valoración conserva su fuente y su origen.
 - **Mantenibilidad**: prompts, umbrales y reglas versionados y separados del código de aplicación.
 - **Observabilidad**: duración, errores, reintentos, tokens y coste por análisis.
@@ -446,6 +459,8 @@ Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado 
 |---|---|
 | Falso "Cumple" | Preferencia por "Incierto"; métrica propia con recall mínimo |
 | Requisito no extraído | Recall medido; alta manual; aviso de que la lista puede ser incompleta |
+| Una propuesta confunde una mención con un requisito | El agente exige respaldo en la fuente y deja pendientes las propuestas que no puede comprobar. Administración puede revisar y descartar las propuestas del borrador |
+| Ficha oficial con datos incompletos o de otra fase | La ficha muestra la entidad y la fase disponibles para identificar el proceso, e indica qué datos faltan. Administración puede cotejar el presupuesto y la fecha de cierre con el expediente |
 | Umbral derogado por una versión definitiva | Precedencia (5.5); métrica propia |
 | Proceso con adendas analizado como si no las tuviera | Una adenda cargada activa el aviso de fuera de alcance; si no se carga, el producto no la detecta. Aviso permanente; el gold set excluye estos procesos |
 | Sin RUP, un indicador calculado difiere del certificado | Marca "Calculado, no certificado"; el RUP queda como brecha propia; "Incierto" si el año de los estados no coincide |
@@ -456,8 +471,12 @@ Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado 
 | Alcance superior a las horas del equipo | Si no alcanza: equipo de trabajo solo con extracción; después ponderables sin valoración; después gold set mínimo |
 | Reglas de dominio sin validar | Etiquetas **[Pliegos]** y **[Dominio-NV]**; revisión de una hora con un profesional real |
 | Sesgo de la preanotación | Doble anotación y doble extracción a ciegas |
+| Exposición de evidencias entre empresas | Cada empresa solo puede consultar y asociar documentos de su propio repositorio a sus postulaciones |
+| El HTML guardado contiene referencias a anexos o datos cargados dinámicamente | Se conserva el HTML original y se extrae el contenido ya guardado. Los anexos se cargan como documentos propios. Las citas abren la sección extraída como texto |
 
 **Preguntas abiertas**
+
+Queda por definir qué revisiones o nuevos envíos debe permitir una postulación ya analizada.
 
 1. ¿Se contrasta el equipo de trabajo con documentos de personas (Should) o se deja solo en extracción? Es el mayor coste nuevo de esta versión.
 2. ¿Se acepta "Abierto" como equivalente de "Publicado" en los candidatos?
@@ -491,7 +510,7 @@ La evaluación de habilitantes y documentos obligatorios no se recorta. Si el pl
 | # | Decisión | Motivo |
 |---|---|---|
 | D1 | El trabajo principal es decidir si participar, con las brechas como salida | Es el momento de mayor valor y admite un análisis revisable |
-| D2 | Una empresa en la interfaz; varios perfiles solo en el harness | El usuario es la empresa proponente |
+| D2 | Administración y cuentas de empresa con repositorios y postulaciones aislados | Cada empresa prepara su postulación con sus propias evidencias sobre una licitación publicada |
 | D3 | Cuatro tipos de requisito | Decisión del autor, asumiendo más horas y modelos de frontera |
 | D4 | Proponente singular, con aviso para plurales | Reduce complejidad sin ocultar la limitación |
 | D5 | Prioridad: evaluación, aplicación, memoria | Criterio del TFM |
@@ -511,6 +530,8 @@ La evaluación de habilitantes y documentos obligatorios no se recorta. Si el pl
 | D19 | El usuario es una empresa de tecnología micro, pequeña, mediana o grande | Decisión del autor |
 | D20 | Un ZIP se descomprime y cada archivo es un documento independiente (Must) | Los procesos publican anexos y formatos en ZIP |
 | D21 | Reanálisis por categorías, según los documentos y metadatos identificados en la carga, además del completo | Decisión del autor |
+| D22 | La ficha se recupera de SECOP II por código y administración adjunta los documentos del proceso | Evitar la transcripción manual de los datos de la licitación |
+| D23 | Un agente valida los requisitos extraídos y deriva a administración los casos pendientes | Concentrar la revisión humana en las propuestas que no se pudieron comprobar |
 
 **Supuestos por validar**
 
