@@ -3,6 +3,7 @@
 - **Estado:** Aceptado (2026-12-11)
 - **Fecha:** 2026-12-10 · revisado el 2026-12-11 para conciliarlo con ADR-007 (configuración en archivos propios, marcador `scenario`, aprobación de PR) y con el PRD 1.6 (evaluación reproducible desde un clon limpio)
 - **Revisión:** 2026-12-11 (2). El acceso pasa de un usuario único a dos perfiles, **empresa** y **administrador** (este último sube los pliegos), como pide el PRD. El mecanismo de sesión, el reparto de recursos y las rutas que resultan quedan pendientes de S0-13, que debe resolverlos antes de empezar S1-02 (§3.8). Se alinea además la versión de MariaDB con ADR-002 (12.3 LTS)
+- **Revisión:** 2026-12-12 (S0-13). Resuelve los dos perfiles: sesión en el servidor con cookie (§3.8); propiedad de los datos por administración o por empresa y lectura de licitaciones publicadas (§3.4); rutas por perfil (§3.5); etapas `validacion` e `indexacion`, ámbitos de la cola y estados con su etiqueta (§3.7). Resumen en `docs/adr/decisiones-sprint-0.md`
 - **Responsables de la decisión:** el equipo del proyecto, formado por dos ingenieros
 
 > Leyenda: **[Hecho]** dato del producto o de su entorno · **[Sup]** supuesto o valoración propia, sin medir. Las versiones de bibliotecas se consultaron en PyPI y en las publicaciones de cada proyecto el 2026-12-10.
@@ -40,7 +41,7 @@ Los requisitos funcionales del producto se identifican como `FR-NN`. Su lista, c
 | Procesamiento largo | Un proceso tiene de 36 a 680 páginas y de 80 a 350 requisitos. Una prueba de concepto midió unos 14 s por requisito con el modelo, en serie: de unos 19 a unos 82 min por proceso solo en valoración **[Hecho]** |
 | Fiabilidad | Un fallo en un documento o requisito no invalida el resto. Un requisito cuyo análisis falla queda "No analizado" con opción de reintentar; nunca recibe un estado por defecto |
 | Aislamiento por empresa | Toda operación identifica la empresa. El harness analiza el mismo proceso con varios perfiles por la misma API que la interfaz, y los resultados deben ser independientes |
-| Acceso | Dos perfiles (PRD §2, FR-27, FR-33): **administrador**, que crea las licitaciones y sube sus pliegos y demás documentos del proceso, y **empresa**, con su propio repositorio de documentos y sus postulaciones. Todo exige sesión, y cada operación respeta el perfil de la sesión. Permisos finos, varias personas por empresa y multiinquilino quedan fuera del MVP. El mecanismo lo fija S0-13 antes de S1-02 (§3.8) |
+| Acceso | Dos perfiles (PRD §2, FR-27, FR-33): **administrador**, que crea las licitaciones y sube sus pliegos y demás documentos del proceso, y **empresa**, con su propio repositorio de documentos y sus postulaciones. Todo exige sesión, y cada operación respeta el perfil de la sesión. Una cuenta por empresa; permisos finos y varias personas por empresa quedan fuera del MVP. Mecanismo en §3.8 |
 | Regla o IA | Comparaciones, vigencias, existencia de documentos, experiencia compuesta, criticidad y recomendación son código determinista. El modelo propone y nunca decide un estado solo. Ante la duda, "Incierto" |
 | Reproducibilidad | Cada análisis registra modelo, prompts, parámetros y versión del código. Prompts, umbrales y reglas viven versionados fuera del código de aplicación |
 | Documentos hostiles | Un texto que intente dirigir al sistema no altera el análisis. Los ZIP pueden ser hostiles. Una cita del modelo que no es subcadena literal del fragmento fuente se descarta |
@@ -112,45 +113,57 @@ Cada decisión lleva su alternativa principal descartada. Las versiones son exac
 | **Por qué** | Opaco: no permite enumerar objetos ni deducir cuándo se crearon. Se genera sin consultar la base de datos. Sin dependencias |
 | **Descartadas** | **Entero autoincremental**: enumerable. **UUID v7**: mejor localidad de índice, pero revela el instante de creación, y la localidad no importa con el volumen del MVP (cientos de miles de filas) **[Sup]**. El orden cronológico sale de `creado_en` |
 
-### 3.4 Aislamiento por empresa
+### 3.4 Propiedad de los datos y aislamiento por empresa
 
-- **`owner_id` es el `empresa_id`.** Cada fila de una tabla de producto lleva `owner_id`, indexado; cada punto de Qdrant lo lleva en su payload, y cada objeto de S3 vive bajo `empresas/{owner_id}/`.
-- **Rutas.** Fuera del prefijo de empresa solo existen `GET /api/v1/salud` y la colección `/api/v1/empresas` (crear y listar). Todo lo demás cuelga de `/api/v1/empresas/{empresa_id}/`. Una dependencia de FastAPI comprueba que la empresa existe y devuelve un `OwnerId` (`NewType` de `UUID`); si no existe responde 404.
+- **Dos clases de propietario.** Cada fila de una tabla de producto lleva `tipo_propietario` (`administracion` o `empresa`) y `owner_id`, indexados juntos. Lo de administración (licitaciones, sus documentos, sus requisitos y las ejecuciones de extracción y validación) lleva `owner_id` = `OWNER_ADMINISTRACION`, un UUID fijo definido en `secopilot.dominio`. Lo de una empresa (documentos del repositorio, postulaciones, vínculos entre requisito y evidencia, valoraciones, resúmenes y ejecuciones de análisis) lleva `owner_id` = `empresa_id`. Cada objeto de S3 vive bajo `administracion/licitaciones/{licitacion_id}/` o bajo `empresas/{owner_id}/`, y cada punto de Qdrant lleva `owner_type` y `owner_id` en su payload (los índices de payload de ADR-003 §2.2).
+- **La regla no cambia: cada empresa solo ve lo suyo.** Ninguna empresa es propietaria de una licitación, así que una licitación nunca entra en el aislamiento entre empresas. Lo único que una empresa lee sin ser suyo es una **licitación publicada** (ficha, documentos vigentes y requisitos activos), en solo lectura.
+- **Origen del `owner_id`.** Ya no viaja en la ruta: lo da la sesión (§3.8). La dependencia `empresa_actual()` devuelve el `OwnerId` (`NewType` de `UUID`) de la cuenta de empresa; `administracion_actual()` devuelve `OWNER_ADMINISTRACION`. Si el perfil no es el de la operación, la respuesta es 403. No existe ninguna ruta en la que una empresa pueda escribir el identificador de otra.
 - **Repositorios.** Todo método público de una clase cuyo nombre termina en `Repositorio` dentro de `secopilot.persistencia` recibe `owner_id: OwnerId` como argumento solo de palabra clave y filtra con él. Las clases que hablan con S3 o con Qdrant cumplen la misma regla. Los modelos SQLAlchemy y la fábrica de sesiones no son repositorios.
-- **Excepciones cerradas.** Solo dos funciones operan sobre todas las empresas, ambas en `secopilot.trabajos.cola` y marcadas con `@acceso_global`: `reclamar()` (tomar el siguiente trabajo) y `reencolar_vencidos()`. Cada trabajo lleva su `owner_id`, y el worker ejecuta el trabajo con ese `owner_id`.
-- **Barreras.** Una prueba de arquitectura (G1) inspecciona las firmas con `inspect.signature`: falla si un repositorio no tiene `owner_id` de palabra clave o si una función `@acceso_global` no está en la lista cerrada. Una prueba de dos perfiles (G2 y G3) analiza el mismo proceso con dos empresas y comprueba que nada de una aparece en la otra: ni en respuestas de la API, ni en filas de MariaDB, ni en puntos de Qdrant, ni en objetos de S3.
-- Si el harness analiza un mismo proceso con dos perfiles, son dos copias, cada una con su `owner_id`. La deduplicación por huella de archivo es por empresa. Se acepta duplicar disco y embeddings a cambio de un aislamiento sin excepciones.
-- **Descartada:** cabecera `X-Empresa-Id`. No aparece por ruta en el OpenAPI ni en los logs de acceso, y es fácil olvidarla; en la ruta, olvidarla da un 404.
-- **Pendiente (S0-13, antes de S1-02):** esta sección supone que todo cuelga de una empresa. Con el perfil administrador, las licitaciones y sus pliegos no son de ninguna empresa y todas las empresas leen una licitación publicada. S0-13 decide cómo se aplica `owner_id` en ese caso; la regla de que cada empresa solo ve lo suyo no cambia.
+- **Lectura de licitaciones publicadas.** Una sola puerta: la clase `CatalogoPublicado` de `secopilot.persistencia`, que llama a los repositorios de licitaciones con `owner_id=OWNER_ADMINISTRACION` y añade siempre `estado = 'publicada'`. Sus métodos llevan `@lectura_publicada` y no reciben `owner_id`. Una licitación en borrador no existe para una empresa (404).
+- **Excepciones cerradas de la cola.** Solo dos funciones operan sobre todos los propietarios, ambas en `secopilot.trabajos.cola` y marcadas con `@acceso_global`: `reclamar()` (tomar el siguiente trabajo) y `reencolar_vencidos()`. Cada trabajo lleva su `tipo_propietario` y su `owner_id`, y el worker lo ejecuta con ellos.
+- **Postulación.** Una por empresa y licitación publicada (índice único sobre `owner_id` y `licitacion_id`). Al confirmarla se fijan los requisitos activos y los vínculos (copia del `requisito_id` y de la huella del requisito), y la postulación pasa a solo lectura. La valoración usa solo los documentos vinculados (FR-32): la búsqueda en Qdrant filtra por el `owner_id` de la empresa y por los `doc_id` vinculados al requisito.
+- **Barreras.** Una prueba de arquitectura (G1) inspecciona las firmas con `inspect.signature`: falla si un repositorio no tiene `owner_id` de palabra clave, si una función `@acceso_global` no está en su lista cerrada o si un método `@lectura_publicada` está fuera de `CatalogoPublicado`. Una prueba de dos perfiles (G2 y G3) hace que dos empresas se postulen a la misma licitación publicada y comprueba que nada de una aparece en la otra: ni en respuestas de la API, ni en filas de MariaDB, ni en puntos de Qdrant, ni en objetos de S3.
+- Si el harness analiza un mismo proceso con dos perfiles, son dos empresas, cada una con su postulación sobre la misma licitación publicada. La licitación se extrae y se valida una sola vez; los embeddings de las evidencias se calculan por empresa. La deduplicación por huella de archivo es por propietario.
+- **Descartadas:** `{empresa_id}` en la ruta, que con sesión obliga a comprobar en cada operación que la ruta coincide con la sesión y no aporta nada; cabecera `X-Empresa-Id`, por lo mismo; copiar la licitación a cada empresa al publicarla, que duplica requisitos y rompe la idea de una sola licitación validada por administración.
 
 ### 3.5 Recursos mínimos de la API
 
-> **Pendiente (S0-13, antes de S1-02):** la tabla es la del 11 de diciembre, con un solo usuario. S0-13 la revisa para separar los recursos del administrador (licitaciones, pliegos y demás documentos del proceso, requisitos) de los de cada empresa (repositorio, postulaciones, vínculos y resultados), con las rutas que resulten.
+Todas las rutas cuelgan de `/api/v1`. La columna **Perfil** dice qué sesión puede llamar a la operación. Cada operación lo declara en el OpenAPI con la extensión `x-perfil` (`publico`, `cualquiera`, `administracion` o `empresa`), y una prueba recorre todas las operaciones con cada perfil (§3.8).
 
-| Recurso | Operaciones | Nota |
-|---|---|---|
-| `/salud` | `GET` | Sin autenticación |
-| `/empresas` | `POST`, `GET`; `DELETE /{empresa_id}` | El borrado elimina las filas de MariaDB, el prefijo de S3 y los puntos de Qdrant de esa empresa (prueba en G2) |
-| `/empresas/{e}/documentos` | `POST` (multipart), `GET`, `PATCH /{d}` (tipo, titular, categorías) | Documentos del perfil de la empresa |
-| `/empresas/{e}/analisis` | `POST`, `GET`, `GET /{a}` | Un análisis = un proceso de contratación de esa empresa |
-| `…/analisis/{a}/documentos` | `POST` (multipart), `GET`, `PATCH /{d}` (rol, versión, vigencia) | Documentos del proceso |
-| `…/analisis/{a}/ejecuciones` | `POST` → 202 | Cuerpo: `{"tipo": "completa" \| "por_categorias", "categorias": [...]}`. Sube la `version_analisis` y encola |
-| `…/analisis/{a}/avance` | `GET` | §3.9 |
-| `…/analisis/{a}/requisitos` | `GET` (paginado), `POST` (alta manual), `PATCH /{r}` (corrección con `motivo` obligatorio) | |
-| `…/analisis/{a}/trabajos/{t}/reintentar` | `POST` → 202 | Reabre un trabajo fallido (§3.7) |
-| `…/analisis/{a}/resumen` | `GET` | Brechas, distribución y recomendación |
-| `…/documentos/{d}/contenido` | `GET` | Original desde S3, para el visor de citas |
+| Recurso | Operaciones | Perfil | Nota |
+|---|---|---|---|
+| `/salud` | `GET` | publico | |
+| `/sesion` | `POST` (iniciar); `GET` (cuenta y perfil); `DELETE` (cerrar) | `POST` publico; el resto cualquiera | §3.8 |
+| `/secop/procesos` | `GET ?codigo=` | administracion | Fichas que devuelve SECOP II para ese código (FR-01, FR-28). La consulta la fija el resultado del spike S0-07 |
+| `/licitaciones` | `POST` (código y ficha elegida), `GET` | `POST` administracion; `GET` ambos | Administración ve borradores y publicadas; una empresa solo publicadas |
+| `/licitaciones/{l}` | `GET`; `PATCH` (fecha de cierre y presupuesto, FR-28) | `GET` ambos; `PATCH` administracion | Una empresa recibe 404 si está en borrador |
+| `/licitaciones/{l}/publicar` | `POST` | administracion | 409 si no se cumplen las condiciones de publicación del flujo |
+| `/licitaciones/{l}/documentos` | `POST` (multipart), `GET`; `PATCH /{d}` (rol, versión, vigencia); `PUT /{d}` (reemplazar); `DELETE /{d}` (retirar); `POST /{d}/reextraer`; `GET /{d}/contenido` | administracion; las lecturas también empresa si está publicada | Las escrituras, solo en borrador |
+| `/licitaciones/{l}/requisitos` | `GET` (paginado, filtro por revisión); `POST` (agregar con cita y localizador); `PATCH /{r}` (confirmar, descartar con motivo, restaurar o corregir); `POST /confirmar-pendientes` | administracion; `GET` también empresa si está publicada | FR-09, FR-20, FR-30 |
+| `/licitaciones/{l}/avance` · `/licitaciones/{l}/trabajos/{t}/reintentar` | `GET` · `POST` → 202 | administracion | §3.9 y §3.7 |
+| `/repositorio/documentos` | `POST` (multipart), `GET`; `PATCH /{d}` (tipo, titular, categorías); `PUT /{d}` (reemplazar); `DELETE /{d}`; `GET /{d}/contenido` | empresa | Repositorio de la empresa de la sesión (FR-03) |
+| `/repositorio/trabajos/{t}/reintentar` | `POST` → 202 | empresa | |
+| `/postulaciones` | `POST` (`{"licitacion_id": …}`: abre o recupera; 201 si es nueva, 200 si ya existía); `GET` | empresa | Una por empresa y licitación publicada |
+| `/postulaciones/{p}` | `GET` | empresa | Estado, requisitos activos y cuántos quedan sin evidencia |
+| `/postulaciones/{p}/requisitos/{r}/evidencias` | `PUT` (lista de `documento_id` del repositorio); `POST` (multipart: sube al repositorio y vincula) | empresa | Solo en borrador (FR-31) |
+| `/postulaciones/{p}/confirmar` | `POST` → 202 | empresa | Fija requisitos y vínculos y encola la valoración (FR-32) |
+| `/postulaciones/{p}/ejecuciones` | `POST` → 202 | empresa | Reanálisis. Cuerpo: `{"tipo": "completa" \| "por_categorias" \| "pendientes", "categorias": [...]}`. Sube la `version_analisis` y encola |
+| `/postulaciones/{p}/avance` · `/postulaciones/{p}/trabajos/{t}/reintentar` | `GET` · `POST` → 202 | empresa | §3.9 y §3.7 |
+| `/postulaciones/{p}/resultados` | `GET` (paginado); `PATCH /{r}` (corrección con `motivo` obligatorio) | empresa | Estado por requisito con citas (FR-13, FR-14, FR-21) |
+| `/postulaciones/{p}/resumen` | `GET` | empresa | Brechas, distribución y recomendación |
+
+Administración no tiene ninguna ruta hacia el repositorio, las postulaciones ni los resultados de una empresa. Las cuentas se crean por consola, no por la API (§3.8).
 
 - **Paginación:** `limite` (50 por defecto, 200 como máximo) y `desplazamiento`; la respuesta incluye `total`.
 - **Versionado:** dentro de `/api/v1` solo se hacen cambios que añaden (campos opcionales, rutas nuevas). Un cambio incompatible abre `/api/v2`.
-- **Correcciones y reanálisis:** cada requisito tiene una `huella` = SHA-256 de su texto literal normalizado y su localizador. Las correcciones del usuario se guardan por (`analisis_id`, `huella`) y sobreviven a un reanálisis. Si tras el reanálisis cambia el texto o la evidencia de un requisito corregido, este pasa a "Revisar de nuevo".
+- **Correcciones y reanálisis:** cada requisito tiene una `huella` = SHA-256 de su texto literal normalizado y su localizador. Las decisiones de administración se guardan por (`licitacion_id`, `huella`) y sobreviven a una reextracción; las correcciones de una empresa se guardan por (`postulacion_id`, `huella`) y sobreviven a un reanálisis. Si tras el reanálisis cambia el texto o la evidencia de un requisito corregido, este pasa a "Revisar de nuevo".
 - **Subidas:** la API guarda el archivo tal cual en S3 sin descomprimirlo, con un límite por archivo y por petición; el worker descomprime en la etapa de lectura. Los límites viven en `prompts/umbrales.yaml` (§3.12).
 
 ### 3.6 Convenciones de nombres
 
 | Elemento | Convención | Ejemplo |
 |---|---|---|
-| Rutas | Español sin tildes ni eñes, plural, `kebab-case` | `/api/v1/empresas/{empresa_id}/analisis/{analisis_id}/requisitos` |
+| Rutas | Español sin tildes ni eñes, plural, `kebab-case` | `/api/v1/licitaciones/{licitacion_id}/requisitos` |
 | Campos JSON y columnas | Español sin tildes ni eñes, `snake_case` | `fecha_cierre`, `presupuesto_oficial`, `es_subsanable` |
 | Enumeraciones | `snake_case`, una sola por concepto, compartida por la API, la base de datos y el código | Etapas: `lectura`, `clasificacion`, `extraccion`, `valoracion`, `resumen`. Estados de trabajo: `pendiente`, `en_curso`, `hecho`, `fallido` |
 | Código Python | Dominio en español, con el vocabulario del producto; nombres propios del framework en inglés | `def valorar_experiencia(...)`, `class Requisito` |
@@ -161,7 +174,15 @@ Cada decisión lleva su alternativa principal descartada. Las versiones son exac
 
 **Decisión:** tabla `trabajos` en MariaDB y un proceso worker (`python -m secopilot.trabajos.worker`). **Descartadas:** Celery + Redis y `BackgroundTasks` de FastAPI (§4).
 
-**Trabajos.** Hay uno por etapa y unidad: `lectura` y `clasificacion` de cada documento; `extraccion` de cada documento del proceso; `valoracion` de cada requisito; `resumen` del análisis. Columnas relevantes: `owner_id`, `analisis_id`, `etapa`, `unidad_id`, `estado`, `intentos`, `token_reclamo`, `latido`, `huella_trabajo` (con índice único) y `causa_fallo`.
+**Trabajos.** Hay uno por etapa y unidad, dentro de un **ámbito** (`licitacion`, `repositorio` o `postulacion`):
+
+| Ámbito | Etapas, en orden | Unidad |
+|---|---|---|
+| `licitacion` | `lectura` → `clasificacion` → `extraccion` → `validacion` | Documento; en `validacion`, requisito |
+| `repositorio` | `lectura` → `clasificacion` → `indexacion` | Documento de la empresa |
+| `postulacion` | `valoracion` → `resumen` | Requisito; en `resumen`, la postulación |
+
+`validacion` es la comprobación por agente de FR-30: un trabajo por requisito extraído, después de la `extraccion` de su documento. Es una etapa propia y no parte de `extraccion`, para que un fallo de validación deje el requisito pendiente sin perder los demás requisitos del documento. `indexacion` trocea el documento de la empresa, calcula embeddings y lo escribe en Qdrant con `owner_type = empresa`. Los documentos de una licitación **no se indexan**: la extracción y la validación trabajan sobre los bloques con localizador del propio documento, y la recuperación de evidencias (FR-11) solo busca en el repositorio de la empresa. Columnas relevantes: `tipo_propietario`, `owner_id`, `ambito`, `ambito_id`, `etapa`, `unidad_id`, `estado`, `intentos`, `token_reclamo`, `latido`, `huella_trabajo` (con índice único) y `causa_fallo`.
 
 **Ejecución.** El worker ejecuta hasta `TRABAJOS_CONCURRENTES` = 4 trabajos a la vez, en hilos, cada uno con su propia sesión. Cada trabajo pasa por tres pasos, y nunca hay una transacción abierta mientras se lee, se hace OCR o se llama al modelo:
 
@@ -171,7 +192,7 @@ Cada decisión lleva su alternativa principal descartada. Las versiones son exac
 
 **Latido.** Un hilo del worker actualiza `latido` cada 15 s para todos sus trabajos `en_curso`, también durante el OCR. Si un trabajo lleva más de 2 min sin latido (el worker murió), `reencolar_vencidos()` lo devuelve a `pendiente`; ese reencolado cuenta como intento.
 
-**Huella e idempotencia.** `huella_trabajo` = SHA-256 de (etapa, unidad, versión del prompt o `-`, `version_analisis`). `version_analisis` es un entero del análisis que sube con cada ejecución (completa o por categorías). Encolar dos veces lo mismo no lo duplica. "Reintentar" reabre la fila existente: `pendiente`, `intentos = 0` y token nuevo.
+**Huella e idempotencia.** `huella_trabajo` = SHA-256 de (ámbito, etapa, unidad, versión del prompt o `-`, versión del ámbito). La versión del ámbito es `version_extraccion` en una licitación, que sube con cada reextracción, y `version_analisis` en una postulación, que sube con cada ejecución (completa, por categorías o de pendientes). Encolar dos veces lo mismo no lo duplica. "Reintentar" reabre la fila existente: `pendiente`, `intentos = 0` y token nuevo.
 
 **Reintentos.** Cada fallo se reintenta en una sola capa:
 
@@ -191,28 +212,46 @@ Como mucho hay 6 peticiones HTTP al modelo por ejecución de un trabajo, y 12 si
 | `lectura` | Documento `error_lectura`, con causa | No produce requisitos ni evidencias |
 | `clasificacion` | Documento `sin_clasificar` | No produce requisitos; el usuario puede fijar su rol a mano y reintentar |
 | `extraccion` | Documento `extraccion_fallida` | Faltan los requisitos de ese documento |
+| `validacion` | Requisito `pendiente_revision` | Nunca queda validado por defecto: lo resuelve administración |
+| `indexacion` | Documento `indexacion_fallida` | No se puede vincular como evidencia hasta reintentar |
 | `valoracion` | Requisito "No analizado", con causa | Cuenta como brecha según las reglas del dominio |
 | `resumen` | Resumen no disponible | — |
 
-Mientras quede un trabajo `fallido`, el resumen y la recomendación llevan la marca `analisis_incompleto` y la lista de lo que falló. Todo trabajo fallido se puede reintentar por la API.
+Mientras quede un trabajo `fallido` en una postulación, el resumen y la recomendación llevan la marca `analisis_incompleto` y la lista de lo que falló. Todo trabajo fallido se puede reintentar por la API.
+
+**Estados y su etiqueta.** La API y la base de datos usan el nombre de la columna «Estado»; la interfaz muestra la etiqueta del PRD.
+
+| Elemento | Estado (API) | Etiqueta |
+|---|---|---|
+| Trabajo | `pendiente` · `en_curso` · `hecho` · `fallido` | En cola · En procesamiento · Hecho · Fallido |
+| Documento (derivado de sus trabajos) | `en_cola` (algún trabajo `pendiente` y ninguno `en_curso`) · `en_procesamiento` (alguno `en_curso`) · `procesado` (todos `hecho`) · `error_lectura` · `sin_clasificar` · `extraccion_fallida` · `indexacion_fallida` | En cola · En procesamiento · Procesado · Lectura fallida · Sin clasificar · Extracción fallida · Indexación fallida |
+| Requisito de una licitación (revisión) | `validado_automaticamente` · `pendiente_revision` · `confirmado` · `descartado` | Validado automáticamente · Pendiente de revisión · Confirmado · Descartado |
+| Licitación | `borrador` · `publicada` | Borrador · Publicada |
+| Postulación | `borrador` · `enviada` | Borrador · Enviada |
+
+"No analizado" es solo un estado de cumplimiento de un requisito en una postulación: lo deja una valoración fallida, nunca la lectura ni la extracción. Los estados de cumplimiento y de revisión de una postulación son los del PRD §5.2 y §5.6. Esta tabla confirma la propuesta de S1-12 y añade `validacion`, `indexacion` e `indexacion_fallida`.
 
 **Escalado:** más procesos worker; `SKIP LOCKED` lo admite sin cambiar el diseño.
 
-### 3.8 Autenticación
-
-> **Pendiente de revisión: S0-13 debe resolverla antes de empezar S1-02.** La tabla siguiente se escribió para un solo usuario y no cubre los dos perfiles del producto: **empresa** y **administrador**, que es quien sube los pliegos. S0-13 fija, y aprueban los dos ingenieros: cómo inicia y cierra sesión cada perfil; cómo se guardan las cuentas y sus claves; cómo se comprueba el perfil en cada operación; qué recursos son de cada perfil (§3.4 y §3.5); y las rutas de la API que resultan. S1-02 implementa lo que S0-13 decida y no empieza antes. Lo que sigue vale como base (hash con scrypt, comparación en tiempo constante, sin diálogo nativo del navegador, solo `127.0.0.1`, prueba de todas las rutas sin credenciales) salvo que S0-13 lo cambie.
+### 3.8 Autenticación y sesión
 
 | | |
 |---|---|
-| **Decisión** | **HTTP Basic** con un usuario. `.env` guarda `SECOPILOT_USUARIO` y `SECOPILOT_CLAVE_HASH` con el formato `scrypt$16384$8$1$<sal_b64>$<hash_b64>` (sal aleatoria de 16 bytes; `hashlib.scrypt` de la biblioteca estándar). El hash se genera con `python -m secopilot.api.generar_clave`, que pide la contraseña sin eco. La comparación usa `hmac.compare_digest`. Para no recalcular scrypt en cada sondeo, el proceso guarda 10 min en memoria el SHA-256 de la última cabecera `Authorization` verificada |
-| **Navegador** | La SPA guarda las credenciales solo en memoria y las envía en cada petición con la cabecera `X-Requested-With: secopilot-web`. Con esa cabecera, un 401 se responde sin `WWW-Authenticate`, para que el navegador no abra su diálogo nativo |
-| **Exposición** | Uvicorn escucha solo en `127.0.0.1`. En desarrollo, el frontend llega por el proxy de su servidor de desarrollo, así que no hace falta CORS. Sin TLS en el MVP local |
-| **Descartadas** | **OAuth2/OIDC o sesiones con cookie** (descarte previo a los dos perfiles; S0-13 lo revisa): añadirían un proveedor de identidad o protección CSRF. **Sin autenticación**: incumple el requisito de acceso |
-| **Prueba** | Una prueba recorre todas las operaciones del OpenAPI: sin credenciales o con credenciales erróneas, todas devuelven 401 salvo `/salud`. Así una ruta nueva queda cubierta sin escribir otra prueba |
+| **Decisión** | **Sesión en el servidor con cookie.** Tabla `cuentas`: `id`, `usuario` (único), `clave_hash`, `perfil` (`administracion` o `empresa`), `empresa_id` (obligatorio si el perfil es `empresa`, nulo si no) y `activa`. Tabla `sesiones`: `token_hash` (SHA-256 del token), `cuenta_id`, `creada_en`, `ultimo_uso_en`, `expira_en` y `cerrada_en`. Son tablas de la plataforma, no de producto: no llevan `owner_id` |
+| **Claves** | `scrypt$16384$8$1$<sal_b64>$<hash_b64>` (sal aleatoria de 16 bytes; `hashlib.scrypt` de la biblioteca estándar), comparadas con `hmac.compare_digest`. Las cuentas se crean por consola con `python -m secopilot.api.crear_cuenta`, que pide la contraseña sin eco. `make cuentas` crea las de desarrollo con claves leídas del entorno (S1-02). No hay registro desde la interfaz |
+| **Iniciar sesión** | `POST /api/v1/sesion` con `usuario` y `clave`. Si son válidos, genera un token de 32 bytes (`secrets.token_urlsafe`), guarda su SHA-256 y responde con la cookie `secopilot_sesion` (`HttpOnly`, `SameSite=Strict`, `Path=/api`; `Secure` cuando haya TLS) y la cuenta con su perfil. Si no, 401 con el mismo mensaje para usuario o clave inválidos y un tiempo parecido: con un usuario inexistente también se calcula scrypt |
+| **Cerrar sesión** | `DELETE /api/v1/sesion` marca `cerrada_en` y borra la cookie. Una sesión cerrada o vencida responde 401 en cualquier operación |
+| **Vigencia** | 8 h desde el último uso y 24 h como máximo **[Sup]**. Los dos valores viven en `prompts/umbrales.yaml` |
+| **CSRF** | `SameSite=Strict`, sin CORS, y cabecera `X-Requested-With: secopilot-web` obligatoria en toda operación que no sea `GET`. Un formulario de otro origen no puede enviar esa cabecera |
+| **Autorización** | Cada operación declara su perfil (`x-perfil`, §3.5) con una dependencia de FastAPI. Perfil incorrecto: 403. Sin sesión: 401 |
+| **Harness** | Inicia sesión por la misma API, con una cuenta de administración y una por perfil de empresa; `httpx.Client` guarda la cookie |
+| **Exposición** | Uvicorn escucha solo en `127.0.0.1`. En desarrollo, el frontend llega por el proxy de su servidor de desarrollo, así que la cookie es del mismo origen y no hace falta CORS. Sin TLS en el MVP local |
+| **Descartadas** | **HTTP Basic** (la versión anterior de este ADR): el navegador no permite cerrar la sesión, que FR-33 exige, y no lleva perfil. **JWT sin estado**: cerrar sesión exige una lista de revocación, que es volver a guardar estado en el servidor. **OAuth2/OIDC**: añade un proveedor de identidad que el MVP local no necesita |
+| **Pruebas** | Una prueba recorre todas las operaciones del OpenAPI: sin sesión, todas devuelven 401 salvo las `publico`; con el perfil que no corresponde, 403. Así una ruta nueva queda cubierta sin escribir otra prueba. Otra prueba comprueba que, tras `DELETE /sesion`, la misma cookie da 401 |
 
 ### 3.9 Avance por etapa
 
-- **Decisión:** el frontend consulta cada 2 s `GET …/analisis/{a}/avance` mientras haya trabajos `pendiente` o `en_curso`. La respuesta trae, por etapa, el número de trabajos en cada estado, los fallidos con su causa, `version_analisis` y `actualizado_en`, con `ETag`; un `If-None-Match` igual devuelve 304.
+- **Decisión:** el frontend consulta cada 2 s `GET /licitaciones/{l}/avance` o `GET /postulaciones/{p}/avance` mientras haya trabajos `pendiente` o `en_curso`. La respuesta trae, por etapa, el número de trabajos en cada estado, los fallidos con su causa, la versión del ámbito, el estado de procesamiento de cada documento y `actualizado_en`, con `ETag`; un `If-None-Match` igual devuelve 304.
 - **Por qué:** sale de una consulta agregada sobre `trabajos`, funciona con un cliente generado desde OpenAPI y no requiere conexiones abiertas.
 - **Descartadas:** Server-Sent Events y WebSocket. Dan tiempo real que no hace falta (las etapas duran minutos), mantienen conexiones largas que hay que probar y un cliente generado desde OpenAPI no las tipa.
 
@@ -331,7 +370,7 @@ Así el código de reglas no puede llamar al modelo ni a la base de datos, y el 
 
 ### 3.16 Observabilidad
 
-- **Logs:** `logging` de la biblioteca estándar, en JSON por línea, con `analisis_id`, `owner_id`, `trabajo_id` y `etapa`. Nunca llevan contenido de documentos ni la clave.
+- **Logs:** `logging` de la biblioteca estándar, en JSON por línea, con `ambito`, `ambito_id`, `tipo_propietario`, `owner_id`, `trabajo_id` y `etapa`. Nunca llevan contenido de documentos ni la clave.
 - **Trazas:** **opentelemetry-sdk 1.45.3**, **opentelemetry-exporter-otlp-proto-http 1.45.3** y **openinference-instrumentation-anthropic 3.4.0**, hacia Phoenix en local. OpenInference registra por defecto las entradas y salidas del modelo, es decir, fragmentos de documentos. Se acepta porque Phoenix es local y guarda los mismos datos que MariaDB; el exportador nunca apunta fuera de la máquina. En las pruebas, `OTEL_SDK_DISABLED=true`.
 
 ### 3.17 Otras bibliotecas de ejecución
@@ -392,8 +431,8 @@ Hay siete niveles, cada uno con un objetivo de `make` en la raíz. La integraci�
 |---|---|---|---|---|
 | **G0 Estático** | `estatico` | Lint y formato; docstrings en `api/`, `contrato/` y `dominio/`; tipos; fronteras; lockfile coherente | `uv run --locked ruff check .` · `uv run --locked ruff format --check .` · `uv run --locked mypy` · `uv run --locked lint-imports` · `uv lock --check` | No |
 | **G1 Pruebas sin servicios** | `unitarias` | Aceptación por FR; tablas y propiedades de las reglas; defensas con `ClienteSimulado` (§5.4); arquitectura (§3.4); cobertura del dominio | `uv run --locked coverage run -m pytest tests/aceptacion tests/unitarias --disable-socket --allow-unix-socket` · `uv run --locked coverage report --include="src/secopilot/dominio/*" --fail-under=100` · `uv run --locked coverage report` (global, informativo) | No |
-| **G2 Integración** | `integracion` | Repositorios y API contra servicios reales; migraciones y `alembic check`; ida y vuelta de `UUID`; cola con dos workers (ningún resultado se escribe dos veces; un trabajo vencido se reencola); borrado de empresa; aislamiento con dos perfiles | `docker compose -f ../compose.test.yml up -d --wait` · `uv run --locked pytest tests/integracion --allow-hosts=127.0.0.1` | Solo local |
-| **G3 E2E de API** | `e2e` | API y worker reales como subprocesos, con los servicios de G2 y las implementaciones deterministas de §3.11. Flujo: crear empresa y análisis → subir un ZIP `SINT-` con un archivo inválido → ejecutar → avance hasta terminar → subir documentos de la empresa → valoración → resumen. Además: un reanálisis por categorías conserva las correcciones, y dos perfiles no se mezclan | `uv run --locked pytest tests/e2e --allow-hosts=127.0.0.1` | Solo local |
+| **G2 Integración** | `integracion` | Repositorios y API contra servicios reales; migraciones y `alembic check`; ida y vuelta de `UUID`; cola con dos workers (ningún resultado se escribe dos veces; un trabajo vencido se reencola); borrado de los datos de una empresa (filas, prefijo de S3 y puntos de Qdrant); aislamiento con dos empresas | `docker compose -f ../compose.test.yml up -d --wait` · `uv run --locked pytest tests/integracion --allow-hosts=127.0.0.1` | Solo local |
+| **G3 E2E de API** | `e2e` | API y worker reales como subprocesos, con los servicios de G2 y las implementaciones deterministas de §3.11. Flujo: sesión de administración → crear la licitación → subir un ZIP `SINT-` con un archivo inválido → avance hasta terminar la extracción y la validación → resolver pendientes → publicar → sesión de empresa → subir documentos al repositorio → abrir la postulación y vincular evidencias → confirmar → valoración → resumen. Además: un reanálisis por categorías conserva las correcciones, y dos empresas no se mezclan | `uv run --locked pytest tests/e2e --allow-hosts=127.0.0.1` | Solo local |
 | **G4 Contrato y documentación** | `contrato` | `openapi.json` generado igual al versionado; toda operación tiene `summary`, modelo de respuesta y errores declarados; `backend/README.md` tiene las secciones Instalación, Órdenes y Convenciones; trazabilidad: cada FR de prioridad Must en `requisitos.yaml` tiene una prueba `@pytest.mark.fr` | `uv run --locked pytest tests/contrato --disable-socket --allow-unix-socket` | No |
 | **G5 Dependencias y secretos** | `auditoria` | Vulnerabilidades conocidas en todas las dependencias del lockfile; secretos en los commits nuevos | `uv export --locked --all-groups --no-emit-project --format requirements-txt -o "$TMPDIR/req.txt"` · `uvx pip-audit@2.10.1 -r "$TMPDIR/req.txt" --require-hashes --disable-pip` · `gitleaks git --redact --log-opts="<base>..HEAD"` (raíz) | Sí |
 | **G6 Instalación limpia y humo** | `humo` | En una máquina sin caché: `make setup`, `make up`, arranque de API y worker, `GET /api/v1/salud` y una corrida del harness sobre un proceso `SINT-` con `ClienteReproductor` | `make setup && make up && make humo` (raíz) | Sí |
@@ -473,7 +512,7 @@ convention = "google"
 | Condición | Acción |
 |---|---|
 | Con varios workers, la tabla `trabajos` muestra esperas de más de 1 s en p95 | Evaluar Redis con arq o Celery (opción B) |
-| El producto sale de `localhost` | Añadir TLS y revisar el mecanismo de sesión que fije S0-13 |
+| El producto sale de `localhost` | Añadir TLS, la marca `Secure` en la cookie y un límite de intentos de inicio de sesión |
 | El stack de OCR y embeddings funciona en Python 3.13 o posterior | Subir de versión en un PR propio |
 | El 100 % de ramas en `dominio` obliga de forma sostenida a pruebas artificiales | Bajar a 95 %, con exclusiones anotadas una a una |
 | Una vulnerabilidad sin parche en una dependencia de ejecución | Sustituirla o fijar una versión sin ella, en un PR propio |
@@ -481,7 +520,7 @@ convention = "google"
 ## 8. Acciones
 
 1. [ ] Aprobar este ADR y sus dependencias en el PR (los dos ingenieros).
-2. [ ] S0-13: revisar §3.4, §3.5 y §3.8 para los perfiles empresa y administrador, antes de empezar S1-02.
+2. [x] S0-13: §3.4, §3.5, §3.7, §3.8 y §3.9 revisados para los perfiles empresa y administración (2026-12-12). Resumen en `docs/adr/decisiones-sprint-0.md`.
 3. [ ] Crear la estructura de §3.15 con `pyproject.toml`, los archivos de configuración de §5.3, `uv lock`, el `Makefile` de §5.2, `backend/README.md`, `.env.example` y `requisitos.yaml`.
 4. [ ] Comprobar que el stack de OCR y embeddings instala en Python 3.12 en arm64 y en Linux x86-64; fijar la versión de parche.
 5. [ ] Escribir las pruebas de arquitectura, los contratos de import-linter, el `conftest.py` y las pruebas de `tests/contrato/`.
