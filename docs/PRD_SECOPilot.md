@@ -13,6 +13,8 @@ Los estados, permisos y reglas de publicación y revisión se detallan en el [fl
 
 | Cambio | Secciones |
 |---|---|
+| Hay autorización para enviar al modelo por API los documentos reales del gold set; la anonimización de PII antes del envío se evalúa en un sprint final opcional, si hay capacidad | 8, 9 |
+| La evaluación es reproducible en tres niveles: gold set público versionado (cualquiera, desde un clon limpio), gold set completo verificable con el manifiesto de cada corrida, y gold set anonimizado si la anonimización funciona | 7.1, 7.3 |
 | El gold set usa documentos reales con datos personales. Esos documentos y sus anotaciones solo se guardan en local, en las máquinas del equipo: nunca en el repositorio, en la integración continua ni en servicios compartidos. El repositorio, las pruebas y las demostraciones usan solo documentos públicos y sintéticos (`SINT-`) | 1, 7.1, 7.3, 8, 9 |
 
 **Cambios de la versión 1.5** (decisión del autor, 2026-12-09)
@@ -412,6 +414,16 @@ No es un esquema de base de datos; es lo que debe poder consultarse.
 
 **Ubicación y datos [Decidido]**: el gold set contiene documentos reales con datos personales. Sus documentos, perfiles y anotaciones solo se guardan en local, en una carpeta fuera del repositorio que cada miembro del equipo indica en su configuración local. No se suben al repositorio, a la integración continua ni a servicios compartidos. Las corridas de evaluación sobre el gold set las ejecuta una persona en su máquina. Al repositorio solo llegan métricas agregadas, sin datos personales ni texto de los documentos. Los ejemplos del análisis de errores que se citen en el informe se anonimizan.
 
+**Reproducibilidad en tres niveles [Decidido]**:
+
+| Nivel | Quién lo reproduce | Qué se versiona |
+|---|---|---|
+| 1. Gold set público | Cualquiera, desde un clon limpio, con su propia clave de la API | Un subconjunto del gold set con pliegos públicos de SECOP II, perfiles sintéticos `SINT-` y sus anotaciones. El harness completo da métricas reales sobre ese subconjunto |
+| 2. Gold set completo | El equipo, en local | El manifiesto de cada corrida: commit, hash de `prompts/`, modelo y parámetros, SHA-256 de cada archivo del gold set y resultados por par requisito-perfil con identificadores opacos, sin texto. Sin ver los datos, un tercero recalcula las métricas y comprueba con qué archivos se obtuvieron |
+| 3. Gold set anonimizado | Cualquiera | Solo si la anonimización de PII (sección 8) funciona: el gold set anonimizado se publica y el nivel 2 pasa a ser reproducible por terceros |
+
+El gold set público respeta las mismas particiones (desarrollo y prueba) y la misma fecha de congelación que el completo.
+
 Reglas de construcción:
 
 1. Guía de anotación escrita antes de anotar. Incluye la precedencia de la sección 5.5 (se anota el requisito vigente, no el del proyecto) y la separación entre la condición y el documento RUP, con sus dos vías (sección 5.3).
@@ -463,9 +475,9 @@ Los objetivos son hipótesis **[Supuesto]**, no condiciones de entrega.
 ### 7.3 Aceptación del MVP
 
 1. Los requisitos Must de la sección 4 superan su criterio de aceptación.
-2. El harness produce el informe completo sobre el conjunto de prueba de forma reproducible en una máquina del equipo, que es donde está el gold set (sección 7.1).
+2. El harness produce el informe completo sobre el conjunto de prueba de forma reproducible en una máquina del equipo, que es donde está el gold set, y deja el manifiesto de la corrida en el repositorio (sección 7.1).
 3. El informe incluye un análisis de errores con los falsos "Cumple" revisados uno a uno.
-4. Un tercero puede instalar y ejecutar el sistema y la evaluación con la documentación entregada. Desde un clon limpio, la evaluación corre sobre procesos sintéticos `SINT-`. Las cifras sobre el gold set real solo se pueden reproducir en una máquina del equipo.
+4. Un tercero puede instalar y ejecutar el sistema y la evaluación con la documentación entregada: desde un clon limpio reproduce las métricas del gold set público, y recalcula las del gold set completo a partir de su manifiesto (sección 7.1).
 
 Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado que se informa, no un fallo de entrega.
 
@@ -475,7 +487,7 @@ Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado 
 
 - **Reproducibilidad**: cada análisis y cada evaluación registra modelos, prompts, parámetros y versión del código.
 - **Fiabilidad**: un fallo en un documento o requisito no invalida el resto.
-- **Privacidad**: aviso visible de que el contenido se envía a servicios externos de IA y de que no deben cargarse documentos confidenciales. En el repositorio, las pruebas y las demostraciones solo se usan documentos públicos y sintéticos. Los documentos reales con datos personales del gold set solo se guardan en local (sección 7.1).
+- **Privacidad**: aviso visible de que el contenido se envía a servicios externos de IA y de que no deben cargarse documentos confidenciales. En el repositorio, las pruebas y las demostraciones solo se usan documentos públicos y sintéticos. Los documentos reales con datos personales del gold set solo se guardan en local (sección 7.1). Hay autorización para enviarlos al modelo por API en las corridas de evaluación **[Decidido]**. En un sprint final opcional, si hay capacidad, se evalúa anonimizar la PII antes de cada envío. Si se adopta, se mide con y sin anonimización sobre el conjunto de desarrollo, y la corrida final sobre el conjunto de prueba se hace con la opción elegida, para que las cifras del informe sean comparables.
 - **Acceso**. Las operaciones y los documentos del portal se rigen por la autenticación de FR-33 y los permisos de FR-27.
 - **Trazabilidad**: todo requisito, evidencia y valoración conserva su fuente y su origen.
 - **Mantenibilidad**: prompts, umbrales y reglas versionados y separados del código de aplicación.
@@ -516,7 +528,7 @@ Queda por definir qué revisiones o nuevos envíos debe permitir una postulació
 3. ¿Qué fecha se fija para congelar el gold set de prueba?
 4. Los ponderables valorables se reducen a certificaciones corporativas y equipo de trabajo. ¿Se mantiene su evaluación con pocos casos?
 5. ¿Cuántas horas adicionales se comprometen?
-7. Las corridas de evaluación sobre el gold set envían sus documentos reales al modelo por API (ADR-008). ¿Es aceptable para esos datos personales (consentimiento de sus titulares, condiciones de retención del proveedor) o hay que anonimizarlos antes de anotar?
+7. Resuelta en la versión 1.6: hay autorización para enviar al modelo por API los documentos reales del gold set. En un sprint final opcional, si hay capacidad, se evalúa anonimizar la PII antes de enviarla (sección 8).
 6. Resuelta en la versión 1.4: se separa la condición del documento RUP. Con el RUP en PDF mandan sus datos; sin él, la condición puede dar "Cumple" con la marca "Calculado, no certificado" y el RUP queda como brecha (sección 5.3).
 
 **Siguiente paso**: piloto de anotación de 30 requisitos sobre uno de los pliegos de `sample-dataset/` por los dos ingenieros, para medir tiempo, acuerdo y validez de las reglas de la sección 5.
