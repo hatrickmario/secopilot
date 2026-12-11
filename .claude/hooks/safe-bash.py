@@ -5,6 +5,7 @@ Bloquea:
 - cualquier push forzado (`--force`, `-f`, `--force-with-lease`, `+refspec`) y los pushes a `master`;
 - `--no-verify`;
 - añadir la etiqueta `hitl-approved` (la pone el aprobador, nunca un agente);
+- escribir la sección `## Aprobación en solitario` en un PR (la escribe el ingeniero, ADR-007 §5.3.1);
 - `gh pr merge` de un PR que toca rutas protegidas, o cuyo diff no se puede leer;
 - escrituras con redirección, `tee`, `cp`, `mv` o `sed -i` sobre rutas protegidas dentro de `.worktrees/`.
 
@@ -64,6 +65,19 @@ def revisar_etiqueta(texto: str) -> str | None:
     return None
 
 
+def revisar_solitario(texto: str) -> str | None:
+    """Escribir la sección de aprobación en solitario con gh (pr/issue create o edit, o gh api con escritura)."""
+    if not re.search(r"aprobaci[oó]n en solitario", texto, re.IGNORECASE):
+        return None
+    por_gh = re.search(r"\bgh\s+(pr|issue)\s+(edit|create|comment)\b", texto)
+    por_api = re.search(r"\bgh\s+api\b", texto) and re.search(
+        r"(-X|--method)\s*(POST|PUT|PATCH)|\s-[fF]\s|--field|--raw-field|--input", texto
+    )
+    if por_gh or por_api:
+        return "la sección «Aprobación en solitario» la escribe el ingeniero, nunca un agente (ADR-007 §5.3.1)"
+    return None
+
+
 def archivos_del_pr(numero: str) -> list[str] | None:
     """Archivos que cambia el PR, o None si no se pueden leer."""
     r = subprocess.run(  # noqa: S603
@@ -112,7 +126,7 @@ def main() -> None:
     cwd = datos.get("cwd")
     if "--no-verify" in comando:
         bloquear("--no-verify salta los hooks de pre-commit: no se usa")
-    motivo = revisar_etiqueta(comando)
+    motivo = revisar_etiqueta(comando) or revisar_solitario(comando)
     if motivo:
         bloquear(motivo)
     for segmento in SEPARADORES.split(comando):

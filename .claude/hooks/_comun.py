@@ -36,6 +36,8 @@ def _valor(texto: str) -> Any:
         return [_valor(x) for x in texto[1:-1].split(",") if x.strip()]
     if len(texto) >= 2 and texto[0] == texto[-1] and texto[0] in "'\"":
         return texto[1:-1]
+    if texto in {"true", "false"}:
+        return texto == "true"
     for tipo in (int, float):
         try:
             return tipo(texto)

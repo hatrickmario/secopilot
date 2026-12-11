@@ -114,6 +114,8 @@ def test_enforce_contact_set_exige_un_change_aprobado(proyecto: Path) -> None:
         "git commit --no-verify -m x",
         "gh pr edit 12 --add-label hitl-approved",
         "gh api repos/o/r/issues/12/labels -f 'labels[]=hitl-approved'",
+        "gh pr edit 12 --body '## Aprobación en solitario\\nsolo yo esta semana'",
+        "gh api -X PATCH repos/o/r/pulls/12 -f body='## Aprobacion en solitario x'",
         "echo x > .worktrees/lote-1/Makefile",
         "sed -i 's/a/b/' .worktrees/lote-1/backend/ruff.toml",
         "cat x | tee .worktrees/lote-1/.factory/profile.yaml",
@@ -132,6 +134,7 @@ def test_safe_bash_bloquea(comando: str) -> None:
         "echo x > .worktrees/lote-1/backend/src/secopilot/api/salud.py",
         "echo x > Makefile.tmp",
         "make test",
+        "grep -n 'Aprobación en solitario' docs/adr/ADR-007-agentic-software-factory.md",
     ],
 )
 def test_safe_bash_deja_pasar(comando: str) -> None:
