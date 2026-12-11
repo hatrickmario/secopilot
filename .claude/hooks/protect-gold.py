@@ -5,8 +5,11 @@ Ningún agente lee el gold set, ni el completo (carpeta local de `SECOPILOT_GOLD
 (`eval/gold-publico/`). Bloquea la llamada si:
 - una ruta o patrón de la entrada (`file_path`, `path`, `notebook_path`, `pattern`, `glob`) cae en esas carpetas o
   coincide con los patrones de nombre del perfil;
-- un comando de Bash o una entrada de una herramienta MCP menciona esas carpetas, los patrones o la variable
-  `SECOPILOT_GOLD_DIR` (que la expandiría).
+- un comando de Bash o una entrada de una herramienta MCP menciona esas carpetas (también por su nombre, como
+  componente de una ruta relativa), los patrones o la variable `SECOPILOT_GOLD_DIR` (que la expandiría).
+
+Límite conocido (V8): un comando que construye la ruta en tiempo de ejecución (`$(ls -d /tmp/g*o)`, `find … -exec`)
+no se puede detectar leyendo el texto. Esa vía solo la cierra el aislamiento del sistema de archivos.
 El texto que se escribe con Edit/Write no se revisa: documentar la variable no es leer la carpeta.
 Se completa con las reglas `deny` de `.claude/settings.local.json` (no versionado; ver .claude/README.md).
 """
@@ -59,10 +62,13 @@ def motivo(datos: dict[str, Any], conf: dict[str, Any]) -> str | None:
             return "la llamada apunta a la carpeta local del gold set"
         if publico in texto:
             return f"{publico}/ es el gold set público: los agentes no lo leen, para no sobreajustarse"
-        for palabra in re.split(r"[\s'\"=:,;|&()<>]+", texto):
-            nombre = palabra.rsplit("/", 1)[-1]
-            if nombre and any(fnmatch.fnmatch(nombre, p) for p in patrones):
-                return f"{nombre} coincide con los patrones del gold set ({', '.join(patrones)})"
+        nombre_carpeta = os.path.basename(carpeta) if carpeta else None
+        for palabra in re.split(r"[\s'\"=:,;|&()<>`$]+", texto):
+            for parte in (p for p in palabra.split("/") if p):
+                if parte == nombre_carpeta:
+                    return "la llamada apunta a la carpeta local del gold set"
+                if any(fnmatch.fnmatch(parte, p) for p in patrones):
+                    return f"{parte} coincide con los patrones del gold set ({', '.join(patrones)})"
     return None
 
 

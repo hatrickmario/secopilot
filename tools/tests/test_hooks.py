@@ -153,12 +153,16 @@ def test_protect_gold(tmp_path: Path) -> None:
     assert codigo({"tool_name": "Glob", "tool_input": {"pattern": "eval/gold-publico/**"}}) == 2
     assert codigo(bash("ls $SECOPILOT_GOLD_DIR")) == 2
     assert codigo(bash("cat datos/x.anotaciones.json")) == 2
+    assert codigo(bash(f"cd {tmp_path} && cat gold-local/x.txt")) == 2
+    assert codigo(bash(f"cat {tmp_path}/gold-*/x.txt")) == 2
     assert codigo({"tool_name": "Read", "tool_input": {"file_path": str(RAIZ / "Makefile")}}) == 0
     assert (
         codigo({"tool_name": "Write", "tool_input": {"file_path": "/x/.env.example", "content": "SECOPILOT_GOLD_DIR="}})
         == 0
     )
     assert codigo(bash("make test")) == 0
+    # Límite conocido (V8): una ruta construida en tiempo de ejecución no se ve en el texto del comando.
+    assert codigo(bash(f"cat $(ls -d {tmp_path}/g*l)/x.txt")) == 0
 
 
 @pytest.mark.parametrize(
