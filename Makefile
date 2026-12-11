@@ -12,7 +12,7 @@ define pytest_tolerante
 	cd $(BACKEND) && { $(1) || { rc=$$?; if [ $$rc -eq 5 ]; then echo "AVISO: el nivel no tiene pruebas todavía"; else exit $$rc; fi; }; }
 endef
 
-.PHONY: setup test estatico unitarias contrato
+.PHONY: spike-ocr setup test estatico unitarias contrato
 
 setup:
 	cd $(BACKEND) && uv sync --locked
@@ -34,3 +34,11 @@ unitarias:
 
 contrato:
 	$(call pytest_tolerante,$(UV) pytest tests/contrato --disable-socket --allow-unix-socket)
+
+# Spike S0-05: tiempo y fidelidad del OCR (PaddleOCR-VL 1.6 sobre llama.cpp y Tesseract de referencia). Necesita
+# SECOPILOT_GOLD_DIR, llama-server y tesseract; lo lanza un ingeniero en el Mac. Entorno aparte, fuera del lock.
+SPIKE_TESSDATA ?= $(HOME)/.cache/secopilot/tessdata_best
+spike-ocr:
+	SPIKE_TESSDATA=$(SPIKE_TESSDATA) uv run --no-project --python 3.12 --with paddlepaddle==3.3.1 \
+		--with "paddleocr[doc-parser]==3.8.0" --with pypdfium2==5.15.2 --with pdfplumber==0.11.11 \
+		--with psutil==7.2.2 python spikes/ocr/medir_ocr.py
