@@ -2,7 +2,8 @@
 
 - **Estado:** Aceptado (2026-12-11)
 - **Fecha:** 2026-12-10 · revisado el 2026-12-11 para conciliarlo con ADR-007 (configuración en archivos propios, marcador `scenario`, aprobación de PR) y con el PRD 1.6 (evaluación reproducible desde un clon limpio)
-- **Responsables de la decisión:** los dos ingenieros del proyecto
+- **Revisión:** 2026-12-11 (2). El acceso pasa de un usuario único a dos perfiles, **empresa** y **administrador** (este último sube los pliegos), como pide el PRD. El mecanismo de sesión, el reparto de recursos y las rutas que resultan quedan pendientes de S0-13, que debe resolverlos antes de empezar S1-02 (§3.8). Se alinea además la versión de MariaDB con ADR-002 (12.3 LTS)
+- **Responsables de la decisión:** el equipo del proyecto, formado por dos ingenieros
 
 > Leyenda: **[Hecho]** dato del producto o de su entorno · **[Sup]** supuesto o valoración propia, sin medir. Las versiones de bibliotecas se consultaron en PyPI y en las publicaciones de cada proyecto el 2026-12-10.
 
@@ -39,7 +40,7 @@ Los requisitos funcionales del producto se identifican como `FR-NN`. Su lista, c
 | Procesamiento largo | Un proceso tiene de 36 a 680 páginas y de 80 a 350 requisitos. Una prueba de concepto midió unos 14 s por requisito con el modelo, en serie: de unos 19 a unos 82 min por proceso solo en valoración **[Hecho]** |
 | Fiabilidad | Un fallo en un documento o requisito no invalida el resto. Un requisito cuyo análisis falla queda "No analizado" con opción de reintentar; nunca recibe un estado por defecto |
 | Aislamiento por empresa | Toda operación identifica la empresa. El harness analiza el mismo proceso con varios perfiles por la misma API que la interfaz, y los resultados deben ser independientes |
-| Acceso | Un inquilino, un usuario, autenticación básica. Roles, permisos y multiinquilino quedan fuera del MVP |
+| Acceso | Dos perfiles (PRD §2, FR-27, FR-33): **administrador**, que crea las licitaciones y sube sus pliegos y demás documentos del proceso, y **empresa**, con su propio repositorio de documentos y sus postulaciones. Todo exige sesión, y cada operación respeta el perfil de la sesión. Permisos finos, varias personas por empresa y multiinquilino quedan fuera del MVP. El mecanismo lo fija S0-13 antes de S1-02 (§3.8) |
 | Regla o IA | Comparaciones, vigencias, existencia de documentos, experiencia compuesta, criticidad y recomendación son código determinista. El modelo propone y nunca decide un estado solo. Ante la duda, "Incierto" |
 | Reproducibilidad | Cada análisis registra modelo, prompts, parámetros y versión del código. Prompts, umbrales y reglas viven versionados fuera del código de aplicación |
 | Documentos hostiles | Un texto que intente dirigir al sistema no altera el análisis. Los ZIP pueden ser hostiles. Una cita del modelo que no es subcadena literal del fragmento fuente se descarta |
@@ -63,7 +64,7 @@ Las reglas viven en un paquete de dominio puro, sin E/S. La persistencia usa SQL
 
 ```mermaid
 flowchart LR
-    FE[Frontend React] -- "HTTP Basic + JSON /api/v1" --> API[API FastAPI]
+    FE[Frontend React] -- "sesión (§3.8) + JSON /api/v1" --> API[API FastAPI]
     H[Harness] -- misma API --> API
     API -- "SQLAlchemy (owner_id obligatorio)" --> DB[(MariaDB)]
     API -- encola --> Q[[tabla trabajos]]
@@ -98,7 +99,7 @@ Cada decisión lleva su alternativa principal descartada. Las versiones son exac
 | | |
 |---|---|
 | **Decisión** | **SQLAlchemy 2.1.9** (`Mapped[...]` tipado, sin plugin de mypy) + **PyMySQL 1.2.4** con URL `mariadb+pymysql://` + **Alembic 1.20.1** |
-| **Versión de MariaDB** | Mínimo **10.11**, por `SKIP LOCKED` (desde 10.6) y el tipo `UUID` (desde 10.7). Desarrollo y pruebas usan la misma imagen, fijada por digest en `compose.yml` y `compose.test.yml` |
+| **Versión de MariaDB** | **12.3 LTS**, la que fija ADR-002. Este ADR necesita como mínimo la 10.11, por `SKIP LOCKED` (desde 10.6) y el tipo `UUID` (desde 10.7). Desarrollo y pruebas usan la misma imagen, fijada por digest en `compose.yml` y `compose.test.yml` |
 | **Por qué** | SQLAlchemy tiene dialecto de MariaDB y tipado nativo. PyMySQL es Python puro, con licencia MIT, y funciona igual en macOS y Linux. Alembic versiona migraciones y `alembic check` detecta modelos sin migración |
 | **Descartadas** | **Conector oficial `mariadb`**: exige la librería C Connector/C en cada máquina (K4). **mysqlclient**: compila contra librerías nativas y es GPLv2. **SQLModel**: mezcla el esquema de la API con el de la tabla, que aquí se separan a propósito |
 | **Reglas** | Solo ORM o `text()` con parámetros enlazados; nunca SQL armado por concatenación o interpolación. Migraciones revisadas y probadas en los dos sentidos. Una sesión por petición en la API y por paso de trabajo en el worker (§3.7) |
@@ -120,8 +121,11 @@ Cada decisión lleva su alternativa principal descartada. Las versiones son exac
 - **Barreras.** Una prueba de arquitectura (G1) inspecciona las firmas con `inspect.signature`: falla si un repositorio no tiene `owner_id` de palabra clave o si una función `@acceso_global` no está en la lista cerrada. Una prueba de dos perfiles (G2 y G3) analiza el mismo proceso con dos empresas y comprueba que nada de una aparece en la otra: ni en respuestas de la API, ni en filas de MariaDB, ni en puntos de Qdrant, ni en objetos de S3.
 - Si el harness analiza un mismo proceso con dos perfiles, son dos copias, cada una con su `owner_id`. La deduplicación por huella de archivo es por empresa. Se acepta duplicar disco y embeddings a cambio de un aislamiento sin excepciones.
 - **Descartada:** cabecera `X-Empresa-Id`. No aparece por ruta en el OpenAPI ni en los logs de acceso, y es fácil olvidarla; en la ruta, olvidarla da un 404.
+- **Pendiente (S0-13, antes de S1-02):** esta sección supone que todo cuelga de una empresa. Con el perfil administrador, las licitaciones y sus pliegos no son de ninguna empresa y todas las empresas leen una licitación publicada. S0-13 decide cómo se aplica `owner_id` en ese caso; la regla de que cada empresa solo ve lo suyo no cambia.
 
 ### 3.5 Recursos mínimos de la API
+
+> **Pendiente (S0-13, antes de S1-02):** la tabla es la del 11 de diciembre, con un solo usuario. S0-13 la revisa para separar los recursos del administrador (licitaciones, pliegos y demás documentos del proceso, requisitos) de los de cada empresa (repositorio, postulaciones, vínculos y resultados), con las rutas que resulten.
 
 | Recurso | Operaciones | Nota |
 |---|---|---|
@@ -196,12 +200,14 @@ Mientras quede un trabajo `fallido`, el resumen y la recomendación llevan la ma
 
 ### 3.8 Autenticación
 
+> **Pendiente de revisión: S0-13 debe resolverla antes de empezar S1-02.** La tabla siguiente se escribió para un solo usuario y no cubre los dos perfiles del producto: **empresa** y **administrador**, que es quien sube los pliegos. S0-13 fija, y aprueban los dos ingenieros: cómo inicia y cierra sesión cada perfil; cómo se guardan las cuentas y sus claves; cómo se comprueba el perfil en cada operación; qué recursos son de cada perfil (§3.4 y §3.5); y las rutas de la API que resultan. S1-02 implementa lo que S0-13 decida y no empieza antes. Lo que sigue vale como base (hash con scrypt, comparación en tiempo constante, sin diálogo nativo del navegador, solo `127.0.0.1`, prueba de todas las rutas sin credenciales) salvo que S0-13 lo cambie.
+
 | | |
 |---|---|
 | **Decisión** | **HTTP Basic** con un usuario. `.env` guarda `SECOPILOT_USUARIO` y `SECOPILOT_CLAVE_HASH` con el formato `scrypt$16384$8$1$<sal_b64>$<hash_b64>` (sal aleatoria de 16 bytes; `hashlib.scrypt` de la biblioteca estándar). El hash se genera con `python -m secopilot.api.generar_clave`, que pide la contraseña sin eco. La comparación usa `hmac.compare_digest`. Para no recalcular scrypt en cada sondeo, el proceso guarda 10 min en memoria el SHA-256 de la última cabecera `Authorization` verificada |
 | **Navegador** | La SPA guarda las credenciales solo en memoria y las envía en cada petición con la cabecera `X-Requested-With: secopilot-web`. Con esa cabecera, un 401 se responde sin `WWW-Authenticate`, para que el navegador no abra su diálogo nativo |
 | **Exposición** | Uvicorn escucha solo en `127.0.0.1`. En desarrollo, el frontend llega por el proxy de su servidor de desarrollo, así que no hace falta CORS. Sin TLS en el MVP local |
-| **Descartadas** | **OAuth2/OIDC o sesiones con cookie**: roles y multiinquilino están fuera del MVP, y añadirían un proveedor de identidad o protección CSRF. **Sin autenticación**: incumple el requisito de acceso |
+| **Descartadas** | **OAuth2/OIDC o sesiones con cookie** (descarte previo a los dos perfiles; S0-13 lo revisa): añadirían un proveedor de identidad o protección CSRF. **Sin autenticación**: incumple el requisito de acceso |
 | **Prueba** | Una prueba recorre todas las operaciones del OpenAPI: sin credenciales o con credenciales erróneas, todas devuelven 401 salvo `/salud`. Así una ruta nueva queda cubierta sin escribir otra prueba |
 
 ### 3.9 Avance por etapa
@@ -346,7 +352,7 @@ Así el código de reglas no puede llamar al modelo ni a la base de datos, y el 
 | Código propio | La cola, unas 200 líneas **[Sup]** | Configuración de broker, serialización y reintentos | Admin, sesiones y plantillas que no se usan |
 | Riesgo principal | Contención en la tabla con muchos workers | Consistencia entre almacenes; RAM en 32 GB | Peso innecesario |
 
-B solo gana si la cola tuviera miles de trabajos por segundo; el MVP tiene cientos por análisis y un usuario. C no aporta nada que el producto pida y debilita K3. `BackgroundTasks` de FastAPI queda fuera de la comparación: el trabajo vive en el proceso de la API y se pierde al reiniciarlo.
+B solo gana si la cola tuviera miles de trabajos por segundo; el MVP tiene cientos por análisis y pocos usuarios. C no aporta nada que el producto pida y debilita K3. `BackgroundTasks` de FastAPI queda fuera de la comparación: el trabajo vive en el proceso de la API y se pierde al reiniciarlo.
 
 ## 5. Gate de calidad
 
@@ -467,7 +473,7 @@ convention = "google"
 | Condición | Acción |
 |---|---|
 | Con varios workers, la tabla `trabajos` muestra esperas de más de 1 s en p95 | Evaluar Redis con arq o Celery (opción B) |
-| El producto sale de `localhost` o tiene más de un usuario | Sustituir HTTP Basic por sesiones u OIDC, con TLS |
+| El producto sale de `localhost` | Añadir TLS y revisar el mecanismo de sesión que fije S0-13 |
 | El stack de OCR y embeddings funciona en Python 3.13 o posterior | Subir de versión en un PR propio |
 | El 100 % de ramas en `dominio` obliga de forma sostenida a pruebas artificiales | Bajar a 95 %, con exclusiones anotadas una a una |
 | Una vulnerabilidad sin parche en una dependencia de ejecución | Sustituirla o fijar una versión sin ella, en un PR propio |
@@ -475,13 +481,14 @@ convention = "google"
 ## 8. Acciones
 
 1. [ ] Aprobar este ADR y sus dependencias en el PR (los dos ingenieros).
-2. [ ] Crear la estructura de §3.15 con `pyproject.toml`, los archivos de configuración de §5.3, `uv lock`, el `Makefile` de §5.2, `backend/README.md`, `.env.example` y `requisitos.yaml`.
-3. [ ] Comprobar que el stack de OCR y embeddings instala en Python 3.12 en arm64 y en Linux x86-64; fijar la versión de parche.
-4. [ ] Escribir las pruebas de arquitectura, los contratos de import-linter, el `conftest.py` y las pruebas de `tests/contrato/`.
-5. [ ] Crear `compose.yml` y `compose.test.yml` con la imagen de MariaDB fijada por digest, y el workflow con un trabajo por nivel.
-6. [ ] Proteger la rama principal (`master`): PR obligatorio y G0 a G6 en verde. La aprobación humana sigue ADR-007 §5: los PRs de historia se fusionan sin revisión obligatoria, y los que tocan rutas protegidas necesitan la etiqueta `hitl-approved` puesta por el otro ingeniero.
-7. [ ] Implementar las interfaces de §3.11; una persona hace la primera `make grabar`.
-8. [ ] Medir con un proceso real y ajustar `umbrales.yaml`.
+2. [ ] S0-13: revisar §3.4, §3.5 y §3.8 para los perfiles empresa y administrador, antes de empezar S1-02.
+3. [ ] Crear la estructura de §3.15 con `pyproject.toml`, los archivos de configuración de §5.3, `uv lock`, el `Makefile` de §5.2, `backend/README.md`, `.env.example` y `requisitos.yaml`.
+4. [ ] Comprobar que el stack de OCR y embeddings instala en Python 3.12 en arm64 y en Linux x86-64; fijar la versión de parche.
+5. [ ] Escribir las pruebas de arquitectura, los contratos de import-linter, el `conftest.py` y las pruebas de `tests/contrato/`.
+6. [ ] Crear `compose.yml` y `compose.test.yml` con la imagen de MariaDB fijada por digest, y el workflow con un trabajo por nivel.
+7. [ ] Proteger la rama principal (`master`): PR obligatorio y G0 a G6 en verde. La aprobación humana sigue ADR-007 §5: los PRs de historia se fusionan sin revisión obligatoria, y los que tocan rutas protegidas necesitan la etiqueta `hitl-approved` puesta por el otro ingeniero.
+8. [ ] Implementar las interfaces de §3.11; una persona hace la primera `make grabar`.
+9. [ ] Medir con un proceso real y ajustar `umbrales.yaml`.
 
 ## 9. Qué no se afirma
 
