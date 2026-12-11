@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Estado | **Propuesto** |
-| Versión | 1.3 (2026-12-11). Concilia la factory con ADR-008 (§8.5). v1.2 (2026-12-11): Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
+| Versión | 1.4 (2026-12-11). Reparto de modelos y effort revisado y reglas de operación por ventana de 5 h (§6.4, §10.3, §10.4). v1.3 (2026-12-11): concilia la factory con ADR-008 (§8.5). v1.2 (2026-12-11): Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
 | Decisores | Los dos ingenieros del equipo del TFM. Comparten los papeles de Product Owner y Tech Lead |
 | Alcance | Factory genérica y reutilizable. El MVP «gap analysis de pliegos» es su primera instancia (§14). |
 | Implementación | **Ninguna todavía.** La factory se construye en el **Sprint 0** del proyecto, siguiendo §15. Este ADR contiene lo necesario para construirla. |
@@ -194,20 +194,21 @@ Lo garantiza el check `protected-diff` (§9.1) en los dos sentidos: los cambios 
 
 ### 6.4 Catálogo de agentes y modelos
 
-Criterio (D6): **Opus** para juicio y coordinación de largo alcance; **Sonnet** para escribir y revisar código; **Haiku** para tareas mecánicas con salida verificable. Fable no se asigna por defecto: requiere autorización del humano en un bloqueo concreto.
+Criterio (D6): **Opus** para juicio, coordinación de largo alcance y revisión de lo que escribe Sonnet (un modelo distinto al que escribe tiene menos puntos ciegos en común); **Sonnet** para escribir código y pruebas; **Haiku** para tareas mecánicas con salida verificable (ningún agente de la v1 lo usa). El **effort** pesa casi tanto como el modelo: por defecto `medium`, y solo sube cuando una historia falla (§10.3). Fable no se asigna por defecto: requiere autorización del humano en un bloqueo concreto.
 
 **Agentes de la v1** (se construyen en el Sprint 0):
 
 | Agente | Modelo · effort | Herramientas / permisos | Por qué este modelo |
 |---|---|---|---|
-| Sesión principal | Opus · high | La del humano | Planning y close con el humano: arquitectura, grilling, decisiones |
-| `sprint-orchestrator` (solo plan A) | `opus` · high | `Agent`, `SendMessage`, Linear MCP, Bash limitado (`git worktree`, `git fetch/push` de ramas de historia, `gh pr create/checks/update-branch/merge`, `gh workflow run`). Escribe solo en `backlog/sprints/**`. `memory: project` | Coordina el plan aprobado durante horas: sus errores son caros |
-| `worker<k>-dev` | `sonnet` · high | Edit/Write; Bash restringido a: `make estatico\|unitarias\|contrato\|test`, `uv run pytest`, `uv add`, `uv run python -m secopilot.api.exportar_openapi`, `git add\|commit` (sin push). `permissionMode: acceptEdits`, `maxTurns` acotado | Escribir código con TDD, con buena relación coste/calidad |
+| Sesión principal: planning y close | Opus · medium | La del humano | Planning y close con los ingenieros: arquitectura, grilling, decisiones. Puede subirse a `high` puntualmente (`/effort`) en un paso de diseño difícil o un spike, nunca por defecto |
+| Sesión principal durante el run | Opus · medium | La del humano | En el plan A solo lanza el orquestador y le pasa las notificaciones; en el plan B orquesta. Se usa **una sesión nueva** para el run, no la del planning, para no volver a procesar ese contexto en cada notificación (§10.4) |
+| `sprint-orchestrator` (solo plan A) | `opus` · medium | `Agent`, `SendMessage`, Linear MCP, Bash limitado (`git worktree`, `git fetch/push` de ramas de historia, `gh pr create/checks/update-branch/merge`, `gh workflow run`). Escribe solo en `backlog/sprints/**`. `memory: project` | Coordina el plan aprobado durante horas: sus errores son caros. Mantiene el contexto corto (§10.4) |
+| `worker<k>-dev` | `sonnet` · medium (reintento: `high`, §10.3) | Edit/Write; Bash restringido a: `make estatico\|unitarias\|contrato\|test`, `uv run pytest`, `uv add`, `uv run python -m secopilot.api.exportar_openapi`, `git add\|commit` (sin push). `permissionMode: acceptEdits`, `maxTurns` acotado | Escribir código con TDD, con buena relación coste/calidad |
 | `tester` | `sonnet` · medium | Edit/Write; Bash restringido a: `uv run pytest tests/aceptacion` (desde `backend/`), `git add\|commit` (sin push). `permissionMode: acceptEdits` | Traducir escenarios WHEN/THEN a pruebas es una tarea acotada |
-| `test-reviewer` | `sonnet` · high | Solo lectura + `make unitarias` y `uv run pytest` | Detectar pruebas débiles exige criterio |
+| `test-reviewer` | `opus` · medium | Solo lectura + `make unitarias` y `uv run pytest`. **Entrada acotada:** diff de pruebas, escenarios del change y resultado de G1; no lee el código de producto entero | Las pruebas definen «correcto». Un modelo distinto al del tester (Sonnet) detecta mejor las pruebas débiles |
 | `design-principles-reviewer` | `opus` · medium | Solo lectura | Juzga el diseño frente a `design.md`, los ADRs y el C4. Solo se lanza cuando hace falta (§9.2) |
 | `traceability-auditor` | `sonnet` · medium | Linear MCP, `gh` (lectura), lectura del repo y `openspec`. Escribe en Linear (estados y enlaces) y en `S<n>-traceability.md` | Cruzar varias fuentes y distinguir lo mecánico de lo que cambia el alcance |
-| `/code-review` (integrada en Claude Code) | effort `medium` | Lo invoca `gate-review` con el número de PR como objetivo | Bugs de corrección en el diff |
+| `/code-review` (integrada en Claude Code) | effort `medium`; `low` en PRs pequeños (umbral de líneas cambiadas en el perfil, fijado en S0) | Lo invoca `gate-review` con el número de PR como objetivo | Bugs de corrección en el diff |
 
 **Revisores diferidos** (no se construyen en la v1; se activan en un `/sprint-close` cuando las métricas de §13 lo justifican):
 
@@ -513,8 +514,9 @@ Los valores están en el perfil (`retries_per_story`, por defecto 2).
 
 | Intento | Quién | Modelo |
 |---|---|---|
-| Intento inicial y reintentos salvo el último | Worker del lote (y el tester, si el fallo está en las pruebas) | `sonnet` |
-| **Último reintento** | Fallo de código: un agente `dev-escalated` (misma definición que `dev`, con `opus` y effort `xhigh`) toma **solo esa historia**. Fallo de pruebas: el tester, con su modelo. | `opus` / `sonnet` |
+| Intento inicial | Worker del lote | `sonnet` · medium |
+| Reintentos salvo el último | Worker del lote (y el tester, si el fallo está en las pruebas) | `sonnet` · high (el tester, con su modelo y effort) |
+| **Último reintento** | Fallo de código: un agente `dev-escalated` (misma definición que `dev`, con `opus` y effort `high`) toma **solo esa historia**. Fallo de pruebas: el tester, con su modelo. | `opus` · high / `sonnet` |
 | Agotados | La historia pasa a `blocked` con un informe: qué se intentó, evidencia y una pregunta concreta | Humano |
 
 **Después de una escalada:** el worker `sonnet` original del lote se reanuda para la historia siguiente, y el orquestador le pasa un resumen de lo que hizo `dev-escalated` (commits y decisiones). El agente escalado no continúa con el resto del lote.
@@ -526,6 +528,19 @@ Reglas adicionales:
 - **`maxTurns`** acotado en cada agente.
 - **Una prueba intermitente (*flaky*) cuenta como fallo.** Nunca se reintenta hasta que salga verde.
 - **Prohibido** que un agente borre, debilite o marque `skip`/`xfail` pruebas para pasar una compuerta. Lo garantizan `trace` y `protected-diff`. La única excepción es un PR con `hitl-approved`, es decir, una decisión del aprobador.
+
+### 10.4 Operación por ventana de uso de 5 horas
+
+El plan de Claude limita el uso por ventanas de 5 horas. Trabajar en paralelo no ahorra tokens: solo agota la ventana antes. Lo que más gasta no es el modelo sino **el contexto de los agentes que viven horas**. Reglas:
+
+1. **Ventanas separadas por tipo de trabajo.** Planning y close (con los ingenieros) en una ventana; el run en otras, con **una sesión nueva** que no arrastre el contexto del planning.
+2. **Dos workers en paralelo** (`max_parallel_devs: 2`) mientras las métricas no justifiquen más.
+3. **No empezar una historia por encima del ~80 % de la ventana** (`window_stop_ratio` del perfil). Una historia cortada a medias obliga a releer su contexto en la ventana siguiente.
+4. **Historias del tamaño de la ventana.** El DoR exige que una historia quepa en menos de un tercio de la ventana; si no, se divide en el planning.
+5. **Orquestador con el contexto corto:** no lee diffs ni logs de CI (los leen el worker o `gate-review`), espera a la CI en segundo plano (`gh pr checks --watch` con notificación) y se apoya en `S<n>-status.md`, no en su memoria. Si su contexto crece demasiado, se relanza y reconstruye su estado desde el status.
+6. **Worker con el contexto acotado:** tras 3 historias del lote, o si su contexto supera el umbral del perfil, se lanza un worker nuevo con un resumen del lote (validación V4).
+7. **`make test` en local antes de cada push**, para no gastar una vuelta por la CI en lo que se ve en local.
+8. **Gate 2 solo con Gate 1 en verde**, y no se repite si `gh pr update-branch` no cambió el *Contact set* (§7.2).
 
 ---
 
@@ -622,9 +637,11 @@ Qué bloquea y cuándo está en §9.1. Aquí se explica qué cubre cada nivel y 
 | Objetivo del milestone: alcanzado, parcial o no alcanzado | Es la única medida de progreso real |
 | % de PRs en verde al primer intento | Calidad de las specs y del worker |
 | Reintentos y escalados por causa y por área o tecnología | Dónde ajustar el proceso; si conviene especializar (§6.5) |
-| Hallazgos bloqueantes de Gate 2 por revisor | Qué revisor aporta valor y cuál sobra; si activar revisores diferidos |
+| Hallazgos bloqueantes de Gate 2 por revisor | Qué revisor aporta valor y cuál sobra; si activar revisores diferidos. Si el `test-reviewer` apenas bloquea en dos sprints, pasa a Sonnet · high |
 | Discrepancias de trazabilidad por tipo | Qué parte del proceso deja de sincronizar Linear, GitHub y la documentación |
-| Coste en tokens por historia y por agente | Si la asignación de modelos es la correcta |
+| Coste en tokens por historia fusionada y por agente (no por llamada) | Si la asignación de modelos y effort es la correcta: un modelo más barato que provoca más reintentos sale más caro |
+| Historias fusionadas por ventana de 5 h, y porcentaje de la ventana por rol | Progreso real frente al consumo; compara cualquier cambio de reparto |
+| Tokens del orquestador por historia fusionada | Si domina el gasto del run, el primer cambio a probar es pasarlo a Sonnet · medium |
 | Hallazgos fuera de alcance registrados frente a implementados | Lo esperado es «implementados = 0» |
 
 ---
@@ -687,7 +704,10 @@ protected_paths:                 # factory + proyecto (HITL-3)
   - openspec/changes/*/proposal.md
   - openspec/changes/*/design.md
   - openspec/changes/*/specs/**
-max_parallel_devs: 3
+max_parallel_devs: 2             # §10.4
+window_stop_ratio: 0.8           # no empezar historias por encima de este uso de la ventana
+worker_context_reset_stories: 3  # relanzar el worker del lote tras N historias (V4)
+code_review_low_max_lines: "<fijar en S0>"   # PRs más pequeños: /code-review en low
 retries_per_story: 2
 ```
 
@@ -728,13 +748,14 @@ Son comportamientos de Claude Code que este ADR asume y que no se han comprobado
 |---|---|---|
 | V1 | Un subagente en segundo plano puede lanzar subagentes, reanudarlos con `SendMessage` y resolver permisos con la allowlist | `orchestration_mode: B` (§6.1) |
 | V2 | La entrada del hook `PreToolUse` identifica el tipo de agente | El tester se restringe solo en CI (`protected-diff`) |
-| V3 | Se puede relanzar un worker con otro modelo (parámetro o definición alternativa) | Usar una definición `dev-escalated.md` |
+| V3 | Se puede relanzar un worker con otro modelo o effort (parámetro o definición alternativa) | Definiciones alternativas: `dev-escalated.md` (opus · high) y `dev-retry.md` (sonnet · high) |
 | V4 | Un worker reanudado con `SendMessage` conserva el contexto entre historias del lote | Lanzar un worker nuevo por historia, con un resumen del lote en el prompt |
 | V5 | El campo `tools` de un agente acepta patrones de Bash (`Bash(uv run pytest:*)`) | Restringir por tipo de agente en `safe-bash` (si V2) y confiar en la CI |
 | V6 | Un subagente puede trabajar en `.worktrees/lote-<k>` con comandos permitidos por la allowlist (`git -C`, `uv run --directory`, `cd`) | Usar wrappers en `tools/` (`tools/wt <lote> <comando>`) y permitir solo esos |
 | V7 | `/code-review` se puede invocar desde un subagente (plan A) | `gate-review` lo lanza desde la sesión principal, o se usa el modo B |
 | V8 | `protect-gold` y las reglas `deny` impiden que un agente lea la carpeta del gold set por cualquier vía (Read, Grep, Glob, Bash) | Ejecutar los agentes en una cuenta o contenedor sin acceso a esa carpeta |
 | V9 | `protected-diff` puede leer quién puso una etiqueta (eventos `labeled` del PR) con el `GITHUB_TOKEN` del workflow | Exigir una revisión aprobada del otro ingeniero con `CODEOWNERS` sobre las rutas protegidas |
+| V10 | El orquestador puede conocer el uso de la ventana de 5 h para aplicar `window_stop_ratio` | El ingeniero que lanzó el run decide cuándo dejar de empezar historias |
 
 ---
 
@@ -757,9 +778,9 @@ Son comportamientos de Claude Code que este ADR asume y que no se han comprobado
 | Merge autónomo de código que pasa las compuertas pero está mal diseñado | `design-principles-reviewer` cuando aplica, revisión del incremento en el close, historias pequeñas y reversibles |
 | Pruebas triviales escritas por agentes | Tester separado del worker, `test-reviewer`, `Red-Evidence`, 100 % de ramas en `dominio/` |
 | Conflictos entre lotes en paralelo | Reglas de §8.2, rama al día con `master` y repetición de Gate 1 tras `gh pr update-branch` |
-| Coste de tokens | Modelos por rol, Gate 2 reducido, revisores diferidos y medición en §13 |
+| Coste de tokens y límite de la ventana de 5 h | Modelos y effort por rol, effort que solo sube al reintentar, Gate 2 reducido, revisores diferidos, reglas de operación de §10.4 y medición en §13 |
 | Cambios en Claude Code u OpenSpec que rompen skills o hooks | Versiones fijadas en el perfil; actualizarlas es una historia dedicada |
-| Comportamientos de Claude Code y GitHub no verificados | Validaciones V1 a V9 del Sprint 0, cada una con su alternativa |
+| Comportamientos de Claude Code y GitHub no verificados | Validaciones V1 a V10 del Sprint 0, cada una con su alternativa |
 | Las historias de IA esperan a una persona (grabaciones y evaluación local) | Lotes de IA separados de los demás (§8.2); la espera solo bloquea su lote. Es el precio de no tener la clave en la CI ni el gold set fuera de las máquinas del equipo |
 | Fuga de datos personales del gold set | Carpeta fuera del repositorio, `protect-gold` + reglas `deny`, `data-guard` y `gitleaks` en la CI, solo métricas agregadas en el repositorio |
 
@@ -782,7 +803,7 @@ Son comportamientos de Claude Code que este ADR asume y que no se han comprobado
   agents/
     sprint-orchestrator.md   # solo plan A
     dev.md                   # genérico; una instancia por lote
-    dev-escalated.md         # como dev, con opus/xhigh; solo para el último reintento
+    dev-escalated.md         # como dev, con opus/high; solo para el último reintento
     tester.md
     test-reviewer.md
     design-principles-reviewer.md
@@ -826,7 +847,7 @@ backend/                     # ADR-008 §3.15
 name: dev
 description: Implementa con TDD las historias de un lote hasta que pasan sus pruebas de aceptación. Úsalo desde implement-story.
 model: sonnet
-effort: high
+effort: medium                # el orquestador lo relanza en high en los reintentos (§10.3, V3)
 permissionMode: acceptEdits
 maxTurns: 80
 tools: Read, Edit, Write, Grep, Glob, Bash(make estatico:*), Bash(make unitarias:*), Bash(make contrato:*), Bash(make test:*), Bash(uv run pytest:*), Bash(uv add:*), Bash(uv run python -m secopilot.api.exportar_openapi:*), Bash(git add:*), Bash(git commit:*)   # sintaxis a confirmar en V5
