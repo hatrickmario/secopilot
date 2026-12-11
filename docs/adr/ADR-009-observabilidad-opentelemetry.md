@@ -1,6 +1,6 @@
 # ADR-009: Observabilidad con OpenTelemetry y MLflow
 
-- **Estado:** Propuesto
+- **Estado:** Aceptado (2026-12-11)
 - **Fecha:** 2026-12-11
 - **Aprueba:** el autor del TFM. **Ejecuta:** el equipo del proyecto, formado por dos ingenieros.
 
@@ -10,13 +10,25 @@
 
 SECOPilot contrasta los requisitos de un proceso de contratación pública colombiano con los documentos de una empresa. El trabajo largo lo hace un worker que toma trabajos de una tabla `trabajos` de MariaDB: un trabajo por etapa y unidad. Ejecuta los trabajos en hilos **[Hecho]**.
 
+Hay dos perfiles **[Hecho]**:
+- **Administración** crea la licitación, extrae y valida sus requisitos y la publica.
+- **Cada empresa** abre una postulación sobre una licitación publicada y la valora con sus documentos. Una postulación se puede valorar varias veces, y cada vez sube su `version_analisis`.
+
+Cada fila lleva `tipo_propietario` y `owner_id`, y el `owner_id` sale de la sesión **[Hecho]**. En este ADR, **análisis** es una valoración de una postulación, es decir, una `version_analisis`.
+
 Un proceso tiene de 36 a 680 páginas y de 80 a 350 requisitos **[Hecho]**. El modelo es Claude Haiku, con el SDK `anthropic` 2.17.0, y toda llamada pasa por `ClienteModelo` **[Hecho]**. Cada llamada guarda en `llamadas_modelo` sus tokens, coste, duración y reintentos **[Hecho]**.
 
 El harness ejecuta corridas de evaluación sobre el gold set. Habla con la API por HTTP y deja un manifiesto por corrida **[Hecho]**. El gold set completo es real, con datos personales, en sus dos particiones, desarrollo y prueba, y solo se guarda en local. Hay además un subconjunto público versionado, con pliegos públicos y perfiles `SINT-` **[Hecho]**.
 
 **Alcance.** Este ADR observa solo SECOPilot en ejecución:
 - la API;
-- el worker y sus etapas: lectura y OCR de documentos, clasificación, extracción de requisitos, recuperación de evidencias, valoración de cada requisito, que es el análisis de brechas, y resumen;
+- el worker y sus etapas **[Hecho]**:
+  - `lectura` (con OCR);
+  - `clasificacion`;
+  - `extraccion` y `validacion` de requisitos de la licitación;
+  - `indexacion` de los documentos de la empresa;
+  - `valoracion` de cada requisito con su recuperación de evidencias, que es el análisis de brechas;
+  - `resumen`;
 - las corridas de evaluación del harness.
 
 **No observa** a los agentes de IA que se usan para desarrollar el código de SECOPilot, ni sus sesiones, ni sus costes. Esos agentes no emiten trazas a MLflow, y MLflow no recibe nada de ellos.
@@ -56,7 +68,7 @@ flowchart LR
     API -- "traceparent en la fila" --> Q[[trabajos]]
     W -- "link al traceparent" --> Q
     W --> DB[(llamadas_modelo)]
-    H[Harness] -- "GET …/analisis/{id}/consumo" --> API
+    H[Harness] -- "GET …/consumo" --> API
     H -- "REST: run, parámetros, métricas, alertas" --> ML
 ```
 
@@ -82,7 +94,7 @@ flowchart LR
 
 | Span | Atributos |
 |---|---|
-| `trabajo {etapa}` (raíz) | `session.id` = id del análisis, que MLflow usa como sesión **[Doc]** · `secopilot.analisis.id` · `secopilot.owner.id` (id opaco de la empresa) · `secopilot.trabajo.id` · `secopilot.trabajo.etapa` · `secopilot.trabajo.intento` · `secopilot.corrida.id` (si la hay) |
+| `trabajo {etapa}` (raíz) | `session.id`, que MLflow usa como sesión **[Doc]**: el id de la postulación en las etapas de empresa y el de la licitación en las de administración · `secopilot.postulacion.id` o `secopilot.licitacion.id` · `secopilot.analisis.version` (`version_analisis`, solo en postulaciones) · `secopilot.propietario.tipo` · `secopilot.owner.id` (id opaco) · `secopilot.trabajo.id` · `secopilot.trabajo.etapa` · `secopilot.trabajo.intento` · `secopilot.corrida.id` (si la hay) |
 | `lectura documento` | `secopilot.documento.id` · `secopilot.documento.formato` · `secopilot.documento.paginas` |
 | `ocr pagina` | `secopilot.documento.id` · `secopilot.pagina` (entero desde 1) |
 | `recuperacion` | `secopilot.recuperacion.candidatos` · `secopilot.recuperacion.k` |
@@ -159,16 +171,20 @@ Si no está definida `MLFLOW_TRACKING_URI`, el harness no habla con MLflow. Así
 - duración, tokens y coste totales;
 - el valor de cada regla de alerta (§4.5).
 
-**Consumo por análisis.** Los totales salen de un endpoint nuevo, `GET /api/v1/empresas/{empresa_id}/analisis/{analisis_id}/consumo`. Filtra por el `OwnerId` que resuelve esa ruta, como cualquier consulta del producto **[Hecho]**. Devuelve:
-- `llamadas`: filas de `llamadas_modelo` del análisis;
+**Consumo.** Los totales salen de dos endpoints nuevos, con la misma respuesta:
+- `GET /api/v1/postulaciones/{p}/consumo`, del perfil empresa, que devuelve el consumo de la última `version_analisis`;
+- `GET /api/v1/licitaciones/{l}/consumo`, del perfil administración, que devuelve el consumo de la extracción y la validación.
+
+Cada uno filtra por el `owner_id` de la sesión, como cualquier consulta del producto **[Hecho]**. El harness ya inicia sesión con una cuenta de cada perfil **[Hecho]**. Los dos devuelven:
+- `llamadas`: filas de `llamadas_modelo`;
 - `llamadas_con_reintento`: las que tienen reintentos;
 - `p95_duracion_s`;
 - `tokens_entrada`, `tokens_salida`, `tokens_cache_lectura` y `tokens_cache_escritura`;
 - `coste_usd`;
 - `trabajos_fallidos`;
-- `requisitos_no_analizados`.
+- `requisitos_no_analizados`, que siempre es 0 en una licitación.
 
-El id de la corrida es un campo nuevo del análisis.
+El id de la corrida es un campo nuevo de la licitación y de la postulación.
 
 **Enlace con el manifiesto.** El manifiesto guarda el `run_id`, vacío si no hay run. Al terminar, el run guarda el SHA-256 del manifiesto como parámetro. El manifiesto no se sube a MLflow: es la evidencia reproducible y vive con la corrida. Las etiquetas del run las pone el harness, y ninguna lleva el usuario del sistema ni rutas locales.
 
@@ -190,7 +206,7 @@ El id de la corrida es un campo nuevo del análisis.
 ### 4.5 Alertas
 
 - **Qué son:** reglas en la sección `alertas` de `umbrales.yaml`.
-- **Quién y cuándo:** el harness las evalúa al terminar cada corrida, con el consumo de cada análisis.
+- **Quién y cuándo:** el harness las evalúa al terminar cada corrida, con el consumo de cada licitación y de cada análisis. La regla de no analizados solo se aplica a los análisis.
 - **Dónde se ven:**
   - cada regla deja una métrica en el run, si lo hay;
   - si se dispara, una línea `WARNING` en el informe de la corrida. En `evaluacion-prueba`, que no tiene run, solo queda esa línea.
@@ -198,10 +214,10 @@ El id de la corrida es un campo nuevo del análisis.
 
 | Regla | Se dispara si | Umbral inicial |
 |---|---|---|
-| Reintentos | `llamadas_con_reintento / llamadas` de un análisis supera el umbral | 10 % **[Sup]** |
-| Latencia | el p95 de la duración de las llamadas de un análisis supera el umbral | 60 s, la mitad del timeout de 120 s **[Hecho]** |
+| Reintentos | `llamadas_con_reintento / llamadas` de una licitación o un análisis supera el umbral | 10 % **[Sup]** |
+| Latencia | el p95 de la duración de las llamadas de una licitación o un análisis supera el umbral | 60 s, la mitad del timeout de 120 s **[Hecho]** |
 | Coste | el coste de un análisis supera el doble de `coste_referencia_usd` | `coste_referencia_usd` en `umbrales.yaml`: una persona anota la mediana de `coste_usd` por análisis de la primera corrida de desarrollo. Mientras esté vacío, la regla está inactiva |
-| Trabajos fallidos | un análisis tiene algún trabajo fallido | 0 |
+| Trabajos fallidos | una licitación o un análisis tiene algún trabajo fallido | 0 |
 | No analizados | un análisis tiene algún requisito «No analizado» | 0 |
 
 **Límite aceptado:** fuera de las corridas no hay alertas. El uso en `desarrollo` y `demo` se observa en las trazas y en `llamadas_modelo`.
@@ -282,7 +298,7 @@ Antes de implementar, en local y con datos sintéticos. La carga de prueba es un
 | S1 | El pico de MLflow en `docker stats` con esa carga queda por debajo del 80 % de `mem_limit` (1,6 GB) y sin OOM-kill | Subir `mem_limit` a 4g y después a 6g. Por encima de 6g, primera reserva (§5.3) |
 | S2 | No aparece ningún `database is locked` en el log de MLflow ni ningún lote rechazado por el exportador | Añadir un contenedor PostgreSQL para MLflow, dentro de los 6 GB |
 | S3 | MLflow muestra el modelo y los tokens, también los de caché, a partir de los `gen_ai.*` del span `llamada modelo`, sin totales negativos | Los tokens se consultan en los atributos y en `llamadas_modelo`. La decisión no cambia |
-| S4 | `session.id` agrupa los trabajos de un análisis | Se filtra por `secopilot.analisis.id`. La decisión no cambia |
+| S4 | `session.id` agrupa los trabajos de una postulación o de una licitación | Se filtra por `secopilot.postulacion.id` o `secopilot.licitacion.id`. La decisión no cambia |
 | S5 | La ingesta acepta `x-mlflow-experiment-id: 0` | Crear un experimento `trazas` y usar su id |
 | S6 | El harness crea runs y registra parámetros y métricas por REST | Proponer el cliente `mlflow` en el mismo grupo de dependencias que el harness |
 | S7 | La imagen arranca en el Mac con `--workers 1` **[Sup]** | Si la imagen no arranca, fijar otra versión estable con arm64. Si la opción no existe, usar la que fije un solo proceso de servidor según la ayuda de `mlflow server` |
@@ -296,7 +312,7 @@ Las dos se fijan por versión, y una subida se revisa contra la §3.
 ## 7. Consecuencias
 
 **A favor:**
-- Una interfaz para trazas, sesiones por análisis y corridas comparables.
+- Una interfaz para trazas, sesiones por postulación y por licitación, y corridas comparables.
 - Un contenedor, apagado por defecto.
 - Una sola dependencia nueva de peso, OpenTelemetry.
 - Cambiar de plataforma es cambiar el endpoint OTLP y las llamadas REST del harness.
@@ -327,7 +343,7 @@ Las dos se fijan por versión, y una subida se revisa contra la §3.
 | 3 | Servicio MLflow en el perfil `observabilidad` de Compose (§4.1) y variables de la §4.2 | 1,5 |
 | 4 | Comprobar S1 a S7 con el generador de carga y anotar aquí los resultados | 3 |
 | 5 | TracerProvider, exportador con filtro, propagación del `traceparent` por la fila, spans y eventos de la §3, y huellas de la §4.4 | 5 |
-| 6 | Endpoint de consumo por análisis, campo de corrida en el análisis, y run, parámetros, métricas y reglas en el harness | 4 |
+| 6 | Endpoints de consumo, campo de corrida en la licitación y la postulación, y run, parámetros, métricas y reglas en el harness | 4 |
 | 7 | Pruebas: árbol de spans con exportador en memoria; ningún texto de un documento `SINT-` en atributos, eventos ni estados, ni en una petición a la API que falla; SDK construido con `open_telemetry=False`; reglas de alerta con datos sintéticos justo por debajo y por encima de cada umbral. La prueba quita `OTEL_SDK_DISABLED` y comprueba que hay spans | 3 |
 | | **Total** | **18** |
 
