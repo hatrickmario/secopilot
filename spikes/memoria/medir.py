@@ -1,9 +1,9 @@
 """Spike S0-04: memoria y arranque del stack completo en el Mac.
 
-Pregunta: ¿cabe el stack (cuatro contenedores, bge-m3, bge-reranker-v2-m3 y PaddleOCR-VL) en el Mac de 32 GB
+Pregunta: ¿cabe el stack (contenedores con MLflow, bge-m3, bge-reranker-v2-m3 y PaddleOCR-VL) en el Mac de 32 GB
 dejando al menos 10 GB libres?
 
-Con los servicios levantados (`make up`), el script:
+Con los servicios levantados (`make up-observabilidad`, que incluye MLflow), el script:
 1. carga bge-m3 y el reranker (MPS si hay GPU integrada; si no, CPU);
 2. indexa 200 fragmentos del pliego de CO1.NTC.10633812 en Qdrant (colección temporal, se borra al final);
 3. hace 20 consultas: vector de la consulta, búsqueda de 20 candidatos y reranking;
@@ -14,7 +14,7 @@ incluye la memoria Metal/MPS que el RSS no ve) de este proceso, del OCR y de la 
 contenedor según `docker stats`. Escribe docs/spikes/memoria-32gb.md con picos, memoria libre mínima, tiempos e
 instalación en arm64. El informe solo lleva medidas: ningún texto del pliego.
 
-Ejecución (la lanza un ingeniero): `make up && make spike-memoria`. Necesita SECOPILOT_GOLD_DIR en .env.
+Ejecución (la lanza un ingeniero): `make up-observabilidad && make spike-memoria`. Necesita SECOPILOT_GOLD_DIR en .env.
 Este código es de un spike: el producto nunca lo importa (ADR-007 §7.1).
 """
 

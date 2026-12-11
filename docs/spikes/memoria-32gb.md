@@ -1,14 +1,14 @@
 # Spike S0-04 · Memoria y arranque del stack completo
 
-Generado por `make spike-memoria` (2026-12-11 13:55). Equipo: Apple M5 Pro, **48 GB** de memoria unificada, macOS 27.2.1. **No es la máquina objetivo de 32 GB**: la memoria libre en 32 GB se estima abajo.
+Generado por `make spike-memoria` (2026-12-11 17:45). Equipo: Apple M5 Pro, **48 GB** de memoria unificada, macOS 27.2.1. **No es la máquina objetivo de 32 GB**: la memoria libre en 32 GB se estima abajo.
 
 Huella física = `phys_footprint` de macOS, que incluye la memoria Metal/MPS (el RSS no la ve, ver `results/memory_probe.txt` del PoC de ADR-003). Muestreo cada 0,5 s.
 
 ## Puerta
 
-- Stack completo (suma de picos de huella física: proceso Python, OCR y VM de Docker): **16.04 GB**.
-- Caída de la memoria disponible del sistema durante la corrida: 7.05 GB (de 18.95 GB en reposo con los contenedores arriba a 11.90 GB, fase «ocr»).
-- Para dejar ≥ 10 GB libres en el Mac de 32 GB, macOS y el resto de apps abiertas pueden ocupar como máximo **5.96 GB** (contando la suma de picos) o 14.95 GB (contando la caída de memoria disponible). Aquí, en reposo, el sistema con las apps del ingeniero ocupaba 29.05 GB de 48 GB: con ese mismo uso la puerta **no** se cumpliría. Confirmarlo con el mismo comando en el Mac de 32 GB, con solo lo necesario abierto.
+- Stack completo (suma de picos de huella física: proceso Python, OCR y VM de Docker): **18.05 GB**.
+- Caída de la memoria disponible del sistema durante la corrida: 8.93 GB (de 19.10 GB en reposo con los contenedores arriba a 10.17 GB, fase «ocr»).
+- Para dejar ≥ 10 GB libres en el Mac de 32 GB, macOS y el resto de apps abiertas pueden ocupar como máximo **3.95 GB** (contando la suma de picos) o 13.07 GB (contando la caída de memoria disponible). Aquí, en reposo, el sistema con las apps del ingeniero ocupaba 28.90 GB de 48 GB: con ese mismo uso la puerta **no** se cumpliría. Confirmarlo con el mismo comando en el Mac de 32 GB, con solo lo necesario abierto.
 - OCR: correcto.
 - Swap usado: 0.00 GB al inicio, 0.00 GB de máximo.
 - Memoria Metal reservada por PyTorch (MPS) en el pico: 5.98 GB, incluida en el proceso Python.
@@ -20,37 +20,37 @@ Si la puerta no se cumple en el Mac de 32 GB, opciones para el issue de decisió
 | Componente | Pico (GB) | Nota |
 |---|---|---|
 | Proceso Python: bge-m3 + bge-reranker-v2-m3 (mps) | 7.56 | huella física |
-| OCR (PaddleOCR-VL 1.6, proceso aparte) | 4.98 | huella del proceso y sus hijos |
-| VM de Docker (lo que la VM ocupa en el Mac) | 3.50 | huella de la VM |
-| Contenedor mariadb | 0.17 | `docker stats`; en reposo 0.17 |
-| Contenedor phoenix | 0.82 | `docker stats`; en reposo 0.82 |
-| Contenedor qdrant | 0.50 | `docker stats`; en reposo 0.46 |
-| Contenedor versity | 0.07 | `docker stats`; en reposo 0.07 |
+| OCR (PaddleOCR-VL 1.6, proceso aparte) | 4.97 | huella del proceso y sus hijos |
+| VM de Docker (lo que la VM ocupa en el Mac) | 5.52 | huella de la VM |
+| Contenedor mariadb | 0.13 | `docker stats`; en reposo 0.12 |
+| Contenedor mlflow | 1.84 | `docker stats`; en reposo 1.84 |
+| Contenedor qdrant | 0.28 | `docker stats`; en reposo 0.22 |
+| Contenedor versity | 0.02 | `docker stats`; en reposo 0.01 |
 
 Memoria disponible mínima por fase (GB):
 
 | Fase | Disponible mínima |
 |---|---|
-| inicio | 18.71 |
-| carga bge-m3 | 14.65 |
-| carga reranker | 13.15 |
-| lectura del pliego | 13.60 |
-| indexado | 13.92 |
-| consultas | 12.33 |
-| ocr | 11.90 |
-| fin | 17.03 |
+| inicio | 18.98 |
+| carga bge-m3 | 14.83 |
+| carga reranker | 15.32 |
+| lectura del pliego | 15.22 |
+| indexado | 14.40 |
+| consultas | 13.07 |
+| ocr | 10.17 |
+| fin | 15.61 |
 
 ## Tiempos
 
 | Paso | Segundos |
 |---|---|
-| Carga de bge-m3 | 7.0 |
-| Carga del reranker | 1.8 |
-| Lectura y fragmentación del pliego (pdfplumber) | 3.7 |
-| Indexado de 200 fragmentos (vectores + upsert) | 10.9 |
-| 20 consultas con reranker (total) | 21.2 |
-| OCR de 2 páginas (proceso aparte) | 31.3 |
-| Consulta con reranker de 20 candidatos: mediana / máximo | 1.05 / 1.42 |
+| Carga de bge-m3 | 4.9 |
+| Carga del reranker | 1.1 |
+| Lectura y fragmentación del pliego (pdfplumber) | 3.6 |
+| Indexado de 200 fragmentos (vectores + upsert) | 8.2 |
+| 20 consultas con reranker (total) | 16.8 |
+| OCR de 2 páginas (proceso aparte) | 68.6 |
+| Consulta con reranker de 20 candidatos: mediana / máximo | 0.82 / 1.12 |
 
 ## Instalación en arm64
 

@@ -108,8 +108,9 @@ spike-extraccion:
 spike-secop:
 	cd $(BACKEND) && $(UV) python ../spikes/secop/consultar_ficha.py
 
-# Spike S0-04: memoria del stack completo (contenedores, bge-m3, reranker y OCR). Necesita `make up` y
-# SECOPILOT_GOLD_DIR en .env; lo lanza un ingeniero en el Mac. Dependencias solo del spike, fuera del lock.
+# Spike S0-04: memoria del stack completo (contenedores, bge-m3, reranker y OCR). Necesita
+# `make up-observabilidad` (incluye MLflow) y SECOPILOT_GOLD_DIR en .env; lo lanza un ingeniero en el Mac.
+# Dependencias solo del spike, fuera del lock.
 SPIKE_MEMORIA_DEPS := --with torch==2.15.0 --with sentence-transformers==6.3.0 --with transformers==5.24.1 \
 	--with psutil==7.2.2 --with pdfplumber==0.11.11
 # OCR en un entorno aparte (PaddlePaddle no entra en el lock del backend); necesita llama-server (llama.cpp).
