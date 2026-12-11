@@ -57,6 +57,9 @@ protected_paths:                 # factory + proyecto (HITL-3)
   - openspec/changes/*/proposal.md
   - openspec/changes/*/design.md
   - openspec/changes/*/specs/**
+hitl_solo:                       # excepción de un solo ingeniero (ADR-007 §5.3.1)
+  habilitado: true               # el autor puede poner hitl-approved si el PR trae «## Aprobación en solitario»
+  ingenieros: [hatrickmario]     # logins de GitHub que pueden usarla; nunca la usa un agente (safe-bash)
 max_parallel_devs: 3
 window_stop_ratio: 0.8
 worker_context_reset_stories: 3
