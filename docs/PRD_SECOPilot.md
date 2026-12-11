@@ -13,6 +13,7 @@ Los estados, permisos y reglas de publicación y revisión se detallan en el [fl
 
 | Cambio | Secciones |
 |---|---|
+| Las adendas cargadas en el borrador de la licitación, antes de publicarla, se procesan como un documento vigente más: producen requisitos, y lo que choque con otro documento vigente es una contradicción (FR-10) que administración resuelve antes de publicar. Sigue fuera del MVP reabrir una licitación publicada para añadir adendas | 2, FR-06, 5.4, 5.5, 7.1, 9, 11, 12, 13 |
 | Hay autorización para enviar al modelo por API los documentos reales del gold set; la anonimización de PII antes del envío se evalúa en un sprint final opcional, si hay capacidad | 8, 9 |
 | La evaluación es reproducible en tres niveles: gold set público versionado (cualquiera, desde un clon limpio), gold set completo verificable con el manifiesto de cada corrida, y gold set anonimizado si la anonimización funciona | 7.1, 7.3 |
 | El gold set usa documentos reales con datos personales. Esos documentos y sus anotaciones solo se guardan en local, en las máquinas del equipo: nunca en el repositorio, en la integración continua ni en servicios compartidos. El repositorio, las pruebas y las demostraciones usan solo documentos públicos y sintéticos (`SINT-`) | 1, 7.1, 7.3, 8, 9 |
@@ -111,7 +112,7 @@ SECOPilot recibe los documentos de un proceso de SECOP II y los documentos de un
 
 - Procesos de tecnología en licitación pública, selección abreviada de menor cuantía y mínima cuantía.
 - Documentos PDF (nativo o escaneado), DOCX y XLSX cargados por el usuario, y la página del proceso guardada desde SECOP II (HTML), que contiene el cuestionario electrónico **[Pliegos]**.
-- Procesos sin adendas. Dentro de ellos, el sistema aplica una regla de precedencia entre proyecto y definitivo (sección 5.5) **[Pliegos]**.
+- Regla de precedencia entre proyecto y definitivo (sección 5.5) **[Pliegos]**. Las adendas cargadas en el borrador de la licitación, antes de publicarla, se procesan como un documento vigente más **[Decidido]**.
 - Cuatro tipos de requisito **[Decidido]**: habilitantes, documentos obligatorios, criterios ponderables y especificaciones técnicas. Las especificaciones que el pliego acepta con una carta firmada se extraen pero no se contrastan (FR-16).
 - Seis categorías: jurídica, financiera, técnica, experiencia, equipo de trabajo y documental.
 - Dos roles en la interfaz, administración y empresa. Cada empresa tiene un repositorio y postulaciones propios. El proponente sigue siendo singular.
@@ -123,7 +124,7 @@ SECOPilot recibe los documentos de un proceso de SECOP II y los documentos de un
 
 | Excluido | Qué hace el producto |
 |---|---|
-| Procesos con adendas (versión 2, sección 13) | Un documento clasificado como adenda no produce requisitos, y el análisis muestra el aviso "Proceso con adendas: fuera del alcance del MVP; el análisis no las refleja". Aviso permanente: hay que comprobar en SECOP II que el proceso no tenga adendas |
+| Adendas posteriores a la publicación de la licitación (versión 2, sección 13) | Una licitación publicada no se reabre para añadir adendas. El producto tampoco lee los mensajes de adenda de SECOP II ni enlaza cada modificación con el requisito que cambia. Aviso permanente: hay que comprobar en SECOP II si el proceso tiene adendas que no estén entre los documentos cargados |
 | Consulta o descarga del RUP por internet | El sistema no se conecta al RUP: solo lee el certificado en PDF que cargue el usuario. Si no se carga, los requisitos que el pliego exige acreditar con el RUP se evalúan con los demás documentos de la empresa. Su resultado no se presenta como certificado, y el RUP aparece como documento que falta (sección 5.3) |
 | Proponentes plurales | Avisa si el pliego tiene reglas para consorcios o uniones temporales; esas reglas quedan "No aplica". Cuando una condición no se cumple, la recomendación recuerda que participar en plural es una vía que el producto no analiza |
 | Puntaje total, ranking, probabilidad de adjudicación, porcentaje global de confianza | No se muestra ninguno |
@@ -194,7 +195,7 @@ Todos son Must salvo indicación. Los identificadores se conservan entre version
 | FR-03 | Gestionar documentos de la empresa | Cada documento tiene tipo, titular (la empresa o una persona del equipo) y las categorías que puede acreditar; el sistema los propone y el usuario los corrige. Tipos mínimos: acta de constitución, existencia y representación legal, RUT, certificado RUP, balance, PyG, certificado de experiencia o contrato, certificación, página web, catálogo, documento de persona | Cambiar un documento marca como desactualizadas sus categorías | Flujo |
 | FR-04 | Confirmar datos estructurados del perfil | Ningún dato se usa en una regla sin confirmar. Origen visible: extraído del RUP o de otro documento (con su cita), calculado o introducido por el usuario. Incluye los indicadores financieros, los contratos de experiencia (sección 5.3) y el tamaño empresarial. Los datos extraídos del RUP también se confirman | Un dato sin confirmar deja el requisito "Incierto", no "Cumple" ni "No cumple" | H2 |
 | FR-05 | Lectura con calidad por página | Calidad de 0 a 1. Bajo el umbral se marca como "Lectura deficiente". El localizador depende del formato. En PDF se usa página y zona, en DOCX se usa párrafo, fila o referencia de nota, en XLSX se usa hoja y rango y en HTML se usa el numeral del cuestionario o el encabezado. El 17 % de las páginas del dataset son imagen y requieren OCR **[Pliegos]** | Ningún requisito extraído carece de localizador | H1, H3 |
-| FR-06 | Clasificar rol, versión y categorías de cada documento | Rol: pliego o complemento, anexo técnico, formato, estudio previo, adenda, cuestionario, otro. Versión: proyecto, definitivo o única. Además, las categorías de requisito que contiene; las usa el reanálisis por categorías (FR-29). Precedencia en la sección 5.5. El usuario puede cambiar todo. Una adenda no produce requisitos y activa el aviso de proceso fuera de alcance. Avisa si hay reglas para plurales | Un documento marcado "Sustituido" o "Adenda" no produce requisitos; cada documento muestra su rol, versión, categorías y si está vigente | H1 |
+| FR-06 | Clasificar rol, versión y categorías de cada documento | Rol: pliego o complemento, anexo técnico, formato, estudio previo, adenda, cuestionario, otro. Versión: proyecto, definitivo o única. Además, las categorías de requisito que contiene; las usa el reanálisis por categorías (FR-29). Precedencia en la sección 5.5. El usuario puede cambiar todo. Una adenda cargada en el borrador es un documento vigente y produce requisitos. Avisa si hay reglas para plurales | Un documento marcado "Sustituido" no produce requisitos; un documento con rol "Adenda" cargado en el borrador sí los produce; cada documento muestra su rol, versión, categorías y si está vigente | H1 |
 | FR-07 | Extraer requisitos estructurados | Solo de documentos vigentes. Una obligación verificable por requisito, salvo la experiencia, que es un requisito compuesto (5.3). Texto literal y localizador obligatorios; umbrales, fechas y unidades como valores. Se extrae además si el requisito es subsanable (5.4) | El 100 % de los extraídos tiene cita | H1, H3 |
 | FR-08 | Clasificar por tipo y categoría | Regla de decisión del tipo en la sección 5.1 | Ningún requisito sin tipo o categoría; ambos editables | H1 |
 | FR-09 | Editar, añadir y descartar requisitos | Administración puede revisar los requisitos del borrador, incluidos los validados automáticamente, y agregar los que falten. Todo cambio humano queda atribuido al usuario | Administración puede descartar una propuesta y registrar un requisito faltante con su fuente. El requisito añadido recibe un estado en el siguiente análisis | Flujo, H5 |
@@ -330,16 +331,17 @@ Recomendación, aplicando la primera condición que se cumpla:
 
 Va con la lista de requisitos que la causan, el avance del análisis y el avance de la revisión. Lleva la marca "Preliminar" si hay brechas bloqueantes o altas sin revisar. No se muestra si el perfil está vacío.
 
-**Aviso permanente**: el análisis mide preparación documental frente a los documentos cargados. No es un concepto jurídico y no garantiza la habilitación. No analiza adendas ni proponentes plurales. Cuando no se aporta el RUP, los datos que el pliego exige con él se calculan desde los documentos de la empresa y no están certificados. La subsanabilidad mostrada es la que declara el pliego, no una garantía de que la entidad la conceda.
+**Aviso permanente**: el análisis mide preparación documental frente a los documentos cargados. No es un concepto jurídico y no garantiza la habilitación. No refleja las adendas que no estén entre los documentos cargados antes de publicar la licitación, ni analiza proponentes plurales. Cuando no se aporta el RUP, los datos que el pliego exige con él se calculan desde los documentos de la empresa y no están certificados. La subsanabilidad mostrada es la que declara el pliego, no una garantía de que la entidad la conceda.
 
 ### 5.5 Precedencia entre documentos
 
-**[Pliegos]** Nueve de los 18 procesos revisados el 22 de noviembre traen proyecto y definitivo del mismo documento. Ocho de los 21 procesos tienen adendas que cambian umbrales o requisitos; quedan fuera del MVP (sección 13).
+**[Pliegos]** Nueve de los 18 procesos revisados el 22 de noviembre traen proyecto y definitivo del mismo documento. Ocho de los 21 procesos tienen adendas que cambian umbrales o requisitos.
 
 1. Un documento en versión **proyecto** queda "Sustituido" si existe su versión definitiva, y no produce requisitos.
 2. El pliego o su complemento manda sobre el estudio previo. Si dos documentos vigentes del mismo rango se contradicen, aplica FR-10.
 3. Si el pliego remite al cuestionario electrónico y la página del proceso no está cargada, el análisis muestra el aviso "Fuente faltante: cuestionario de SECOP II".
-4. Un documento clasificado como **adenda** no produce requisitos. El análisis muestra el aviso "Proceso con adendas: fuera del alcance del MVP".
+4. Un documento clasificado como **adenda** y cargado en el borrador es un documento vigente más **[Decidido]**: sus requisitos se extraen como los de cualquier documento. Si una adenda y otro documento vigente dan valores distintos para el mismo requisito, aplica FR-10 y administración lo resuelve antes de publicar. El sistema no enlaza la adenda con el requisito que modifica ni elige entre los dos textos (sección 13).
+5. Una licitación publicada no se reabre para añadir adendas **[Decidido]**. Las adendas posteriores a la publicación, y las que SECOP II publica solo como mensaje, no entran en el análisis (sección 13).
 
 El usuario puede cambiar el rol, la versión y la vigencia de cualquier documento; el análisis se marca desactualizado.
 
@@ -426,17 +428,17 @@ El gold set público respeta las mismas particiones (desarrollo y prueba) y la m
 
 Reglas de construcción:
 
-1. Guía de anotación escrita antes de anotar. Incluye la precedencia de la sección 5.5 (se anota el requisito vigente, no el del proyecto) y la separación entre la condición y el documento RUP, con sus dos vías (sección 5.3).
+1. Guía de anotación escrita antes de anotar. Incluye la precedencia de la sección 5.5 (se anota el requisito vigente, no el del proyecto; de una adenda cargada se anotan sus requisitos y, si chocan con otro documento vigente, la contradicción) y la separación entre la condición y el documento RUP, con sus dos vías (sección 5.3).
 2. Perfiles con y sin RUP en PDF, construidos con documentos reales públicos y sintéticos (sección 2); al menos un perfil base de cada clase. Variantes controladas por perfil: cumple todo, falta un certificado, indicador bajo el umbral, certificado vencido, evidencia de otro titular, experiencia parcial, contratos sin los códigos UNSPSC exigidos, estados financieros de un año distinto al exigido, RUP vencido o sin firmeza, RUP que no coincide con los estados financieros.
 3. Preanotación con IA permitida; la doble anotación se hace a ciegas, sin ver ninguna salida de modelo.
 4. Doble extracción completa, sin preanotación, de al menos un proceso de prueba.
 5. Perfiles base distintos en desarrollo y en prueba; el conjunto de prueba no se usa para ajustar nada y se congela en una fecha fijada.
-6. Composición **[Pliegos]**: al menos 7 de los 10 procesos son de licitación o selección abreviada, porque la mínima cuantía no tiene ponderables ni indicadores financieros. Ninguno con adendas; al menos 2 mayoritariamente escaneados y 2 con proyecto y definitivo.
-   - Ocho procesos de `sample-dataset/` tienen adendas y se reservan para la versión 2 **[Decidido]**:
+6. Composición **[Pliegos]**: al menos 7 de los 10 procesos son de licitación o selección abreviada, porque la mínima cuantía no tiene ponderables ni indicadores financieros. Al menos 2 mayoritariamente escaneados y 2 con proyecto y definitivo. Tener adendas no excluye un proceso **[Decidido]**: se anota frente a los documentos cargados, adendas incluidas.
+   - Ocho procesos de `sample-dataset/` tienen adendas. Hasta la versión 1.5 se reservaban para la versión 2; desde la 1.6 pueden entrar en el gold set:
      - seis con la adenda descargada: CO1.NTC.8183227, 8535114, 8843479, 9287390, 9527165 y 10458495;
      - dos con la adenda publicada solo como mensaje en SECOP II: 8599982 y 8863458.
-   - Al quitarlos solo quedan 4 selecciones abreviadas utilizables y ninguna licitación de software. Por eso se proponen 8 reemplazos (4 licitaciones y 4 selecciones abreviadas), listados en `candidatos_secop.csv` con el grupo `reemplazo_sin_adendas`.
-   - Al descargar cada proceso hay que comprobar en su página que no tenga mensajes de adenda.
+   - Sin esos ocho solo quedaban 4 selecciones abreviadas utilizables y ninguna licitación de software. Por eso se propusieron 8 reemplazos (4 licitaciones y 4 selecciones abreviadas), listados en `candidatos_secop.csv` con el grupo `reemplazo_sin_adendas`; siguen siendo candidatos.
+   - Al descargar cada proceso hay que comprobar en su página si tiene mensajes de adenda que no estén entre los documentos descargados: el análisis no los refleja.
 7. Las especificaciones técnicas se anotan por muestreo: hasta 30 por proceso. Un pliego real tiene entre 30 y 130, y sin tope dominarían el conjunto.
 8. Los procesos de telecomunicaciones (conectividad) quedan fuera; los de desarrollo web y software se mantienen.
 
@@ -505,7 +507,7 @@ Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado 
 | Una propuesta confunde una mención con un requisito | El agente exige respaldo en la fuente y deja pendientes las propuestas que no puede comprobar. Administración puede revisar y descartar las propuestas del borrador |
 | Ficha oficial con datos incompletos o de otra fase | La ficha muestra la entidad y la fase disponibles para identificar el proceso, e indica qué datos faltan. Administración puede cotejar el presupuesto y la fecha de cierre con el expediente |
 | Umbral derogado por una versión definitiva | Precedencia (5.5); métrica propia |
-| Proceso con adendas analizado como si no las tuviera | Una adenda cargada activa el aviso de fuera de alcance; si no se carga, el producto no la detecta. Aviso permanente; el gold set excluye estos procesos |
+| Proceso con adendas analizado como si no las tuviera | Una adenda cargada en el borrador se procesa como documento vigente y sus choques con el pliego salen como contradicción (FR-10). Si no se carga, o llega después de publicar, el producto no la detecta. Aviso permanente |
 | Sin RUP, un indicador calculado difiere del certificado | Marca "Calculado, no certificado"; el RUP queda como brecha propia; "Incierto" si el año de los estados no coincide |
 | Datos del RUP en PDF mal extraídos (certificados de más de 100 páginas, con decenas de contratos en tablas de texto) | Cita obligatoria y confirmación del usuario (FR-04); "Incierto" si no coinciden con los estados financieros |
 | Contratos de experiencia sin códigos UNSPSC en el certificado | Subcondición "Incierto" y códigos introducidos por el usuario |
@@ -570,7 +572,7 @@ La versión 1.4 añade la lectura del RUP en PDF (indicadores, contratos, vigenc
 | D10 | Recomendación por reglas, sin porcentaje global de confianza | No podría calibrarse: los perfiles son sintéticos |
 | D11 | Las correcciones se conservan al reanalizar, por categorías o completo; ambos modos son Must (versión 1.3) | No destruir trabajo humano; no repetir el análisis entero por un cambio acotado |
 | D12 | No se afirma ahorro de tiempo | No hay usuarios reales para medirlo |
-| D13 | Precedencia proyecto-definitivo dentro del alcance; procesos con adendas fuera del MVP, para la versión 2 (revisada en la versión 1.3) | Reduce el alcance; enlazar adendas con requisitos es el punto más incierto |
+| D13 | Precedencia proyecto-definitivo dentro del alcance. Las adendas cargadas en el borrador se procesan como un documento vigente más; enlazarlas con el requisito que modifican y reabrir una licitación publicada quedan para la versión 2 (revisada en las versiones 1.3 y 1.6) | Reduce el alcance; enlazar adendas con requisitos es el punto más incierto |
 | D14 | Equipo de trabajo como categoría; documentos de personas opcionales | Es habilitante en la mayoría de los procesos leídos |
 | D15 | Criticidad según "falta la condición" o "falta el documento", con subsanabilidad | Los pliegos declaran subsanable lo que no da puntaje |
 | D16 | Las especificaciones aceptadas con carta no se contrastan | Los pliegos las dan por cumplidas con un formato firmado |
@@ -608,8 +610,8 @@ El 22 de noviembre de 2026 se revisaron 18 procesos de `sample-dataset/` (4 lici
 
 | Hallazgo | Evidencia | Cambio en esta versión |
 |---|---|---|
-| Las versiones y adendas cambian umbrales | Experiencia de 5.720 a 5.506 SMMLV entre proyecto y definitivo (CO1.NTC.8183227); de 347,74 a 283,30 (9527165); una adenda añade un habilitante (8535114) | Precedencia proyecto-definitivo (5.5); adendas a la versión 2 (sección 13) |
-| Ocho de los 21 procesos tienen adendas | Seis con el documento descargado; en 8599982 y 8863458 solo como mensaje en la página (revisado el 25 de noviembre) | Exclusión de los ocho del gold set y 8 reemplazos (7.1) |
+| Las versiones y adendas cambian umbrales | Experiencia de 5.720 a 5.506 SMMLV entre proyecto y definitivo (CO1.NTC.8183227); de 347,74 a 283,30 (9527165); una adenda añade un habilitante (8535114) | Precedencia proyecto-definitivo (5.5); adendas a la versión 2 (sección 13). Desde la versión 1.6, las cargadas en el borrador se procesan como documento vigente (5.5) |
+| Ocho de los 21 procesos tienen adendas | Seis con el documento descargado; en 8599982 y 8863458 solo como mensaje en la página (revisado el 25 de noviembre) | Exclusión de los ocho del gold set y 8 reemplazos (7.1). Desde la versión 1.6 no se excluyen |
 | El equipo de trabajo es habilitante y ponderable | "Equipo de trabajo mínimo habilitante" con 10 perfiles (8183227); presente en unos 10 de 18 procesos | Categoría nueva (5.1), FR-03 |
 | Lo no subsanable es el puntaje, no el habilitante | "No podrá rechazarse una propuesta por la ausencia de requisitos…"; los documentos de desempate "tampoco podrán ser subsanados" (9287390) | Subsanabilidad y criticidad (5.4) |
 | Parte de los requisitos está en el cuestionario de SECOP II | "Remitir al cuestionario electrónico" (8843479); la página guardada lo contiene en los 18 procesos | FR-02, FR-05, FR-28 |
@@ -624,13 +626,13 @@ El 22 de noviembre de 2026 se revisaron 18 procesos de `sample-dataset/` (4 lici
 
 ## 13. Versión 2 (fuera del MVP)
 
-**Procesos con adendas.** Esta es la regla diseñada hasta la versión 1.2; se conserva para retomarla:
+**Adendas: enlace con el requisito modificado y adendas posteriores a la publicación.** Desde la versión 1.6, el MVP procesa las adendas cargadas en el borrador como un documento vigente más (sección 5.5). Quedan para la versión 2 reabrir una licitación publicada para añadir adendas y la regla diseñada hasta la versión 1.2, que se conserva para retomarla:
 
 1. Una adenda modifica el documento vigente. Cada modificación se enlaza con el requisito que cambia, por numeral o por texto. El requisito toma el valor de la adenda, conserva la cita del texto anterior y recibe la marca "Modificado por adenda".
 2. Entre adendas, manda la más reciente.
 3. Lo que una adenda añade sin un requisito previo identificable se crea como requisito nuevo, con la marca "De adenda".
 4. Un requisito modificado por una adenda pasa a revisión. Es un quinto disparador de FR-20.
-5. Métrica: requisitos con el valor vigente tras las adendas. Gold set: al menos 2 procesos con adendas, tomados de los reservados (sección 7.1).
+5. Métrica: requisitos con el valor vigente tras las adendas. Gold set: al menos 2 procesos con adendas, tomados de los ocho de la sección 7.1.
 6. Detección: las adendas pueden publicarse como documento o solo como mensaje en SECOP II. En la versión 2 hay que leer también los mensajes de la página del proceso.
 
 **RUP en línea.** Consultar o descargar el RUP desde su sistema, sin que el usuario cargue el PDF. La lectura del certificado en PDF pasó al MVP en la versión 1.4 (sección 5.3).
