@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Estado | **Propuesto** |
-| Versión | 1.2 (2026-12-11). Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI y gold set solo en local. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
-| Decisor | Autor del TFM (actúa como Product Owner y Tech Lead; es la única persona del equipo) |
+| Versión | 1.2 (2026-12-11). Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
+| Decisores | Los dos ingenieros del equipo del TFM. Comparten los papeles de Product Owner y Tech Lead |
 | Alcance | Factory genérica y reutilizable. El MVP «gap analysis de pliegos» es su primera instancia (§14). |
 | Implementación | **Ninguna todavía.** La factory se construye en el **Sprint 0** del proyecto, siguiendo §15. Este ADR contiene lo necesario para construirla. |
 | Evolución | Es una v1 mínima. Cambia sprint a sprint mediante `/sprint-close` (§7.3), y cada cambio relevante se registra como versión nueva de este ADR o como ADR nuevo. |
@@ -23,7 +23,8 @@ Punto de partida:
 - **Gold set** para medir la calidad del comportamiento de IA del producto. Contiene documentos reales con datos personales y **solo existe en local**, en las máquinas del equipo (PRD §7.1).
 - **Reglas del producto que la factory respeta (ADR-008):** las pruebas y la CI no usan la clave de la API ni red; el modelo real solo se usa en producción y en corridas de evaluación que lanza una persona; en las pruebas el modelo se sustituye por `ClienteReproductor` (grabaciones) o `ClienteSimulado`, y las grabaciones las genera una persona con `make grabar`.
 - **Herramientas:** Claude Code (subagentes, skills, hooks), OpenSpec, Superpowers, grill-me, `/code-review` de Claude Code, Linear (MCP), GitHub (`gh` y Actions).
-- **Una sola persona.** El humano y los agentes comparten la misma identidad en GitHub y Linear (§5.3).
+- **Dos ingenieros**, con pocas horas semanales cada uno (PRD §1). Los agentes trabajan con la identidad de GitHub y Linear del ingeniero que los lanza (§5.3).
+- **«El humano»**, en este ADR, es cualquiera de los dos ingenieros. Cuando importa quién, se distingue entre el **lanzador** (quien lanza la fase y cuyos agentes actúan con su identidad) y el **aprobador** (el otro ingeniero).
 
 **Problema:** ¿cómo organizar agentes, skills, compuertas y puntos de control humano para que el loop produzca código correcto y trazable sin sobredimensionar un MVP?
 
@@ -57,7 +58,7 @@ Punto de partida:
 flowchart LR
   LN[(Linear<br/>Milestone = Sprint)] --> SP["/sprint-planning<br/>(humano + sesión principal)"]
   SP --> PPR[PR de planning<br/>changes + plan de lotes]
-  PPR --> H1{{HITL-1<br/>etiqueta hitl-approved + merge}}
+  PPR --> H1{{HITL-1<br/>el otro ingeniero etiqueta hitl-approved + merge}}
   H1 --> SR["/sprint-run"]
   SR --> ORC[Orquestador]
   ORC --> L1[Lote 1 · worktree]
@@ -104,20 +105,29 @@ Tres reglas sostienen el diseño:
 
 | HITL | Registro | Lo comprueba |
 |---|---|---|
-| HITL-1 | El humano pone la etiqueta **`hitl-approved`** en el **PR de planning** y lo fusiona. Un change presente en `main` es un change aprobado. | Check `protected-diff` (§9.1): un PR que toca rutas protegidas, incluidas `openspec/specs/**` y los `proposal.md`/`design.md` de los changes, solo pasa con la etiqueta. Por eso un PR de historia no puede colar un change. |
+| HITL-1 | El **aprobador** pone la etiqueta **`hitl-approved`** en el **PR de planning** y lo fusiona. Un change presente en `main` es un change aprobado. | Check `protected-diff` (§9.1): un PR que toca rutas protegidas, incluidas `openspec/specs/**` y los `proposal.md`/`design.md` de los changes, solo pasa con la etiqueta. Por eso un PR de historia no puede colar un change. |
 | HITL-2 | El humano mueve el issue de *Triage* a *Backlog* (o al milestone) en Linear. | `traceability-auditor` (§7.4) |
-| HITL-4 | La persona hace commit de las grabaciones en la rama de la historia, añade al PR la sección `## Evaluación local` con métricas agregadas (sin texto de documentos ni datos personales), actualiza `eval/linea-base.json` si acepta un cambio de nivel y pone `hitl-approved`. | Checks `ai-evidence` y `protected-diff` (§9.1) |
-| HITL-3 | PR con la etiqueta `hitl-approved`. Los cambios en rutas protegidas se escriben **en el checkout principal**: los hace el humano, desde su editor o con la sesión principal bajo su supervisión (planning y close incluidos). Los agentes del run solo escriben en `.worktrees/`, donde esas rutas están bloqueadas (§10.2). | Check `protected-diff` |
+| HITL-4 | La persona hace commit de las grabaciones en la rama de la historia, añade al PR la sección `## Evaluación local` con métricas agregadas (sin texto de documentos ni datos personales), actualiza `eval/linea-base.json` si acepta un cambio de nivel. El **aprobador** revisa la evidencia y pone `hitl-approved`. | Checks `ai-evidence` y `protected-diff` (§9.1) |
+| HITL-3 | PR con la etiqueta `hitl-approved`, puesta por el **aprobador**. Los cambios en rutas protegidas se escriben **en el checkout principal**: los hace un ingeniero, desde su editor o con la sesión principal bajo su supervisión (planning y close incluidos). Los agentes del run solo escriben en `.worktrees/`, donde esas rutas están bloqueadas (§10.2). | Check `protected-diff` |
 
-### 5.3 Riesgo residual aceptado en la v1: una sola identidad
+### 5.3 Dos ingenieros y una identidad por agente
 
-Los agentes usan la cuenta de GitHub y Linear del humano. Por eso GitHub no permite que el humano «apruebe» PRs (serían suyos) y se usa una etiqueta como registro. Técnicamente, un agente podría poner esa etiqueta. Se mitiga así:
+Los agentes no tienen cuenta propia: actúan con la de GitHub y Linear del **lanzador**. Por eso un PR de los agentes figura como del lanzador, y GitHub no le deja aprobarlo con una revisión. El registro de aprobación es la etiqueta `hitl-approved`, con esta regla:
+
+- **La etiqueta solo vale si la pone alguien distinto del autor del PR**, es decir, el **aprobador**. El check `protected-diff` consulta en la API de GitHub quién puso la etiqueta (eventos `labeled` del PR) y la ignora si fue el autor. Así, aunque un agente consiguiera poner la etiqueta, actuaría con la identidad del lanzador y no contaría.
+- Lo mismo vale cuando el lanzador escribe a mano un cambio protegido: el otro ingeniero lo aprueba. Ningún ingeniero se aprueba a sí mismo.
+
+Mitigaciones que se mantienen como primera línea:
 
 - El hook `safe-bash` bloquea los comandos que añaden la etiqueta `hitl-approved` o que fusionan PRs con rutas protegidas.
-- El hook `protect-linear` bloquea que un agente mueva issues fuera de *Triage*.
-- El `traceability-auditor` lista en cada close todos los PRs con `hitl-approved`, para que el humano los confirme.
+- El hook `protect-linear` bloquea que un agente mueva issues fuera de *Triage* (HITL-2 lo hace cualquiera de los dos ingenieros).
+- El `traceability-auditor` lista en cada close los PRs con `hitl-approved` y quién puso la etiqueta, para revisarlos en el cierre.
 
-**Evolución prevista:** dar a los agentes una identidad propia (GitHub App o usuario bot). Así la aprobación pasa a ser una revisión real de GitHub y desaparece este riesgo (§16).
+**Coste:** cada HITL-1, HITL-3 y HITL-4 necesita al segundo ingeniero. Con pocas horas por semana, el planning y el close se hacen juntos, y las historias de IA se agrupan para que una sesión de HITL-4 cubra varias.
+
+**Riesgo residual:** en Linear no se distingue al agente del lanzador. Se acepta y lo cubre la auditoría de trazabilidad.
+
+**Evolución prevista:** dar a los agentes una identidad propia (GitHub App o usuario bot). Así cualquiera de los dos ingenieros podría aprobar con una revisión real de GitHub (§16).
 
 ### 5.4 Escalado
 
@@ -247,7 +257,7 @@ En la v1 los workers son genéricos. En cada `/sprint-close` (paso 7) se revisa,
 | 6 | Convertir cada historia en un change de OpenSpec con los bloques de §8.4 (`Contact set`, `Contracts changed`). Validar. | `backlog-to-change` → `/opsx:propose`; `openspec validate --strict` |
 | 7 | Derivar la **lista de pruebas** por escenario e incluirla en `tasks.md` | `superpowers:test-driven-development` |
 | 8 | **Plan de lotes:** agrupar por dependencias, issues en común, archivos o contratos compartidos y sinergias; ordenar cada lote; comprobar que los lotes son independientes entre sí (§8.2). Las dependencias entre lotes que no se puedan evitar se declaran. | `superpowers:writing-plans` |
-| 9 | **HITL-1:** la sesión principal abre el PR de planning (changes + `S<n>-plan.md`). El humano lo revisa, pone `hitl-approved` y lo fusiona. | `gh` |
+| 9 | **HITL-1:** la sesión principal abre el PR de planning (changes + `S<n>-plan.md`). El **aprobador** lo revisa, pone `hitl-approved` y lo fusiona. | `gh` |
 
 **Compuerta de salida:** no se lanza el run con historias ambiguas o bloqueadas. Las historias listas que no dependen de una bloqueada sí pueden arrancar.
 
@@ -294,7 +304,7 @@ Al terminar un lote, el orquestador elimina su worktree. Cuando todos los lotes 
 | 7 | **Especialización de agentes** (§6.5) y **revisores diferidos** (§6.4): ¿conviene activarlos? | Métricas de §13 |
 | 8 | **Archivar en OpenSpec** los changes con código fusionado, escenarios en verde y sin excepciones abiertas. Los demás siguen activos, con su justificación. | `/opsx:verify` → `/opsx:archive` |
 | 9 | **Auditoría de trazabilidad** (§7.4) | `traceability-audit` |
-| 10 | **PR de cierre:** archivos del sprint, docs vivos, archivo de OpenSpec y cambios de proceso aprobados. Lo revisa y fusiona el humano con `hitl-approved` (toca rutas protegidas). Informe `S<n>-report.md` publicado en el milestone de Linear. | `gh`, Linear MCP |
+| 10 | **PR de cierre:** archivos del sprint, docs vivos, archivo de OpenSpec y cambios de proceso aprobados. Lo revisa y fusiona el **aprobador** con `hitl-approved` (toca rutas protegidas). Informe `S<n>-report.md` publicado en el milestone de Linear. | `gh`, Linear MCP |
 
 Los cambios de los pasos 5 a 8 solo se **proponen**: todos entran en el PR de cierre, que el humano aprueba.
 
@@ -309,7 +319,7 @@ Objetivo: que **Linear, GitHub, OpenSpec y la documentación cuenten la misma hi
 | Milestone ↔ sprint | Issues del milestone que no figuran en el status, o al revés |
 | Docs vivos ↔ código | README, C4 o ADRs que mencionan componentes, contratos o comandos que cambiaron o ya no existen |
 | Findings ↔ Triage | Hallazgos sin issue `agent-proposed`, o issues `agent-proposed` sin hallazgo de origen |
-| Aprobaciones | Lista de PRs con `hitl-approved` en el sprint, para que el humano los confirme (§5.3) |
+| Aprobaciones | PRs con `hitl-approved` en el sprint y quién puso la etiqueta; marca los que la recibieron del propio autor (§5.3) |
 
 **Corrige por su cuenta** solo estados y enlaces de Linear que contradicen un PR fusionado. Nunca saca issues de *Triage*.
 
@@ -377,7 +387,7 @@ Los hooks y los checks de CI se construyen sobre estas convenciones; la skill `b
 | Prueba ↔ escenario | `@pytest.mark.scenario("<change-id>:<slug-del-escenario>")`. El slug es el título del `#### Scenario:` en minúsculas y con guiones. |
 | Snapshots de contratos | `contracts/*.schema.json`, regenerados con `sync-contracts` |
 | Líneas base | Cobertura: no hace falta (se mide sobre líneas cambiadas con `diff-cover`). Gold set: `eval/linea-base.json`, versionado, solo con métricas agregadas. Lo actualiza la persona en HITL-4 cuando acepta un cambio de nivel. |
-| Aprobación humana | Etiqueta de GitHub `hitl-approved` (§5.2) |
+| Aprobación humana | Etiqueta de GitHub `hitl-approved`, válida solo si la pone alguien distinto del autor del PR (§5.3) |
 
 **Mapeo de estados con Linear** (se configura en el Sprint 0):
 
@@ -409,7 +419,7 @@ Esta sección es la **fuente de verdad** de qué se ejecuta, cuándo y qué bloq
 | `openspec` | `openspec validate --strict` | Todo PR |
 | `trace` | Cada escenario ADDED/MODIFIED del change tiene ≥1 prueba con su marcador y pasa. Cualquier `skip`/`xfail` nuevo hace fallar el check salvo que el PR tenga `hitl-approved`. | PRs de historia |
 | `pr-metadata` | Rama y trailers según el tipo de PR (§8.4). Un PR de historia solo toca `tasks.md` de su propio change dentro de `openspec/`. | Todo PR (reglas según el tipo) |
-| `protected-diff` | Un PR que toca `protected_paths` requiere la etiqueta `hitl-approved`. Los cambios en `tests/acceptance/**` solo pueden venir de commits `Role: tester`. | Todo PR |
+| `protected-diff` | Un PR que toca `protected_paths` requiere la etiqueta `hitl-approved` puesta por alguien distinto del autor del PR (§5.3). Los cambios en `tests/acceptance/**` solo pueden venir de commits `Role: tester`. | Todo PR |
 | `security` | ruff `S`, `pip-audit`, `gitleaks` (bloquean altas y críticas) | Todo PR |
 | `e2e` | Flujos críticos con el LLM falso | PRs que tocan `e2e_paths` |
 | `ai-evidence` | El PR tiene la sección `## Evaluación local` con las métricas agregadas de la partición `dev` frente a `eval/linea-base.json`, y la etiqueta `hitl-approved` (HITL-4). No ejecuta nada: solo comprueba la evidencia. | PRs que tocan `ai_sensitive_paths`, o que cambian en `uv.lock` algún paquete de `ai_sensitive_packages` |
@@ -417,7 +427,7 @@ Esta sección es la **fuente de verdad** de qué se ejecuta, cuándo y qué bloq
 
 **Integridad de la propia CI:**
 
-- `ci.yml` se dispara también con `pull_request: labeled/unlabeled`, para que `protected-diff` se reevalúe cuando el humano pone la etiqueta.
+- `ci.yml` se dispara también con `pull_request: labeled/unlabeled`, para que `protected-diff` se reevalúe cuando el aprobador pone la etiqueta. Necesita permiso de lectura de los eventos del PR (`pull-requests: read`).
 - Los scripts de las compuertas (`tools/**`, `eval/**`) se ejecutan **desde la rama base (`main`)**, no desde la rama del PR. Así un PR no puede debilitar el check que lo evalúa. Además, esos scripts son rutas protegidas.
 
 **Sin modelo real en la CI.** Ningún check usa la clave de la API ni llama al modelo, y el repositorio no guarda ningún secreto de la API (ADR-008 §5). En este proyecto, `lint`, `types`, `test`, `coverage` y `security` son los niveles G0 a G6 de ADR-008 (`make gate` y `make humo`); la factory añade los checks propios de esta tabla. La calidad del análisis con el modelo real la mide una persona en su máquina (HITL-4, §12.3), y la CI solo comprueba que esa evidencia está en el PR.
@@ -495,7 +505,7 @@ Reglas adicionales:
 - Si una historia queda bloqueada, se bloquean las historias del lote que dependen de ella; las independientes continúan.
 - **`maxTurns`** acotado en cada agente.
 - **Una prueba intermitente (*flaky*) cuenta como fallo.** Nunca se reintenta hasta que salga verde.
-- **Prohibido** que un agente borre, debilite o marque `skip`/`xfail` pruebas para pasar una compuerta. Lo garantizan `trace` y `protected-diff`. La única excepción es un PR con `hitl-approved`, es decir, una decisión del humano.
+- **Prohibido** que un agente borre, debilite o marque `skip`/`xfail` pruebas para pasar una compuerta. Lo garantizan `trace` y `protected-diff`. La única excepción es un PR con `hitl-approved`, es decir, una decisión del aprobador.
 
 ---
 
@@ -682,7 +692,7 @@ La configuración de calidad y de pruebas vive en archivos propios (`ruff.toml`,
 | Hooks | Los 7 de §10.2 |
 | Scripts de CI | `trace_check` (escenarios ↔ marcadores ↔ resultados JUnit), `protected_diff` (rutas protegidas, etiqueta y trailers `Role`), `pr_metadata` (incluye `ai-evidence`), `data_guard`, snapshot de contratos |
 | Workflows | `ci.yml` (Gate 1). Ningún workflow usa la clave de la API |
-| GitHub | Branch protection (checks obligatorios, rama al día, sin push directo; **sin** «Require review from Code Owners», que con una sola identidad bloquearía todo), etiquetas `hitl-approved` y `needs-eval`. **Sin** secreto de la API |
+| GitHub | Branch protection (checks obligatorios, rama al día, sin push directo; sin revisiones obligatorias, porque los PRs de historia se fusionan solos; la aprobación humana es la etiqueta de §5.3), etiquetas `hitl-approved` y `needs-eval`. **Sin** secreto de la API |
 | Linear | Estados y etiquetas de §8.4 (`blocked`, `agent-proposed`) |
 | Gold set | Carpeta local fuera del repositorio en cada máquina del equipo, con particiones `dev`/`test`; `SECOPILOT_GOLD_DIR` en `.env.example` sin valor; reglas `deny` en `.claude/settings.local.json`; `eval/thresholds.yaml` y `eval/linea-base.json` iniciales (umbrales provisionales aprobados por la persona) |
 
@@ -700,6 +710,7 @@ Son comportamientos de Claude Code que este ADR asume y que no se han comprobado
 | V6 | Un subagente puede trabajar en `.worktrees/lote-<k>` con comandos permitidos por la allowlist (`git -C`, `uv run --directory`, `cd`) | Usar wrappers en `tools/` (`tools/wt <lote> <comando>`) y permitir solo esos |
 | V7 | `/code-review` se puede invocar desde un subagente (plan A) | `gate-review` lo lanza desde la sesión principal, o se usa el modo B |
 | V8 | `protect-gold` y las reglas `deny` impiden que un agente lea la carpeta del gold set por cualquier vía (Read, Grep, Glob, Bash) | Ejecutar los agentes en una cuenta o contenedor sin acceso a esa carpeta |
+| V9 | `protected-diff` puede leer quién puso una etiqueta (eventos `labeled` del PR) con el `GITHUB_TOKEN` del workflow | Exigir una revisión aprobada del otro ingeniero con `CODEOWNERS` sobre las rutas protegidas |
 
 ---
 
@@ -717,19 +728,20 @@ Son comportamientos de Claude Code que este ADR asume y que no se han comprobado
 | Riesgo | Mitigación |
 |---|---|
 | La orquestación depende del modelo y puede saltarse pasos | Las garantías están en CI; los hooks detienen pronto; el status y la auditoría de trazabilidad permiten detectarlo |
-| Una sola identidad para humano y agentes (§5.3) | Hooks que bloquean la etiqueta y los cambios en Linear; revisión de aprobaciones en cada close; identidad propia para agentes como evolución |
+| Los agentes comparten identidad con el lanzador (§5.3) | La etiqueta solo vale si la pone el otro ingeniero; hooks que bloquean la etiqueta y los cambios en Linear; revisión de aprobaciones en cada close; identidad propia para agentes como evolución |
+| Cuello de botella: cada aprobación necesita al otro ingeniero | Planning y close juntos; HITL-4 agrupado por lotes de IA; solo las historias que tocan rutas protegidas o de IA esperan |
 | Merge autónomo de código que pasa las compuertas pero está mal diseñado | `design-principles-reviewer` cuando aplica, revisión del incremento en el close, historias pequeñas y reversibles |
 | Pruebas triviales escritas por agentes | Tester separado del worker, `test-reviewer`, `Red-Evidence`, mutación informativa |
 | Conflictos entre lotes en paralelo | Reglas de §8.2, rama al día con `main` y repetición de Gate 1 tras `gh pr update-branch` |
 | Coste de tokens | Modelos por rol, Gate 2 reducido, revisores diferidos y medición en §13 |
 | Cambios en Claude Code u OpenSpec que rompen skills o hooks | Versiones fijadas en el perfil; actualizarlas es una historia dedicada |
-| Comportamientos de Claude Code no verificados | Validaciones V1 a V8 del Sprint 0, cada una con su alternativa |
+| Comportamientos de Claude Code y GitHub no verificados | Validaciones V1 a V9 del Sprint 0, cada una con su alternativa |
 | Las historias de IA esperan a una persona (grabaciones y evaluación local) | Lotes de IA separados de los demás (§8.2); la espera solo bloquea su lote. Es el precio de no tener la clave en la CI ni el gold set fuera de las máquinas del equipo |
 | Fuga de datos personales del gold set | Carpeta fuera del repositorio, `protect-gold` + reglas `deny`, `data-guard` y `gitleaks` en la CI, solo métricas agregadas en el repositorio |
 
 **Evolución prevista (fuera de la v1)**
 
-- Identidad propia para los agentes (GitHub App o bot) y aprobación con revisiones reales de GitHub y `CODEOWNERS`.
+- Identidad propia para los agentes (GitHub App o bot) y aprobación con revisiones reales de GitHub y `CODEOWNERS` con los dos ingenieros.
 - Revisores diferidos (`contract-keeper`, `auditor`, `ai-eval-runner`) y especialización de workers, cuando lo justifiquen las métricas.
 - Opción C (workflow determinista para el fan-out del run).
 - Ejecución en la nube o programada.
