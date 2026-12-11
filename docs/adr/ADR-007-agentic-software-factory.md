@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Estado | **Propuesto** |
-| Versión | 1.4 (2026-12-11). Reparto de modelos y effort revisado y reglas de operación por ventana de 5 h (§6.4, §10.3, §10.4). v1.3 (2026-12-11): concilia la factory con ADR-008 (§8.5). v1.2 (2026-12-11): Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
+| Versión | 1.5 (2026-12-11). Definición de listo (DoR) en el sprint planning (§7.1). v1.4 (2026-12-11): Reparto de modelos y effort revisado y reglas de operación por ventana de 5 h (§6.4, §10.3, §10.4). v1.3 (2026-12-11): concilia la factory con ADR-008 (§8.5). v1.2 (2026-12-11): Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
 | Decisores | Los dos ingenieros del equipo del TFM. Comparten los papeles de Product Owner y Tech Lead |
 | Alcance | Factory genérica y reutilizable. El MVP «gap analysis de pliegos» es su primera instancia (§14). |
 | Implementación | **Ninguna todavía.** La factory se construye en el **Sprint 0** del proyecto, siguiendo §15. Este ADR contiene lo necesario para construirla. |
@@ -258,9 +258,22 @@ En la v1 los workers son genéricos. En cada `/sprint-close` (paso 7) se revisa,
 | 6 | Convertir cada historia en un change de OpenSpec con los bloques de §8.4 (`Contact set`, `Contracts changed`). Validar. | `backlog-to-change` → `/opsx:propose`; `openspec validate --strict` |
 | 7 | Derivar la **lista de pruebas** por escenario e incluirla en `tasks.md` | `superpowers:test-driven-development` |
 | 8 | **Plan de lotes:** agrupar por dependencias, issues en común, archivos o contratos compartidos y sinergias; ordenar cada lote; comprobar que los lotes son independientes entre sí (§8.2). Las dependencias entre lotes que no se puedan evitar se declaran. | `superpowers:writing-plans` |
-| 9 | **HITL-1:** la sesión principal abre el PR de planning (changes + `S<n>-plan.md`). El **aprobador** lo revisa, pone `hitl-approved` y lo fusiona. | `gh` |
+| 9 | **Comprobar el DoR** de cada issue (lista de abajo), incluida la **lectura en frío**: un subagente nuevo, sin el contexto del planning, lee el issue y su change y devuelve sus preguntas; las respuestas se escriben en el issue. El resultado por issue queda en `S<n>-plan.md` | `Agent` (subagente nuevo), lista en `S<n>-plan.md` |
+| 10 | **HITL-1:** la sesión principal abre el PR de planning (changes + `S<n>-plan.md`). El **aprobador** lo revisa, pone `hitl-approved` y lo fusiona. | `gh` |
 
-**Compuerta de salida:** no se lanza el run con historias ambiguas o bloqueadas. Las historias listas que no dependen de una bloqueada sí pueden arrancar.
+**Compuerta de salida:** no entra al run ningún issue que no cumpla el DoR. Las historias que lo cumplen y no dependen de una que no lo cumple sí pueden arrancar.
+
+**Definición de listo (DoR).** Un issue puede entrar al sprint run cuando:
+
+1. Todo issue hijo tiene Feature padre, y lo justifica un FR, una hipótesis o un riesgo escrito.
+2. Sus criterios de aceptación son observables (dado, cuando, entonces) y nombra cómo se verifica: una orden o una prueba.
+3. Sus dependencias están cerradas, o están en el mismo sprint y ordenadas. No queda ninguna duda que cambie el resultado.
+4. Si es de código, tiene su change de OpenSpec validado, con la lista de pruebas por escenario, aprobado por el otro ingeniero en el PR de planning.
+5. Sus datos de prueba están identificados: sintéticos `SINT-` para las pruebas automáticas y, si pide una comprobación sobre un proceso real, dice qué archivo, qué valor esperado y quién la ejecuta. No usa `3-Evaluacion*/` salvo que el planning lo haya habilitado.
+6. Si tenía incertidumbre técnica alta, su spike está hecho y su pregunta respondida.
+7. Tiene tipo, estimación de esfuerzo (complejidad) y lo que deja al terminar. Si la estimación no cabe en menos de un tercio de la ventana de uso, se divide (§10.4).
+8. Se sabe si puede ir en paralelo con otros issues: no comparte archivos ni contratos con los que corren a la vez (§8.2).
+9. Un agente sin contexto lo ha leído en frío, y lo que preguntó está corregido en el issue.
 
 ### 7.2 `/sprint-run <n>`
 
@@ -536,7 +549,7 @@ El plan de Claude limita el uso por ventanas de 5 horas. Trabajar en paralelo no
 1. **Ventanas separadas por tipo de trabajo.** Planning y close (con los ingenieros) en una ventana; el run en otras, con **una sesión nueva** que no arrastre el contexto del planning.
 2. **Hasta tres workers en paralelo** (`max_parallel_devs: 3`). Más paralelismo agota antes la ventana, así que las reglas 3 a 6 son las que evitan historias cortadas a medias. Si las métricas de §13 muestran historias interrumpidas por el límite de la ventana, se baja a 2.
 3. **No empezar una historia por encima del ~80 % de la ventana** (`window_stop_ratio` del perfil). Una historia cortada a medias obliga a releer su contexto en la ventana siguiente.
-4. **Historias del tamaño de la ventana.** El DoR exige que una historia quepa en menos de un tercio de la ventana; si no, se divide en el planning.
+4. **Historias del tamaño de la ventana.** El DoR (§7.1, punto 7) exige que una historia quepa en menos de un tercio de la ventana; si no, se divide en el planning.
 5. **Orquestador con el contexto corto:** no lee diffs ni logs de CI (los leen el worker o `gate-review`), espera a la CI en segundo plano (`gh pr checks --watch` con notificación) y se apoya en `S<n>-status.md`, no en su memoria. Si su contexto crece demasiado, se relanza y reconstruye su estado desde el status.
 6. **Worker con el contexto acotado:** tras 3 historias del lote, o si su contexto supera el umbral del perfil, se lanza un worker nuevo con un resumen del lote (validación V4).
 7. **`make test` en local antes de cada push**, para no gastar una vuelta por la CI en lo que se ve en local.
