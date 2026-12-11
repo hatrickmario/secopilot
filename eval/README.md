@@ -1,0 +1,1 @@
+Umbrales (`thresholds.yaml`), línea base (`linea-base.json`) y manifiestos de evaluación; solo métricas agregadas. El código del harness vive en `backend/src/secopilot/harness/` (ADR-007 §8.5 y §12.3).

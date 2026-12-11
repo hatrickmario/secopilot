@@ -1,0 +1,9 @@
+# ADR-008 §5.3. Ruta protegida por la factory (ADR-007 §8.5).
+# Solo es bloqueante el 100 % de ramas en dominio/ (Makefile, objetivo unitarias).
+[run]
+branch = true
+source = secopilot
+
+[report]
+show_missing = true
+skip_empty = false

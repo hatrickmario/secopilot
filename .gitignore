@@ -1,0 +1,36 @@
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Worktrees de la factory (ADR-007 §8.1)
+.worktrees/
+
+# Datos locales: el gold set completo y cualquier documento real viven fuera del repositorio (ADR-007 §12.3)
+gold/
+datos/
+data/
+*.local/
+
+# Python y uv
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.import_linter_cache/
+.coverage
+.coverage.*
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Frontend
+node_modules/
+
+# Sistema
+.DS_Store

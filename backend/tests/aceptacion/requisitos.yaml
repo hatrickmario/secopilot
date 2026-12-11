@@ -1,0 +1,99 @@
+# Requisitos funcionales del PRD 1.6 (§4) y su prioridad. ADR-008 §1 y §5.2 (G4).
+# Ruta protegida (ADR-007 §8.5). Pasar trazabilidad_bloqueante a true es un PR propio de una persona.
+# Mientras sea false, la trazabilidad de G4 avisa sin fallar de los FR Must que aún no tienen prueba @pytest.mark.fr.
+prd_version: "1.6"
+trazabilidad_bloqueante: false
+requisitos:
+  - id: FR-01
+    nombre: "Crear y listar licitaciones y postulaciones"
+    prioridad: Must
+  - id: FR-02
+    nombre: "Cargar documentos del proceso y de la empresa"
+    prioridad: Must
+  - id: FR-03
+    nombre: "Gestionar documentos de la empresa"
+    prioridad: Must
+  - id: FR-04
+    nombre: "Confirmar datos estructurados del perfil"
+    prioridad: Must
+  - id: FR-05
+    nombre: "Lectura con calidad por página"
+    prioridad: Must
+  - id: FR-06
+    nombre: "Clasificar rol, versión y categorías de cada documento"
+    prioridad: Must
+  - id: FR-07
+    nombre: "Extraer requisitos estructurados"
+    prioridad: Must
+  - id: FR-08
+    nombre: "Clasificar por tipo y categoría"
+    prioridad: Must
+  - id: FR-09
+    nombre: "Editar, añadir y descartar requisitos"
+    prioridad: Must
+  - id: FR-10
+    nombre: "Contradicciones entre documentos vigentes"
+    prioridad: Must
+  - id: FR-11
+    nombre: "Recuperar evidencias"
+    prioridad: Must
+  - id: FR-12
+    nombre: "Validación determinista"
+    prioridad: Must
+  - id: FR-13
+    nombre: "Valoración interpretativa"
+    prioridad: Must
+  - id: FR-14
+    nombre: "Asignar estado"
+    prioridad: Must
+  - id: FR-15
+    nombre: "Criterios ponderables"
+    prioridad: Must
+  - id: FR-16
+    nombre: "Especificaciones técnicas"
+    prioridad: Must
+  - id: FR-17
+    nombre: "Brechas (como filtro)"
+    prioridad: Must
+  - id: FR-18
+    nombre: "Distribución por estado"
+    prioridad: Must
+  - id: FR-19
+    nombre: "Recomendación por reglas"
+    prioridad: Must
+  - id: FR-20
+    nombre: "Pendientes de revisión (como filtro)"
+    prioridad: Must
+  - id: FR-21
+    nombre: "Confirmar o corregir"
+    prioridad: Must
+  - id: FR-22
+    nombre: "Visor de fuente"
+    prioridad: Must
+  - id: FR-24
+    nombre: "Reanálisis completo"
+    prioridad: Must
+  - id: FR-26
+    nombre: "Harness de evaluación"
+    prioridad: Must
+  - id: FR-27
+    nombre: "API"
+    prioridad: Must
+  - id: FR-28
+    nombre: "Datos generales mínimos"
+    prioridad: Must
+  - id: FR-29
+    nombre: "Reanálisis por categorías"
+    prioridad: Must
+  - id: FR-30
+    nombre: "Consultar extracción y validación de la licitación"
+    prioridad: Must
+  - id: FR-31
+    nombre: "Guardar evidencias por requisito"
+    prioridad: Must
+  - id: FR-32
+    nombre: "Enviar para análisis interno"
+    prioridad: Must
+  - id: FR-33
+    nombre: "Autenticar usuarios"
+    prioridad: Must
