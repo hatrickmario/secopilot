@@ -43,9 +43,9 @@ estatico:
 	cd $(BACKEND) && $(UV) mypy
 	cd $(BACKEND) && $(UV) lint-imports
 	cd $(BACKEND) && uv lock --check
-	cd $(BACKEND) && $(UV) ruff check ../tools
-	cd $(BACKEND) && $(UV) ruff format --check ../tools
-	cd $(BACKEND) && $(UV) mypy ../tools
+	cd $(BACKEND) && $(UV) ruff check ../tools ../.claude/hooks
+	cd $(BACKEND) && $(UV) ruff format --check ../tools ../.claude/hooks
+	cd $(BACKEND) && $(UV) mypy ../tools ../.claude/hooks
 
 unitarias:
 	$(call pytest_tolerante,$(UV) coverage run -m pytest tests/aceptacion tests/unitarias --disable-socket --allow-unix-socket $(PYTEST_EXTRA))
@@ -73,7 +73,7 @@ auditoria:
 	uvx pip-audit@2.10.1 -r $(REQ_AUDITORIA) --require-hashes --disable-pip
 	gitleaks git --redact --log-opts="$(BASE)..HEAD" .
 
-# Pruebas de los scripts de las compuertas de la factory (tools/).
+# Pruebas de los scripts de las compuertas (tools/) y de los hooks de .claude/hooks.
 herramientas:
 	cd $(BACKEND) && $(UV) pytest -p no:cacheprovider -c /dev/null --rootdir ../tools ../tools/tests -q
 

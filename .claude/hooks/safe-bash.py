@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Hook safe-bash (PreToolUse: Bash). ADR-007 §10.2 y §5.3.
+
+Bloquea:
+- cualquier push forzado (`--force`, `-f`, `--force-with-lease`, `+refspec`) y los pushes a `master`;
+- `--no-verify`;
+- añadir la etiqueta `hitl-approved` (la pone el aprobador, nunca un agente);
+- `gh pr merge` de un PR que toca rutas protegidas, o cuyo diff no se puede leer;
+- escrituras con redirección, `tee`, `cp`, `mv` o `sed -i` sobre rutas protegidas dentro de `.worktrees/`.
+
+Es una primera línea: la garantía es la CI (protected-diff) y la protección de rama.
+"""
+
+import json
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _comun import bloquear, coincide, entrada, perfil, ubicar
+
+SEPARADORES = re.compile(r"\|\||&&|[;|\n]")
+
+
+def _tokens(segmento: str) -> list[str]:
+    try:
+        return shlex.split(segmento, comments=True)
+    except ValueError:
+        return segmento.split()
+
+
+def revisar_push(t: list[str]) -> str | None:
+    """Push forzado o a master."""
+    if len(t) < 2 or t[0] != "git" or "push" not in t:
+        return None
+    args = t[t.index("push") + 1 :]
+    for a in args:
+        if a in {"-f", "--force"} or a.startswith(("--force-with-lease", "--force-if-includes")):
+            return "push forzado: no hace falta, se usa `gh pr update-branch`"
+        if re.match(r"^-[a-zA-Z]*f", a) and not a.startswith("--"):
+            return "push forzado: no hace falta, se usa `gh pr update-branch`"
+        if a.startswith("+"):
+            return "push forzado con `+refspec`"
+        destino = a.split(":", 1)[-1]
+        if not a.startswith("-") and destino in {"master", "refs/heads/master"}:
+            return "push directo a master: todo entra por PR"
+    if "--mirror" in args or "--delete" in args or "-d" in args:
+        return "push que reescribe o borra ramas remotas"
+    return None
+
+
+def revisar_etiqueta(texto: str) -> str | None:
+    """Añadir hitl-approved por cualquier vía: gh pr/issue edit o create, o gh api con escritura sobre labels."""
+    if "hitl-approved" not in texto:
+        return None
+    por_gh = re.search(r"\bgh\s+(pr|issue)\s+(edit|create)\b.*(--add-label|--label|\s-l\s)", texto, re.DOTALL)
+    por_api = re.search(r"\bgh\s+api\b.*labels", texto, re.DOTALL) and re.search(
+        r"(-X|--method)\s*(POST|PUT|PATCH)|\s-[fF]\s|--field|--raw-field|--input", texto
+    )
+    if por_gh or por_api:
+        return "la etiqueta hitl-approved la pone el aprobador, nunca un agente (§5.3)"
+    return None
+
+
+def archivos_del_pr(numero: str) -> list[str] | None:
+    """Archivos que cambia el PR, o None si no se pueden leer."""
+    r = subprocess.run(  # noqa: S603
+        ["gh", "pr", "diff", numero, "--name-only"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return r.stdout.split() if r.returncode == 0 else None
+
+
+def revisar_merge(t: list[str]) -> str | None:
+    """Solo deja `gh pr merge` de PRs sin rutas protegidas."""
+    if t[:3] != ["gh", "pr", "merge"]:
+        return None
+    numero = next((a for a in t[3:] if not a.startswith("-")), "")
+    archivos = archivos_del_pr(numero) if numero else None
+    if archivos is None:
+        return "no se pudo leer el diff del PR antes de fusionarlo; indica el número del PR"
+    protegidos = [a for a in archivos if coincide(a, perfil()["protected_paths"])]
+    if protegidos:
+        return f"el PR toca rutas protegidas ({protegidos[0]}…): lo fusiona el aprobador con hitl-approved"
+    return None
+
+
+def destinos_de_escritura(segmento: str, t: list[str]) -> list[str]:
+    """Rutas que el comando escribiría: redirecciones, tee, cp/mv/install (último argumento) y sed -i."""
+    destinos = re.findall(r"(?<![0-9&])>>?\s*([^\s;&|]+)", segmento)
+    if not t:
+        return destinos
+    if t[0] == "tee":
+        destinos += [a for a in t[1:] if not a.startswith("-")]
+    if t[0] in {"cp", "mv", "install", "rsync", "ln"} and len(t) > 2:
+        destinos.append(t[-1])
+    if t[0] == "sed" and any(a == "-i" or a.startswith(("-i", "--in-place")) for a in t[1:]):
+        destinos += [a for a in t[2:] if not a.startswith("-")][1:]
+    if t[0] in {"rm", "truncate", "chmod"}:
+        destinos += [a for a in t[1:] if not a.startswith("-")]
+    return destinos
+
+
+def main() -> None:
+    """Punto de entrada."""
+    datos = entrada()
+    comando = (datos.get("tool_input") or {}).get("command", "")
+    cwd = datos.get("cwd")
+    if "--no-verify" in comando:
+        bloquear("--no-verify salta los hooks de pre-commit: no se usa")
+    motivo = revisar_etiqueta(comando)
+    if motivo:
+        bloquear(motivo)
+    for segmento in SEPARADORES.split(comando):
+        t = _tokens(segmento.strip())
+        motivo = revisar_push(t) or revisar_merge(t) if t else None
+        if motivo:
+            bloquear(motivo)
+        for destino in destinos_de_escritura(segmento, t):
+            worktree, relativa = ubicar(destino, cwd)
+            if worktree is not None and coincide(relativa, perfil()["protected_paths"]):
+                bloquear(f"{relativa} es una ruta protegida (HITL-3): un agente del run no la modifica")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except json.JSONDecodeError:
+        bloquear("entrada del hook ilegible")
