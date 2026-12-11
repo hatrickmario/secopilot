@@ -3,7 +3,7 @@ Scripts de las compuertas de CI (ADR-007 §9.1 y Anexo A). Son rutas protegidas 
 | Script | Check |
 |---|---|
 | `data_guard.py` | `data-guard`: ningún documento salvo `SINT-` en fábricas y `eval/gold-publico/`; nada del gold set; manifiestos de `eval/corridas/` sin texto |
-| `protected_diff.py` | `protected-diff`: rutas protegidas solo con `hitl-approved` puesta por otra persona, o por el autor con `## Aprobación en solitario` (ADR-007 §5.3.1); regla del tester |
+| `protected_diff.py` | `protected-diff`: rutas protegidas solo con `hitl-approved` puesta por otra persona, o por el autor con «Aprobación en solitario» en el cuerpo o en un comentario suyo (ADR-007 §5.3.1); regla del tester |
 | `pr_metadata.py` | `pr-metadata` (rama y trailers) y `ai-evidence` (HITL-4) |
 | `trace_check.py` | `trace`: cada escenario ADDED/MODIFIED del change con una prueba que pasa |
 | `comun.py` | Perfil (`.factory/profile.yaml`), git, evento del PR y API de GitHub |

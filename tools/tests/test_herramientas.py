@@ -234,11 +234,46 @@ def test_aprobacion_valida_con_excepcion_en_solitario(
     monkeypatch: pytest.MonkeyPatch, actor: str | None, cuerpo: str, conf: dict[str, Any], valida: bool, texto: str
 ) -> None:
     monkeypatch.setattr(comun, "quien_puso_etiqueta", lambda _ctx, _e: actor)
+    monkeypatch.setattr(comun, "api_github", lambda _ruta: [])
 
     resultado, motivo = comun.aprobacion_valida(_ctx(cuerpo), conf)
 
     assert resultado is valida
     assert texto in motivo
+
+
+@pytest.mark.parametrize(
+    ("comentarios", "valida"),
+    [
+        (
+            [
+                {
+                    "user": {"login": "autora"},
+                    "body": "Aprobación en solitario\nTrabajo sola esta semana, se revisa al cierre",
+                }
+            ],
+            True,
+        ),
+        (
+            [
+                {
+                    "user": {"login": "otra"},
+                    "body": "Aprobación en solitario\nTrabajo sola esta semana, se revisa al cierre",
+                }
+            ],
+            False,
+        ),
+        ([{"user": {"login": "autora"}, "body": "Aprobación en solitario\nok"}], False),
+        ([{"user": {"login": "autora"}, "body": "Gracias"}], False),
+    ],
+)
+def test_aprobacion_en_solitario_desde_un_comentario_del_autor(
+    monkeypatch: pytest.MonkeyPatch, comentarios: list[dict[str, Any]], valida: bool
+) -> None:
+    monkeypatch.setattr(comun, "quien_puso_etiqueta", lambda _ctx, _e: "autora")
+    monkeypatch.setattr(comun, "api_github", lambda _ruta: comentarios)
+
+    assert comun.aprobacion_valida(_ctx("## Resumen\nx\n"), SOLO)[0] is valida
 
 
 def test_el_perfil_declara_la_excepcion_en_solitario() -> None:
