@@ -4,7 +4,7 @@ Monolito modular en Python 3.12: API FastAPI, worker de la cola y harness de eva
 
 ## Instalación
 
-Requisitos: `uv` 0.13.12 (lo exige `[tool.uv] required-version`), `make` y `git`. `uv` descarga Python 3.12 si falta.
+Requisitos: `uv` 0.13.12 (lo exige `[tool.uv] required-version`), `make`, `git` y Docker con Compose v2 (para `make up`). `uv` descarga Python 3.12 si falta.
 
 ```bash
 make setup   # desde la raíz: uv sync --locked en backend/ y pre-commit install
@@ -24,8 +24,12 @@ Todas se ejecutan desde la raíz del repositorio (ADR-008 §5.2).
 | `make unitarias` | G1 | Pruebas de `tests/aceptacion` y `tests/unitarias` sin red; 100 % de ramas en `dominio/` |
 | `make contrato` | G4 | Documentación, marcadores y trazabilidad FR ↔ prueba |
 | `make test` | G0 + G1 + G4 | Lo que debe pasar antes de abrir un PR |
+| `make up` / `make down` | | Levanta (hasta «healthy») o detiene MariaDB, Versity S3, Qdrant y Phoenix de `compose.yml`; los datos viven en volúmenes |
+| `make humo` | G6 (servicios) | Comprueba los cuatro servicios: objeto S3 con SHA-256, fila en MariaDB, búsqueda filtrada por `owner_id` en Qdrant y traza en Phoenix |
+| `make humo-persistencia` | | Tras `make down && make up`, exige que los datos del último `make humo` sigan ahí |
 
-Los niveles G2, G3, G5 y G6 llegan con S0-02 (Docker Compose) y S0-03 (factory y CI).
+Los niveles G2, G3 y G5 llegan con S0-03 (factory y CI). G6 completo, con la API, el worker y el harness, llega con S1-12 y S1-14.
+`compose.test.yml` levanta los mismos servicios en tmpfs y en otros puertos (13306, 17070, 16333, 16006) para G2 y G3.
 
 ## Convenciones
 
