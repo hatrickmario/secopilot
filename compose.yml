@@ -76,6 +76,9 @@ services:
       - "1"
     environment:
       MLFLOW_DISABLE_TELEMETRY: "true"
+      # Sin jobs del servidor (scorers y tareas programadas): el harness evalúa y MLflow solo muestra (ADR-009).
+      # Encendidos arrancan 8 consumidores huey de unos 230 MiB cada uno y el contenedor roza su límite de 2 GiB.
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
     # Sin autenticación: el puerto solo se publica en 127.0.0.1 del anfitrión (ADR-009 §4.1).
     ports:
       - "127.0.0.1:${MLFLOW_PUERTO:-5050}:5000"
