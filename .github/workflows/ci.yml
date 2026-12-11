@@ -1,0 +1,228 @@
+# Gate 1 de la factory (ADR-007 §9.1): un trabajo por nivel G0–G6 de ADR-008 §5.2 y los checks propios de la
+# factory. Ningún trabajo usa la clave de la API ni llama al modelo. Ruta protegida (HITL-3).
+#
+# - Se dispara también con `labeled`, `unlabeled` y `edited`, para que protected-diff, trace y ai-evidence se
+#   reevalúen cuando el aprobador pone `hitl-approved` o cuando cambia la descripción del PR. Se vuelven a
+#   ejecutar todos los trabajos: un trabajo saltado contaría como verde en la comprobación obligatoria.
+# - Los scripts de los checks de la factory se ejecutan desde la rama base (checkout `base/`) y leen el PR en
+#   otro checkout (`pr/`), así un PR no puede debilitar el check que lo evalúa (§9.1, integridad de la CI).
+# - Acciones fijadas por SHA del commit; uv, openspec y gitleaks por versión exacta.
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  HYPOTHESIS_PROFILE: ci
+  OPENSPEC_TELEMETRY: "0"
+  UV_VERSION: "0.13.12"
+  OPENSPEC_VERSION: "2.3.0"
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  g0-estatico:
+    name: G0 estatico
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: make estatico
+
+  g1-unitarias:
+    name: G1 unitarias
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: make unitarias herramientas
+
+  g2-integracion:
+    name: G2 integracion
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: make integracion
+      - if: always()
+        run: make abajo-test
+
+  g3-e2e:
+    name: G3 e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: make e2e
+      - if: always()
+        run: make abajo-test
+
+  g4-contrato:
+    name: G4 contrato
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: make contrato
+
+  g5-auditoria:
+    name: G5 auditoria
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Instalar gitleaks
+        run: |
+          archivo="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archivo" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archivo"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archivo" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archivo" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: make auditoria
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: make auditoria BASE="$BASE"
+
+  g6-humo:
+    name: G6 humo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      # Instalación limpia: sin caché de uv. Sin .env: el Makefile usa .env.example (sin secretos).
+      - run: make setup
+      - run: make up
+      - run: make humo
+      - if: always()
+        run: make down
+
+  openspec:
+    name: openspec
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - run: npx --yes "@fission-ai/openspec@${OPENSPEC_VERSION}" validate --all --strict --no-interactive
+
+  # Checks de la factory: solo en PRs. Scripts de la rama base, PR en otro checkout.
+  factory:
+    name: ${{ matrix.check }}
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [pr-metadata, protected-diff, ai-evidence, data-guard, trace]
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Checkout de la rama base (scripts)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - name: Checkout del PR (datos)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: "*/backend/uv.lock"
+      - name: Elegir los scripts
+        run: |
+          if [ -f base/tools/comun.py ]; then
+            echo "HERRAMIENTAS=base" >> "$GITHUB_ENV"
+          else
+            # Solo ocurre una vez: el PR que añade tools/ (S0-03) llega a una base que aún no lo tiene.
+            echo "::warning::La rama base aún no tiene tools/: se usan los scripts del propio PR (arranque)."
+            echo "HERRAMIENTAS=pr" >> "$GITHUB_ENV"
+          fi
+          git -C pr cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git -C pr fetch --quiet origin "$BASE_SHA"
+      - name: JUnit de G1 del PR (para trace)
+        if: matrix.check == 'trace'
+        run: make -C pr unitarias PYTEST_EXTRA="--junitxml=$RUNNER_TEMP/g1.xml"
+      - name: ${{ matrix.check }}
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          py() { uv run --project "$HERRAMIENTAS/backend" --locked python "$HERRAMIENTAS/tools/$1" "${@:2}"; }
+          case "$CHECK" in
+            pr-metadata)    py pr_metadata.py --repo pr --check pr-metadata ;;
+            ai-evidence)    py pr_metadata.py --repo pr --check ai-evidence ;;
+            protected-diff) py protected_diff.py --repo pr ;;
+            data-guard)     py data_guard.py --repo pr --base "$BASE_SHA" --cabeza "$HEAD_SHA" ;;
+            trace)          py trace_check.py --repo pr --junit "$RUNNER_TEMP/g1.xml" ;;
+          esac
