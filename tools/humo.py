@@ -1,11 +1,12 @@
 """Humo de los servicios locales (S0-02, nivel G6 de ADR-008 §5.2).
 
-Comprueba los cuatro servicios de compose.yml con datos fijos y sin contenido real:
+Comprueba los servicios de compose.yml con datos fijos y sin contenido real:
 
 1. Versity S3: guarda y recupera un objeto con boto3 y compara el SHA-256; una lectura sin credenciales se rechaza.
 2. MariaDB: versión 12.3; inserta y lee una fila.
 3. Qdrant: upsert y búsqueda filtrada por owner_id.
-4. Phoenix: envía una traza OTLP y la encuentra al consultar su API.
+4. MLflow (solo con --observabilidad, perfil `observabilidad` de ADR-009 §4.1): envía una traza OTLP/HTTP con la
+   cabecera `x-mlflow-experiment-id: 0` y la recupera por su id con la API REST.
 
 Con --verificar-persistencia, antes de escribir exige que los datos de una corrida anterior sigan ahí
 (para `make down && make up`). Se ejecuta desde backend/ con `uv run --locked python ../tools/humo.py`.
@@ -22,7 +23,6 @@ import sys
 import time
 import urllib.error
 import urllib.request
-import uuid
 from typing import Any
 
 import boto3
@@ -38,7 +38,7 @@ FILA_ID = 1
 COLECCION = "humo"
 OWNER_A = "00000000-0000-4000-8000-00000000000a"
 OWNER_B = "00000000-0000-4000-8000-00000000000b"
-PROYECTO_PHOENIX = "secopilot-humo"
+EXPERIMENTO_TRAZAS = "0"  # ADR-009 §4.1: las trazas van al experimento Default
 
 
 def _env(nombre: str) -> str:
@@ -83,12 +83,14 @@ def _qdrant() -> QdrantClient:
     return QdrantClient(host=HOST, port=int(_env("QDRANT_PUERTO")), https=False, check_compatibility=False)
 
 
-def verificar_persistencia() -> None:
-    """Exige que los datos de una corrida anterior sigan en los cuatro servicios."""
+def verificar_persistencia(*, observabilidad: bool) -> None:
+    """Exige que los datos de una corrida anterior sigan en los servicios."""
     print("Persistencia tras reiniciar:")  # noqa: T201
     s3 = _s3()
     datos = s3.get_object(Bucket=_env("S3_BUCKET"), Key=CLAVE_OBJETO)["Body"].read()
-    _exigir(hashlib.sha256(datos).hexdigest() == hashlib.sha256(CONTENIDO).hexdigest(), "Versity perdió el objeto de humo")
+    _exigir(
+        hashlib.sha256(datos).hexdigest() == hashlib.sha256(CONTENIDO).hexdigest(), "Versity perdió el objeto de humo"
+    )
     _ok("Versity conserva el objeto de humo")
     with _mariadb() as conexion, conexion.cursor() as cursor:
         cursor.execute(f"SELECT texto FROM {TABLA} WHERE id = %s", (FILA_ID,))  # noqa: S608
@@ -96,8 +98,9 @@ def verificar_persistencia() -> None:
     _ok("MariaDB conserva la fila de humo")
     _exigir(bool(_qdrant().retrieve(COLECCION, ids=[1])), "Qdrant perdió el punto de humo")
     _ok("Qdrant conserva el punto de humo")
-    _exigir(bool(_spans_de_phoenix()), "Phoenix perdió las trazas de humo")
-    _ok("Phoenix conserva las trazas de humo")
+    if observabilidad:
+        _exigir(_hay_trazas_en_mlflow(), "MLflow perdió las trazas de humo")
+        _ok("MLflow conserva las trazas de humo")
 
 
 def humo_s3() -> None:
@@ -164,54 +167,70 @@ def humo_qdrant() -> None:
     _ok("Qdrant: upsert y búsqueda filtrada por owner_id (solo vuelve el punto de esa empresa)")
 
 
-def _spans_de_phoenix() -> list[dict[str, object]]:
-    url = f"http://{HOST}:{_env('PHOENIX_PUERTO')}/v1/projects/{PROYECTO_PHOENIX}/spans?limit=100"
-    try:
-        with urllib.request.urlopen(url, timeout=5) as respuesta:
-            datos: list[dict[str, object]] = json.load(respuesta).get("data", [])
-            return datos
-    except urllib.error.HTTPError as error:
-        if error.code == 404:
-            return []
-        raise
+def _url_mlflow() -> str:
+    return f"http://{HOST}:{_env('MLFLOW_PUERTO')}"
 
 
-def humo_phoenix() -> None:
-    """Envía una traza OTLP/HTTP y la busca en la API de Phoenix."""
+def _hay_trazas_en_mlflow() -> bool:
+    cuerpo = json.dumps(
+        {
+            "locations": [{"type": "MLFLOW_EXPERIMENT", "mlflow_experiment": {"experiment_id": EXPERIMENTO_TRAZAS}}],
+            "max_results": 1,
+        }
+    ).encode()
+    peticion = urllib.request.Request(  # noqa: S310
+        f"{_url_mlflow()}/api/3.0/mlflow/traces/search",
+        data=cuerpo,
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(peticion, timeout=5) as respuesta:  # noqa: S310
+        return bool(json.load(respuesta).get("traces"))
+
+
+def humo_mlflow() -> None:
+    """Envía una traza OTLP/HTTP a MLflow y la recupera por su id."""
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 
-    marca = f"humo-{uuid.uuid4()}"
-    proveedor = TracerProvider(resource=Resource.create({"openinference.project.name": PROYECTO_PHOENIX}))
-    exportador = OTLPSpanExporter(endpoint=f"http://{HOST}:{_env('PHOENIX_PUERTO')}/v1/traces")
+    proveedor = TracerProvider(resource=Resource.create({"service.name": "secopilot-humo"}))
+    exportador = OTLPSpanExporter(
+        endpoint=f"{_url_mlflow()}/v1/traces", headers={"x-mlflow-experiment-id": EXPERIMENTO_TRAZAS}
+    )
     proveedor.add_span_processor(SimpleSpanProcessor(exportador))
-    with proveedor.get_tracer("secopilot.humo").start_as_current_span(marca):
-        pass
+    with proveedor.get_tracer("secopilot.humo").start_as_current_span("humo") as span:
+        traza = f"tr-{span.get_span_context().trace_id:032x}"
     proveedor.shutdown()
 
     for _ in range(30):
-        if any(span.get("name") == marca for span in _spans_de_phoenix()):
-            _ok(f"Phoenix: traza «{marca}» recibida y encontrada en el proyecto {PROYECTO_PHOENIX}")
-            return
+        try:
+            with urllib.request.urlopen(f"{_url_mlflow()}/api/3.0/mlflow/traces/{traza}", timeout=5) as r:  # noqa: S310
+                if r.status == 200:
+                    _ok(f"MLflow: traza {traza} recibida por OTLP y encontrada en el experimento {EXPERIMENTO_TRAZAS}")
+                    return
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
         time.sleep(1)
-    raise AssertionError(f"Phoenix no devolvió la traza {marca} en 30 s")
+    raise AssertionError(f"MLflow no devolvió la traza {traza} en 30 s")
 
 
 def main() -> None:
-    """Ejecuta el humo de los cuatro servicios."""
+    """Ejecuta el humo de los servicios; MLflow solo con --observabilidad."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verificar-persistencia", action="store_true")
+    parser.add_argument("--observabilidad", action="store_true", help="comprueba también MLflow (ADR-009)")
     args = parser.parse_args()
     if args.verificar_persistencia:
-        verificar_persistencia()
+        verificar_persistencia(observabilidad=args.observabilidad)
     print("Humo de los servicios:")  # noqa: T201
     humo_s3()
     humo_mariadb()
     humo_qdrant()
-    humo_phoenix()
-    print("Humo superado: los cuatro servicios responden.")  # noqa: T201
+    if args.observabilidad:
+        humo_mlflow()
+    print("Humo superado: los servicios responden.")  # noqa: T201
 
 
 if __name__ == "__main__":

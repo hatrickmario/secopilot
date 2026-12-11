@@ -1,0 +1,9 @@
+{
+  "nota": "Línea base vacía: no hay ninguna evaluación aceptada todavía. La persona la actualiza en HITL-4 cuando acepta un cambio de nivel (ADR-007 §8.4). Solo métricas agregadas.",
+  "commit": null,
+  "hash_prompts": null,
+  "modelo": null,
+  "particion": null,
+  "fecha": null,
+  "metricas": {}
+}

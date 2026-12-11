@@ -1,0 +1,23 @@
+# Umbrales del gold set (ADR-007 §12.3). Ruta protegida (HITL-3).
+# ESTADO: provisional. Los objetivos son los de PRD §7.2 (hipótesis [Supuesto], no condiciones de entrega).
+# Las tolerancias y las repeticiones `r` las aprueba la persona responsable del gold set (S0-11) antes de la
+# primera evaluación; hasta entonces ninguna regresión es bloqueante.
+aprobado: false
+repeticiones: 3              # r: una regresión es que la media de r ejecuciones empeora más allá de la tolerancia
+tolerancia_por_defecto: 0.02 # provisional
+cobertura_minima: null       # fracción mínima de pares evaluados; se fija con S0-11
+metricas:
+  # nombre: {objetivo, sentido (mayor|menor|informa), tolerancia opcional}
+  extraccion_precision: {objetivo: 0.85, sentido: mayor}
+  extraccion_recall: {objetivo: 0.85, sentido: mayor}
+  clasificacion_exactitud: {objetivo: 0.90, sentido: mayor}
+  precedencia_exactitud: {objetivo: 0.90, sentido: mayor}
+  estado_exactitud: {objetivo: 0.80, sentido: mayor}
+  estado_macro_f1: {objetivo: null, sentido: mayor}
+  falsos_cumple: {objetivo: 0.05, sentido: menor}
+  cumple_recall: {objetivo: 0.70, sentido: mayor}
+  evidencia_recuperacion: {objetivo: 0.90, sentido: mayor}
+  citas_precision: {objetivo: 0.90, sentido: mayor}
+  calibracion_ece: {objetivo: 0.10, sentido: menor}
+  incierto_proporcion: {objetivo: null, sentido: informa}
+  coincidencia_ejecuciones: {objetivo: 0.95, sentido: mayor}
