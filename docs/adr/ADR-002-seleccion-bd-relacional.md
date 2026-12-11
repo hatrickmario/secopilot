@@ -2,6 +2,7 @@
 
 - **Estado:** Aceptado (2026-12-11)
 - **Fecha:** 2026-11-26
+- **Revisión:** 2026-12-11. La versión del servidor pasa de MariaDB 11.8 LTS a **MariaDB 12.3 LTS**. El motor elegido no cambia. Detalle en «Versión del servidor», dentro de «Decisión».
 - **Responsables de la decisión:** Autor del TFM (pendiente de validación por la dirección del TFM)
 
 > Leyenda de evidencia: **[Doc]** documentación oficial verificada · **[Ext]** fuente externa no oficial · **[PoC]** medido en este trabajo · **[Sup]** supuesto o valoración propia.
@@ -111,12 +112,22 @@ SQLite queda último en todos los escenarios. Su límite de un único escritor y
 
 ## Decisión
 
-Se selecciona **MariaDB 11.8 LTS** (imagen oficial `mariadb:11.8`, motor InnoDB) como base de datos relacional del MVP.
+Se selecciona **MariaDB 12.3 LTS** (imagen oficial `mariadb:12.3`, motor InnoDB) como base de datos relacional del MVP.
 
 Justificación:
 1. Iguala a PostgreSQL en integridad (todos los tests superados) y su aislamiento por defecto es **más seguro ante *lost updates***, el error típico de código agéntico que lee y luego escribe.
 2. Ofrece la **mejor latencia y el mejor comportamiento concurrente** entre los servidores: p95 entre un 22% y un 25% menor y rendimiento entre un 32% y un 36% mayor que PostgreSQL en S2, sin errores con 1–30 agentes.
 3. Hace un **uso más eficiente de la CPU** (+32% de sesiones por núcleo), el recurso que realmente limita en una máquina de 2 núcleos compartida con la aplicación agéntica. La desventaja de memoria (~100 MiB más que PostgreSQL) es irrelevante dentro de 4 GB.
+
+**Versión del servidor.** El PoC midió MariaDB 11.8.9 LTS, y con esa versión se tomó la decisión del 26 de noviembre. El 11 de diciembre de 2026 el autor fijó para el MVP la versión **12.3 LTS**. Desarrollo y pruebas usan la misma versión. Sobre 12.3 hay estos hechos documentados:
+- Es la primera versión LTS después de 11.8. Su primera GA fue la 12.3.2, el 28 de mayo de 2026, y se mantiene hasta junio de 2029 [Doc].
+- Mantiene `innodb_snapshot_isolation=ON` por defecto [Doc]. Por eso sigue valiendo la justificación 1: las transacciones read-modify-write concurrentes fallan con el error 1020 en lugar de perder actualizaciones.
+- Cambios de la actualización que afectan a la aplicación [Doc]:
+  - `CONVERSION` y `TO_DATE` pasan a ser palabras reservadas, así que no se usan como identificadores sin comillas.
+  - Desaparecen las variables de sistema `big_tables`, `large_page_size` y `storage_engine`, que no deben aparecer en la configuración.
+- Las funciones JSON ya no tienen el límite de 32 niveles de anidamiento, y existe el predicado `IS JSON` [Doc]. La falta de un tipo JSON binario indexable no cambia.
+
+Las cifras del PoC no se han vuelto a medir con 12.3. Se toman como referencia del mismo motor y del mismo modelo de aislamiento, no como valores garantizados [Sup]. Cuando el entorno de desarrollo esté levantado con 12.3, se repite el PoC de [`poc/`](poc/README.md) con S1 y 30 agentes, en lectura y mixta. Si el p95 de sesión empeora más de un 25 % respecto a 11.8.9, o aparecen errores distintos del 1020, la versión se revisa. El umbral del 25 % es propio de esta revisión [Sup]. Volver a 11.8 LTS es barato: es el mismo motor y el mismo SQL.
 
 **Alternativa documentada:** PostgreSQL 18 queda como segunda opción técnicamente válida y prácticamente empatada si el rendimiento se trata solo como requisito de umbral. Revertir la decisión cuesta poco: el PoC usa el mismo SQL en ambos motores salvo el upsert.
 
@@ -125,15 +136,16 @@ Justificación:
 **Positivas**
 - Margen de rendimiento de dos órdenes de magnitud sobre el objetivo de 2 s a escala MVP, y holgura de ×50 en volumen de datos.
 - Huella moderada (~320 MiB en reposo, ~360 MiB con 30 conexiones), dentro de 4 GB junto a la aplicación.
-- Licencia GPLv2 sin restricciones prácticas para usarlo como servidor independiente sin redistribuirlo; versión LTS [Doc].
+- Licencia GPLv2 sin restricciones prácticas para usarlo como servidor independiente sin redistribuirlo; versión LTS mantenida hasta junio de 2029 [Doc].
 
 **Negativas y riesgos**
 - **Reintentos obligatorios:** con `innodb_snapshot_isolation=ON`, las transacciones read-modify-write concurrentes pueden fallar con el error 1020 y la aplicación debe reintentarlas. Mitigación: preferir escrituras atómicas (`UPDATE … SET x = x + 1`, `INSERT … ON DUPLICATE KEY UPDATE`) o `SELECT … FOR UPDATE`, todas validadas en el PoC sin reintentos, más un decorador de reintento [Doc][Ext].
 - **Driver Python:** `mysqlclient` (C, el más rápido y el usado en el PoC) requiere compilación y es GPLv2. Si se fuera a distribuir la aplicación con otra licencia, conviene usar PyMySQL (MIT) o MariaDB Connector/Python (LGPL) y volver a medir. SQLAlchemy soporta los tres mediante el dialecto `mariadb` [Doc].
-- **JSON:** MariaDB valida JSON pero no tiene un tipo binario indexable como JSONB. Si los agentes necesitan consultar atributos semiestructurados, habrá que indexarlos mediante columnas generadas. Si se llega a requerir búsqueda vectorial, MariaDB Vector (11.8) cubre el caso básico, pero el ecosistema de pgvector es más maduro: revisar esta decisión si la búsqueda semántica en BD pasa a ser central [Sup].
+- **JSON:** MariaDB valida JSON pero no tiene un tipo binario indexable como JSONB. Si los agentes necesitan consultar atributos semiestructurados, habrá que indexarlos mediante columnas generadas. Si se llega a requerir búsqueda vectorial, MariaDB Vector (desde 11.8) cubre el caso básico, pero el ecosistema de pgvector es más maduro: revisar esta decisión si la búsqueda semántica en BD pasa a ser central [Sup].
 - **Conexiones:** usar un **pool de 5–10 conexiones** en lugar de una por agente. En el PoC reduce el p95 de sesión de 24,9 a 4,6 ms con el mismo rendimiento.
 
 **Limitaciones de la evidencia**
+- El PoC se ejecutó con MariaDB 11.8.9 y la versión elegida es la 12.3. No hay medida propia de 12.3 hasta que se repita el PoC (véase «Versión del servidor»).
 - Mediciones en Apple Silicon (arm64) con Docker Desktop: el coste de `fsync` en la VM no representa un SSD físico y los valores absolutos pueden variar en x86.
 - Cliente Python (GIL) compartiendo núcleos con la BD.
 - Configuración proporcional, no optimizada a fondo para ningún motor.
@@ -156,3 +168,5 @@ Justificación:
 13. CockroachDB Enterprise License Update. https://www.cockroachlabs.com/enterprise-license-update/
 14. SQLAlchemy 2.0 — MySQL and MariaDB dialects. https://docs.sqlalchemy.org/en/20/dialects/mysql.html
 15. PoC de este ADR: [`poc/README.md`](poc/README.md) (metodología y reproducción) y [`poc/results/SUMMARY.md`](poc/results/SUMMARY.md) (resultados completos).
+16. MariaDB Server 12.3 LTS Released. https://mariadb.org/mariadb-server-12-3-lts-released/
+17. MariaDB 12.3 Changes and Improvements. https://mariadb.com/docs/release-notes/community-server/12.3/mariadb-12.3-changes-and-improvements/
