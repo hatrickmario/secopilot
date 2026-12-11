@@ -14,6 +14,13 @@ Un proceso tiene de 36 a 680 páginas y de 80 a 350 requisitos **[Hecho]**. El m
 
 El harness ejecuta corridas de evaluación sobre el gold set. Habla con la API por HTTP y deja un manifiesto por corrida **[Hecho]**. El gold set completo es real, con datos personales, en sus dos particiones, desarrollo y prueba, y solo se guarda en local. Hay además un subconjunto público versionado, con pliegos públicos y perfiles `SINT-` **[Hecho]**.
 
+**Alcance.** Este ADR observa solo SECOPilot en ejecución:
+- la API;
+- el worker y sus etapas: lectura y OCR de documentos, clasificación, extracción de requisitos, recuperación de evidencias, valoración de cada requisito, que es el análisis de brechas, y resumen;
+- las corridas de evaluación del harness.
+
+**No observa** a los agentes de IA que se usan para desarrollar el código de SECOPilot, ni sus sesiones, ni sus costes. Esos agentes no emiten trazas a MLflow, y MLflow no recibe nada de ellos.
+
 El stack previsto era `opentelemetry-sdk` 1.45.3, la instrumentación OpenInference y Arize Phoenix, sin comparación con alternativas **[Hecho]**. Este ADR lo sustituye.
 
 ### 1.1 Requisitos
