@@ -1,7 +1,7 @@
 # ADR-008: Backend en Python — API, trabajos asíncronos, persistencia, cliente del modelo y gate de calidad
 
 - **Estado:** Propuesto
-- **Fecha:** 2026-12-10
+- **Fecha:** 2026-12-10 · revisado el 2026-12-11 para conciliarlo con ADR-007 (configuración en archivos propios, marcador `scenario`, aprobación de PR) y con el PRD 1.6 (evaluación reproducible desde un clon limpio)
 - **Responsables de la decisión:** los dos ingenieros del proyecto
 
 > Leyenda: **[Hecho]** dato del producto o de su entorno · **[Sup]** supuesto o valoración propia, sin medir. Las versiones de bibliotecas se consultaron en PyPI y en las publicaciones de cada proyecto el 2026-12-10.
@@ -44,7 +44,7 @@ Los requisitos funcionales del producto se identifican como `FR-NN`. Su lista, c
 | Reproducibilidad | Cada análisis registra modelo, prompts, parámetros y versión del código. Prompts, umbrales y reglas viven versionados fuera del código de aplicación |
 | Documentos hostiles | Un texto que intente dirigir al sistema no altera el análisis. Los ZIP pueden ser hostiles. Una cita del modelo que no es subcadena literal del fragmento fuente se descarta |
 | Pruebas | Sin clave de la API y sin red. Documentos sintéticos con prefijo `SINT-`; ninguna prueba lee documentos reales |
-| Instalación | Un tercero instala y ejecuta el sistema y su evaluación desde un clon limpio |
+| Instalación | Un tercero instala y ejecuta el sistema y su evaluación desde un clon limpio, sobre el gold set público versionado. Las cifras del gold set completo, que solo existe en local, se verifican con el manifiesto de cada corrida (PRD §7.1 y §7.3) |
 | Capacidad | Dos ingenieros con pocas horas; buena parte del código lo escriben asistentes de IA y lo revisan personas |
 | Máquina | Un Mac Apple Silicon de 32 GB ejecuta todo el stack, incluidos embeddings, reranker y OCR **[Hecho]** |
 
@@ -284,6 +284,7 @@ compose.test.yml          # servicios de pruebas
 prompts/                  # prompts, esquemas, reglas y umbrales versionados
 backend/
   pyproject.toml  uv.lock  .python-version  README.md  openapi.json
+  ruff.toml  mypy.ini  pytest.ini  .coveragerc  .importlinter   # configuración (§5.3)
   alembic/
   src/secopilot/
     api/          # routers, dependencias, manejadores de error, generar_clave, exportar_openapi
@@ -297,7 +298,7 @@ backend/
     harness/      # evaluación; habla con la API solo por HTTP
     config.py
   tests/
-    aceptacion/   # una prueba por FR, @pytest.mark.fr("FR-NN"); requisitos.yaml
+    aceptacion/   # una prueba por FR, @pytest.mark.fr("FR-NN") y @pytest.mark.scenario (ADR-007); requisitos.yaml
     unitarias/    # incluye tablas, propiedades y pruebas de arquitectura
     contrato/     # OpenAPI, documentación y trazabilidad (G4)
     integracion/  # G2
@@ -397,22 +398,23 @@ Hay siete niveles, cada uno con un objetivo de `make` en la raíz. La integraci�
 
 ### 5.3 Configuración
 
-**ruff** (`backend/pyproject.toml`):
+Cada herramienta tiene su archivo en `backend/`, fuera de `pyproject.toml`. Así la factory de agentes (ADR-007 §8.5) los protege con un glob, y un agente puede añadir dependencias a `pyproject.toml` sin tocar la configuración de calidad.
+
+**ruff** (`backend/ruff.toml`):
 
 ```toml
-[tool.ruff]
 target-version = "py312"
 line-length = 120
 
-[tool.ruff.lint]
+[lint]
 select = ["E", "F", "I", "B", "S", "DTZ", "UP", "PT", "RUF", "T20", "SIM", "C4", "D"]
 ignore = ["E501"]
 # DTZ: fechas sin zona (las vigencias se comparan con la fecha de cierre). T20: sin print. D: docstrings, limitados abajo.
 
-[tool.ruff.lint.pydocstyle]
+[lint.pydocstyle]
 convention = "google"
 
-[tool.ruff.lint.per-file-ignores]
+[lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "D"]
 "alembic/**" = ["D"]
 "src/secopilot/*.py" = ["D1"]
@@ -420,13 +422,13 @@ convention = "google"
 # Resultado: docstrings obligatorios solo en api/, contrato/ y dominio/ (lo que describe el OpenAPI y las reglas).
 ```
 
-**mypy:** `strict = true`, `files = ["src", "tests"]`, `mypy_path = "src"`, `explicit_package_bases = true`, `plugins = ["pydantic.mypy"]`, `warn_unreachable = true`. Las carpetas de `tests/` son paquetes (con `__init__.py`). No hay `ignore_missing_imports` global: cada excepción va por módulo y con su motivo.
+**mypy** (`backend/mypy.ini`): `strict = true`, `files = ["src", "tests"]`, `mypy_path = "src"`, `explicit_package_bases = true`, `plugins = ["pydantic.mypy"]`, `warn_unreachable = true`. Las carpetas de `tests/` son paquetes (con `__init__.py`). No hay `ignore_missing_imports` global: cada excepción va por módulo y con su motivo.
 
-**pytest:** `addopts = "--strict-markers --strict-config -ra --import-mode=importlib"`, `xfail_strict = true`, `filterwarnings = ["error"]`. Marcadores: `fr(id)` y `usa_modelo`. El `conftest.py` raíz registra dos perfiles de hypothesis y carga el que indique `HYPOTHESIS_PROFILE`: `dev` (100 ejemplos, por defecto) y `ci` (500 ejemplos, `derandomize=True`; la integración continua exporta `HYPOTHESIS_PROFILE=ci`).
+**pytest** (`backend/pytest.ini`): `addopts = "--strict-markers --strict-config -ra --import-mode=importlib"`, `xfail_strict = true`, `filterwarnings = ["error"]`. Marcadores: `fr(id)`, `scenario(id)` (escenario de OpenSpec, ADR-007 §8.4) y `usa_modelo`. El `conftest.py` raíz registra dos perfiles de hypothesis y carga el que indique `HYPOTHESIS_PROFILE`: `dev` (100 ejemplos, por defecto) y `ci` (500 ejemplos, `derandomize=True`; la integración continua exporta `HYPOTHESIS_PROFILE=ci`).
 
-**coverage:** `branch = true`, `source = ["secopilot"]`. Solo es bloqueante el 100 % de ramas en `dominio/`: ahí cada rama decide un estado, una criticidad o la recomendación. Fuera del dominio, un porcentaje global invita a escribir pruebas sin aserciones.
+**coverage** (`backend/.coveragerc`): `branch = true`, `source = ["secopilot"]`. Solo es bloqueante el 100 % de ramas en `dominio/`: ahí cada rama decide un estado, una criticidad o la recomendación. Fuera del dominio, un porcentaje global invita a escribir pruebas sin aserciones.
 
-**import-linter:** `root_package = "secopilot"`, `include_external_packages = true` (sin esto no se pueden prohibir bibliotecas externas) y los contratos de §3.15.
+**import-linter** (`backend/.importlinter`): `root_package = "secopilot"`, `include_external_packages = true` (sin esto no se pueden prohibir bibliotecas externas) y los contratos de §3.15.
 
 ### 5.4 Qué barrera cubre cada exigencia
 
@@ -473,11 +475,11 @@ convention = "google"
 ## 8. Acciones
 
 1. [ ] Aprobar este ADR y sus dependencias en el PR (los dos ingenieros).
-2. [ ] Crear la estructura de §3.15 con `pyproject.toml` (§5.3), `uv lock`, el `Makefile` de §5.2, `backend/README.md`, `.env.example` y `requisitos.yaml`.
+2. [ ] Crear la estructura de §3.15 con `pyproject.toml`, los archivos de configuración de §5.3, `uv lock`, el `Makefile` de §5.2, `backend/README.md`, `.env.example` y `requisitos.yaml`.
 3. [ ] Comprobar que el stack de OCR y embeddings instala en Python 3.12 en arm64 y en Linux x86-64; fijar la versión de parche.
 4. [ ] Escribir las pruebas de arquitectura, los contratos de import-linter, el `conftest.py` y las pruebas de `tests/contrato/`.
 5. [ ] Crear `compose.yml` y `compose.test.yml` con la imagen de MariaDB fijada por digest, y el workflow con un trabajo por nivel.
-6. [ ] Proteger la rama principal: PR obligatorio, una aprobación y G0 a G6 en verde.
+6. [ ] Proteger la rama principal (`master`): PR obligatorio y G0 a G6 en verde. La aprobación humana sigue ADR-007 §5: los PRs de historia se fusionan sin revisión obligatoria, y los que tocan rutas protegidas necesitan la etiqueta `hitl-approved` puesta por el otro ingeniero.
 7. [ ] Implementar las interfaces de §3.11; una persona hace la primera `make grabar`.
 8. [ ] Medir con un proceso real y ajustar `umbrales.yaml`.
 
