@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Estado | **Propuesto** |
+| Estado | **Aceptado** |
 | Versión | 1.5 (2026-12-11). Definición de listo (DoR) en el sprint planning (§7.1). v1.4 (2026-12-11): Reparto de modelos y effort revisado y reglas de operación por ventana de 5 h (§6.4, §10.3, §10.4). v1.3 (2026-12-11): concilia la factory con ADR-008 (§8.5). v1.2 (2026-12-11): Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
 | Decisores | Los dos ingenieros del equipo del TFM. Comparten los papeles de Product Owner y Tech Lead |
 | Alcance | Factory genérica y reutilizable. El MVP «gap analysis de pliegos» es su primera instancia (§14). |
