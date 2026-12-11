@@ -1,0 +1,24 @@
+# Decisiones del Sprint 0
+
+Resumen de lo que decidió el Sprint 0 y dónde está escrito. Manda siempre el documento enlazado.
+
+## S0-13 · Dos perfiles en el ADR-008 (2026-12-12)
+
+Fuente: [ADR-008](ADR-008-backend-api.md) §3.4, §3.5, §3.7, §3.8 y §3.9.
+
+| Tema | Decisión |
+|---|---|
+| Sesión | Sesión en el servidor con cookie `secopilot_sesion` (`HttpOnly`, `SameSite=Strict`). `POST /api/v1/sesion` inicia, `DELETE /api/v1/sesion` cierra y `GET /api/v1/sesion` devuelve la cuenta y su perfil. Vigencia de 8 h desde el último uso y 24 h como máximo. Sustituye a HTTP Basic, que no permite cerrar sesión |
+| Cuentas | Tabla `cuentas` con `perfil` (`administracion` o `empresa`) y `empresa_id` para las de empresa. Claves con scrypt. Se crean por consola (`python -m secopilot.api.crear_cuenta`; `make cuentas` para desarrollo); no hay registro desde la interfaz |
+| CSRF | `SameSite=Strict`, sin CORS y cabecera `X-Requested-With: secopilot-web` en toda operación que no sea `GET` |
+| Autorización | Cada operación declara su perfil en el OpenAPI (`x-perfil`). Sin sesión: 401. Perfil incorrecto: 403. Una prueba recorre todas las operaciones con cada perfil |
+| Propiedad | `tipo_propietario` + `owner_id` en cada fila. Licitaciones, sus documentos, requisitos y ejecuciones son de administración (`OWNER_ADMINISTRACION`). Repositorio, postulaciones, vínculos, resultados y resúmenes son de la empresa (`owner_id` = `empresa_id`) |
+| Aislamiento | Cada empresa solo ve lo suyo. Lo único que lee sin ser suyo es una licitación publicada, por una sola puerta (`CatalogoPublicado`, `@lectura_publicada`). Administración no tiene rutas hacia los datos de una empresa |
+| Rutas | Sin `{empresa_id}` en la ruta: la empresa sale de la sesión. Administración: `/secop/procesos`, `/licitaciones/…`. Empresa: `/licitaciones` (solo publicadas, lectura), `/repositorio/documentos`, `/postulaciones/…`. Tabla completa en ADR-008 §3.5 |
+| Validación por agente (FR-30) | Etapa propia `validacion`, un trabajo por requisito, después de la `extraccion` de su documento. Si falla, el requisito queda `pendiente_revision`, nunca validado por defecto |
+| Indexación | Etapa `indexacion` para los documentos del repositorio de la empresa (`lectura` → `clasificacion` → `indexacion`), en Qdrant con `owner_type = empresa`. Los documentos de una licitación no se indexan: la extracción y la validación usan sus bloques con localizador |
+| Estados | Nombres de API y etiquetas del PRD para trabajos, documentos, revisión de requisitos, licitación y postulación en ADR-008 §3.7. Confirma la tabla propuesta en S1-12 y añade `validacion`, `indexacion` e `indexacion_fallida` |
+
+### Pendiente
+
+- La consulta a SECOP II (`GET /secop/procesos`): el campo que identifica el proceso y los datos disponibles los fija el spike S0-07 (`docs/spikes/secop-ficha.md`). Si no hay una regla única para localizar los procesos, se abre un issue de decisión antes de S1-03.

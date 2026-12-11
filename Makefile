@@ -27,7 +27,7 @@ define pytest_tolerante
 	cd $(BACKEND) && { $(1) || { rc=$$?; if [ $$rc -eq 5 ]; then echo "AVISO: el nivel no tiene pruebas todavía"; else exit $$rc; fi; }; }
 endef
 
-.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia up-observabilidad humo-observabilidad
+.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia up-observabilidad humo-observabilidad spike-extraccion spike-secop
 
 setup:
 	cd $(BACKEND) && uv sync --locked
@@ -98,3 +98,12 @@ humo-observabilidad:
 # Tras `make down && make up`: exige que los datos de la corrida anterior de `make humo` sigan ahí.
 humo-persistencia:
 	cd $(BACKEND) && $(UV) python ../tools/humo.py --verificar-persistencia $(if $(OBSERVABILIDAD),--observabilidad)
+
+# Spike S0-06: Claude Haiku 5.5 sobre las páginas 10-19 del pliego de CO1.NTC.10633812 (SECOPILOT_GOLD_DIR).
+# Necesita ANTHROPIC_API_KEY en .env y lo lanza un ingeniero. pdfplumber (ADR-005) solo para el spike.
+spike-extraccion:
+	cd $(BACKEND) && $(UV) --with pdfplumber==0.11.11 python ../spikes/extraccion/extraer.py
+
+# Spike S0-07: consulta SECOP II (datos.gov.co, p6dx-8zbt) y escribe docs/spikes/secop-ficha.md. Necesita red.
+spike-secop:
+	cd $(BACKEND) && $(UV) python ../spikes/secop/consultar_ficha.py
