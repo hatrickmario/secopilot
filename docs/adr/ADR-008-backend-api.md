@@ -1,6 +1,6 @@
 # ADR-008: Backend en Python — API, trabajos asíncronos, persistencia, cliente del modelo y gate de calidad
 
-- **Estado:** Propuesto
+- **Estado:** Aceptado (2026-12-11)
 - **Fecha:** 2026-12-10 · revisado el 2026-12-11 para conciliarlo con ADR-007 (configuración en archivos propios, marcador `scenario`, aprobación de PR) y con el PRD 1.6 (evaluación reproducible desde un clon limpio)
 - **Responsables de la decisión:** los dos ingenieros del proyecto
 
