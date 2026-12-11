@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Estado | **Propuesto** |
-| Versión | 1.1 (2026-12-10). Incorpora la revisión adversarial y una segunda verificación. |
+| Versión | 1.2 (2026-12-11). Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI y gold set solo en local. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
 | Decisor | Autor del TFM (actúa como Product Owner y Tech Lead; es la única persona del equipo) |
 | Alcance | Factory genérica y reutilizable. El MVP «gap analysis de pliegos» es su primera instancia (§14). |
 | Implementación | **Ninguna todavía.** La factory se construye en el **Sprint 0** del proyecto, siguiendo §15. Este ADR contiene lo necesario para construirla. |
@@ -20,7 +20,8 @@ Punto de partida:
 - **Backlog en Linear.** Cada *milestone* es un sprint, cortado con *vertical slicing* para que cada uno entregue valor. Hay *Features* (padre) con *issues* hijos (historias). Existen un PRD y ADRs de referencia.
 - **Detalle progresivo.** Solo los sprints 0 y 1 están detallados. Los siguientes se refinan con lo aprendido en los anteriores.
 - **Stack de los productos objetivo:** Python. El primero es un RAG con agentes en LangChain/LangGraph que apoyan el gap analysis.
-- **Golden dataset** disponible para medir la calidad del comportamiento de IA del producto.
+- **Gold set** para medir la calidad del comportamiento de IA del producto. Contiene documentos reales con datos personales y **solo existe en local**, en las máquinas del equipo (PRD §7.1).
+- **Reglas del producto que la factory respeta (ADR-008):** las pruebas y la CI no usan la clave de la API ni red; el modelo real solo se usa en producción y en corridas de evaluación que lanza una persona; en las pruebas el modelo se sustituye por `ClienteReproductor` (grabaciones) o `ClienteSimulado`, y las grabaciones las genera una persona con `make grabar`.
 - **Herramientas:** Claude Code (subagentes, skills, hooks), OpenSpec, Superpowers, grill-me, `/code-review` de Claude Code, Linear (MCP), GitHub (`gh` y Actions).
 - **Una sola persona.** El humano y los agentes comparten la misma identidad en GitHub y Linear (§5.3).
 
@@ -93,8 +94,9 @@ Tres reglas sostienen el diseño:
 | **HITL-1** | Aprobar el sprint antes del run | Fin de `/sprint-planning` | Changes de OpenSpec (`proposal.md`, deltas de `specs/`, `design.md`, `tasks.md`) y el plan de lotes |
 | **HITL-2** | Aceptar issues nuevos o modificados | `/sprint-close` | Issues `agent-proposed`, cambios de alcance, divisiones y replanificaciones |
 | **HITL-3** | Cambiar cualquier ruta protegida | Cuando se proponga | Umbrales, CI, configuración de calidad, agentes, skills, hooks, perfil y specs vigentes (lista en `protected_paths`, §14) |
+| **HITL-4** | Evaluar con el modelo real | Historia que toca `ai_sensitive_paths` (§7.2) y cierre del sprint (§7.3) | La persona genera las grabaciones (`make grabar`), ejecuta en su máquina la evaluación sobre el gold set local y acepta o rechaza el resultado frente a la línea base |
 
-**Sin humano:** el merge a `main` de un PR de historia. Es autónomo si se cumplen Gate 1 y Gate 2 (§9) y el PR no toca rutas protegidas.
+**Sin humano:** el merge a `main` de un PR de historia. Es autónomo si se cumplen Gate 1 y Gate 2 (§9) y el PR no toca rutas protegidas. Las historias que tocan `ai_sensitive_paths` nunca se fusionan solas: pasan por HITL-4.
 
 **Por qué agentes, skills, hooks y perfil son rutas protegidas:** si no lo fueran, un agente podría ponerse en verde rebajando sus propias compuertas o ampliando sus propios permisos (D5).
 
@@ -104,6 +106,7 @@ Tres reglas sostienen el diseño:
 |---|---|---|
 | HITL-1 | El humano pone la etiqueta **`hitl-approved`** en el **PR de planning** y lo fusiona. Un change presente en `main` es un change aprobado. | Check `protected-diff` (§9.1): un PR que toca rutas protegidas, incluidas `openspec/specs/**` y los `proposal.md`/`design.md` de los changes, solo pasa con la etiqueta. Por eso un PR de historia no puede colar un change. |
 | HITL-2 | El humano mueve el issue de *Triage* a *Backlog* (o al milestone) en Linear. | `traceability-auditor` (§7.4) |
+| HITL-4 | La persona hace commit de las grabaciones en la rama de la historia, añade al PR la sección `## Evaluación local` con métricas agregadas (sin texto de documentos ni datos personales), actualiza `eval/linea-base.json` si acepta un cambio de nivel y pone `hitl-approved`. | Checks `ai-evidence` y `protected-diff` (§9.1) |
 | HITL-3 | PR con la etiqueta `hitl-approved`. Los cambios en rutas protegidas se escriben **en el checkout principal**: los hace el humano, desde su editor o con la sesión principal bajo su supervisión (planning y close incluidos). Los agentes del run solo escriben en `.worktrees/`, donde esas rutas están bloqueadas (§10.2). | Check `protected-diff` |
 
 ### 5.3 Riesgo residual aceptado en la v1: una sola identidad
@@ -202,7 +205,7 @@ Criterio (D6): **Opus** para juicio y coordinación de largo alcance; **Sonnet**
 |---|---|---|
 | `contract-keeper` | Impacto de un cambio de contrato en otros consumidores | Check `contracts` de Gate 1 |
 | `auditor` | Seguridad y alcance no declarado | Check `security`, `/code-review` y *Contact set* |
-| `ai-eval-runner` | Interpretar regresiones del golden set | Informe del job `ai-eval` publicado en el PR |
+| `ai-eval-runner` | Interpretar regresiones del gold set a partir de las métricas agregadas | La persona que ejecuta la evaluación local (HITL-4) |
 
 **Restricción de Bash por agente:** se declara en el campo `tools` de cada agente con patrones de permiso (p. ej. `Bash(uv run pytest:*)`). Si el Sprint 0 demuestra que no se puede (validación V5), la restricción pasa al hook `safe-bash` según el tipo de agente (V2). En cualquier caso, la garantía final es la CI (`protected-diff`).
 
@@ -265,6 +268,8 @@ En la v1 los workers son genéricos. En cada `/sprint-close` (paso 7) se revisa,
 7. **Merge.** Si todo está en verde y la rama no está al día con `main`: `gh pr update-branch` (incorpora `main` con un commit de merge, sin reescribir historia ni forzar push) y Gate 1 se repite. Gate 2 se repite solo si la actualización cambió archivos del *Contact set*. Después merge (squash), issue a *Done* con enlaces de evidencia y siguiente historia del lote.
 8. **Rojo.** Si algo falla, la historia vuelve al `tester` (fallo en las pruebas) o al worker (fallo en el código) según §10.3.
 
+**Historias de IA** (las que tocan `ai_sensitive_paths`): el worker trabaja con `ClienteSimulado` y con las grabaciones que ya existan. Si una prueba necesita una grabación que falta (un prompt, esquema o parámetro nuevo invalida las anteriores, ADR-008 §3.11), el worker termina con estado `needs-recording` y no intenta fabricarla: las grabaciones son ruta protegida. El orquestador marca la historia `awaiting-human` y **su lote espera**; los demás lotes siguen. La persona completa HITL-4 en el worktree del lote y avisa con `SendMessage`; entonces la historia continúa en el paso 4.
+
 Al terminar un lote, el orquestador elimina su worktree. Cuando todos los lotes acaban (historias fusionadas o bloqueadas), propone `/sprint-close`.
 
 **Durante el run:**
@@ -280,7 +285,7 @@ Al terminar un lote, el orquestador elimina su worktree. Cuando todos los lotes 
 
 | Paso | Acción | Skills / comandos |
 |---|---|---|
-| 1 | **Review:** ¿se cumple el objetivo del milestone? Se demuestra con E2E y con el golden set completo, no contando issues. | `run-ai-eval --split test` (dispara el workflow), E2E |
+| 1 | **Review:** ¿se cumple el objetivo del milestone? Se demuestra con E2E y con el gold set completo, no contando issues. La persona ejecuta en local la evaluación con la partición `test` (HITL-4); al repositorio solo llegan métricas agregadas. | `run-ai-eval --split test` (prepara la corrida y lee el informe agregado), E2E |
 | 2 | **Feedback** del humano sobre el incremento real | `S<n>-review.md` |
 | 3 | **Backlog:** proponer issues nuevos o modificados, divisiones y replanificaciones, cada uno con su razón → **HITL-2** | Linear MCP |
 | 4 | **Detallar el sprint siguiente** con lo aprendido, si estaba sin detallar | `grill-me` |
@@ -330,7 +335,7 @@ Dos historias solo pueden ir en **lotes distintos** (y correr en paralelo) si no
 - archivos o módulos (*Contact set*);
 - contratos públicos (esquemas Pydantic, estado de LangGraph, firmas de tools, API);
 - migraciones de datos;
-- rutas de IA (`ai_sensitive_paths`): un cambio ahí altera la evaluación del golden set, y en paralelo no se podría saber cuál de los dos causó una regresión;
+- rutas de IA (`ai_sensitive_paths`): un cambio ahí altera la evaluación del gold set, y en paralelo no se podría saber cuál de los dos causó una regresión;
 - dependencias (`uv.lock`).
 
 Las que comparten algo van **en el mismo lote**, donde se serializan de forma natural. Branch protection exige que la rama esté al día con `main` antes del merge (§7.2, paso 7).
@@ -371,7 +376,7 @@ Los hooks y los checks de CI se construyen sobre estas convenciones; la skill `b
 | Interfaz pública | Sección `## Public interface` en `design.md`: firmas, endpoints o esquemas que usan las pruebas de aceptación |
 | Prueba ↔ escenario | `@pytest.mark.scenario("<change-id>:<slug-del-escenario>")`. El slug es el título del `#### Scenario:` en minúsculas y con guiones. |
 | Snapshots de contratos | `contracts/*.schema.json`, regenerados con `sync-contracts` |
-| Líneas base | Cobertura: no hace falta (se mide sobre líneas cambiadas con `diff-cover`). Golden set: `eval-baseline.json`, artefacto del workflow `ai-eval` en `main`, regenerado tras cada merge que toca `ai_sensitive_paths`. |
+| Líneas base | Cobertura: no hace falta (se mide sobre líneas cambiadas con `diff-cover`). Gold set: `eval/linea-base.json`, versionado, solo con métricas agregadas. Lo actualiza la persona en HITL-4 cuando acepta un cambio de nivel. |
 | Aprobación humana | Etiqueta de GitHub `hitl-approved` (§5.2) |
 
 **Mapeo de estados con Linear** (se configura en el Sprint 0):
@@ -383,6 +388,7 @@ Los hooks y los checks de CI se construyen sobre estas convenciones; la skill `b
 | `in-review` | *In Review* (PR abierto) |
 | `merged` | *Done* |
 | `blocked` | Estado actual + etiqueta `blocked` |
+| `awaiting-human` (HITL-4 pendiente) | *In Progress* + etiqueta `needs-eval` |
 | Hallazgo nuevo | *Triage* + etiqueta `agent-proposed` |
 
 ---
@@ -397,7 +403,7 @@ Esta sección es la **fuente de verdad** de qué se ejecuta, cuándo y qué bloq
 |---|---|---|
 | `lint` | ruff (lint y format) | Todo PR |
 | `types` | mypy (estricto en `src/`) | Todo PR |
-| `test` | pytest: unit + acceptance + integration, con el LLM falso | Todo PR |
+| `test` | pytest: unit + acceptance + integration, con `ClienteReproductor` o `ClienteSimulado`; sin clave ni red (ADR-008). Una grabación que falta hace fallar la prueba. | Todo PR |
 | `coverage` | `diff-cover`: cobertura mínima de las líneas cambiadas (umbral en `eval/thresholds.yaml`, HITL-3) | Todo PR |
 | `contracts` | Los snapshots de `contracts/` coinciden con los esquemas del código. Si cambian, `## Contracts changed` debe declararlo. | Todo PR |
 | `openspec` | `openspec validate --strict` | Todo PR |
@@ -406,14 +412,15 @@ Esta sección es la **fuente de verdad** de qué se ejecuta, cuándo y qué bloq
 | `protected-diff` | Un PR que toca `protected_paths` requiere la etiqueta `hitl-approved`. Los cambios en `tests/acceptance/**` solo pueden venir de commits `Role: tester`. | Todo PR |
 | `security` | ruff `S`, `pip-audit`, `gitleaks` (bloquean altas y críticas) | Todo PR |
 | `e2e` | Flujos críticos con el LLM falso | PRs que tocan `e2e_paths` |
-| `ai-eval` | Golden set, partición `dev` reducida, **LLM real**, `r` repeticiones; la media se compara con `eval-baseline.json` y la tolerancia aprobada. Publica el informe en el PR. | PRs que tocan `ai_sensitive_paths`, o que cambian en `uv.lock` algún paquete de `ai_sensitive_packages` |
+| `ai-evidence` | El PR tiene la sección `## Evaluación local` con las métricas agregadas de la partición `dev` frente a `eval/linea-base.json`, y la etiqueta `hitl-approved` (HITL-4). No ejecuta nada: solo comprueba la evidencia. | PRs que tocan `ai_sensitive_paths`, o que cambian en `uv.lock` algún paquete de `ai_sensitive_packages` |
+| `data-guard` | Ningún documento (`pdf`, `docx`, `xlsx`, `zip`, imágenes) entra en el repositorio salvo sintéticos con prefijo `SINT-` en las rutas de fábricas de pruebas; ningún archivo bajo patrones del gold set. Complementa a `gitleaks`. | Todo PR |
 
 **Integridad de la propia CI:**
 
 - `ci.yml` se dispara también con `pull_request: labeled/unlabeled`, para que `protected-diff` se reevalúe cuando el humano pone la etiqueta.
 - Los scripts de las compuertas (`tools/**`, `eval/**`) se ejecutan **desde la rama base (`main`)**, no desde la rama del PR. Así un PR no puede debilitar el check que lo evalúa. Además, esos scripts son rutas protegidas.
 
-**El workflow `ai-eval`** es el único que llama al LLM real. Usa un secreto de API con límite de gasto. Tiene dos modos: `split=dev` en los PRs y `split=test` por `workflow_dispatch` en el cierre. La partición `test` solo la descarga ese modo (§12.3).
+**Sin modelo real en la CI.** Ningún check usa la clave de la API ni llama al modelo, y el repositorio no guarda ningún secreto de la API (ADR-008 §5). En este proyecto, `lint`, `types`, `test`, `coverage` y `security` son los niveles G0 a G6 de ADR-008 (`make gate` y `make humo`); la factory añade los checks propios de esta tabla. La calidad del análisis con el modelo real la mide una persona en su máquina (HITL-4, §12.3), y la CI solo comprueba que esa evidencia está en el PR.
 
 ### 9.2 Gate 2 — revisión agéntica (solo lectura)
 
@@ -433,7 +440,8 @@ Se ejecuta si Gate 1 está en verde. Cada revisor clasifica sus hallazgos como *
 - [ ] Commit del tester con `Red-Evidence`.
 - [ ] Gate 1 en verde sobre la rama al día con `main`.
 - [ ] Gate 2 sin hallazgos bloqueantes.
-- [ ] Issue en *Done* con enlaces al PR, al run de CI y, si aplica, al informe `ai-eval`.
+- [ ] Issue en *Done* con enlaces al PR y al run de CI.
+- [ ] Si toca `ai_sensitive_paths`: grabaciones hechas por la persona y sección `## Evaluación local` en el PR (HITL-4).
 - [ ] Hallazgos fuera de alcance registrados (o «ninguno»).
 
 ---
@@ -462,6 +470,7 @@ Todos los hooks normalizan cada ruta **relativa a la raíz del worktree que la c
 | `protect-paths` | `PreToolUse` (Edit/Write) | Bloquea (exit 2) las escrituras en `protected_paths` **dentro de `.worktrees/`**, que es donde escriben todos los agentes del run. No bloquea el checkout principal, donde la sesión principal trabaja con el humano en planning y close: esos cambios llegan a `main` solo por un PR con `hitl-approved`. |
 | `enforce-contact-set` | `PreToolUse` (Edit/Write) | Para rutas dentro de `.worktrees/`: ruta → worktree → rama → change → `## Contact set`. Bloquea si la rama no corresponde a un change presente en `main` o si la ruta está fuera del *Contact set* (más `tests/unit/**` y `tests/acceptance/**`). Si el hook recibe el tipo de agente (validar en S0), también restringe al tester a `tests/acceptance/**`. |
 | `safe-bash` | `PreToolUse` (Bash) | Bloquea cualquier push forzado (`--force`, `--force-with-lease`, `+refspec`; no hace falta porque se usa `gh pr update-branch`), `--no-verify`, push a `main`, añadir la etiqueta `hitl-approved`, y escrituras por redirección o `sed -i` sobre `protected_paths` dentro de `.worktrees/`. |
+| `protect-gold` | `PreToolUse` (todas las herramientas) | Bloquea cualquier llamada cuya entrada mencione la carpeta del gold set (la lee de la variable `golden_set.path_env` del perfil) o sus patrones de nombre. Se completa con reglas `deny` de `Read`/`Grep`/`Glob` sobre esa carpeta en `.claude/settings.local.json`, que no se versiona. Ningún agente lee el gold set: solo reciben métricas agregadas. |
 | `protect-linear` | `PreToolUse` (herramientas MCP de Linear) | Bloquea sacar issues de *Triage*, borrar issues y modificar criterios de aceptación. |
 | `wait-for-ci` | `PostToolUse` (Bash con `git push`) | Recuerda esperar a la CI (`gh pr checks --watch`) antes de declarar nada. |
 | `inject-sprint-state` | `SessionStart` | Inyecta el status del sprint en curso (lo localiza `backlog/sprints/current`) y los bloqueos abiertos. |
@@ -503,7 +512,7 @@ Reglas adicionales:
 | `implement-story` | Orquestador | Pasos 1 a 8 de §7.2 para una historia |
 | `gate-review` | Orquestador | Espera Gate 1, lanza Gate 2 según §9.2 y consolida el veredicto |
 | `sync-contracts` | `worker<k>-dev` | Regenera `contracts/*.schema.json` cuando la historia declara un cambio de contrato |
-| `run-ai-eval` | Orquestador / close | **Dispara** el workflow `ai-eval` (`gh workflow run`) y lee su informe; no ejecuta el harness en local |
+| `run-ai-eval` | Orquestador / close | Prepara la petición a la persona (partición, qué cambió, comandos `make grabar` y de evaluación) y, cuando la persona deja el informe agregado, lo compara con `eval/linea-base.json` y lo resume. **No** llama al modelo real ni lee el gold set |
 | `traceability-audit` | `traceability-auditor` | §7.4 |
 
 ### 11.2 Skills externas que se reutilizan
@@ -534,7 +543,7 @@ Reglas adicionales:
 **Principio:** probar lo que puede romperse y lo que es caro que se rompa. Separar dos preguntas que nunca se mezclan:
 
 - *¿El código hace lo que dice la spec?* → pruebas deterministas, con el LLM falso.
-- *¿El análisis de IA es bueno?* → golden dataset, con el LLM real.
+- *¿El análisis de IA es bueno?* → gold set, con el modelo real, en local y ejecutado por una persona (HITL-4).
 
 Qué bloquea y cuándo está en §9.1. Aquí se explica qué cubre cada nivel y por qué.
 
@@ -544,11 +553,11 @@ Qué bloquea y cuándo está en §9.1. Aquí se explica qué cubre cada nivel y 
 |---|---|---|
 | **Unitarias** (TDD del worker) | Lógica pura: normalización, chunking, reglas, parseo de salidas del LLM, nodos del grafo aislados | pytest (+ hypothesis solo donde haya invariantes claros) |
 | **Aceptación** (tester) | Cada escenario de OpenSpec, como caja negra contra la interfaz pública | pytest + marcador `scenario` |
-| **Integración** | Piezas reales acopladas: ingesta → índice → retrieval → grafo LangGraph, con **LLM falso** y almacenamiento local real | pytest + fake del LLM (`FakeListChatModel` o propio) |
+| **Integración** | Piezas reales acopladas: ingesta → índice → retrieval → grafo LangGraph, con el modelo sustituido y almacenamiento local real | pytest + `ClienteReproductor` / `ClienteSimulado` (ADR-008 §3.11) |
 | **Contratos** | Esquemas Pydantic, estado del grafo, firmas de tools, API | Snapshots JSON Schema |
 | **E2E** | 1 o 2 flujos críticos (p. ej. cargar pliego → matriz → exportar), con LLM falso | pytest + Playwright, o cliente HTTP si no hay UI |
-| **Evaluación de IA** | Calidad del gap analysis: recuperación, clasificación, citas, abstención | Harness propio en pytest (RAGAS o DeepEval opcionales; los decide el perfil) |
-| **Regresión** | Que lo que funcionaba siga funcionando | Suite completa en cada PR + comparación del golden set con la línea base + **todo bug empieza con una prueba que lo reproduce** |
+| **Evaluación de IA** | Calidad del gap analysis: recuperación, clasificación, citas, abstención | Harness del producto (ADR-008), ejecutado en local por una persona sobre el gold set |
+| **Regresión** | Que lo que funcionaba siga funcionando | Suite completa en cada PR + comparación del gold set con la línea base en HITL-4 + **todo bug empieza con una prueba que lo reproduce** |
 | **Estático y seguridad** | Estilo, tipos, vulnerabilidades, secretos | ruff, mypy, pip-audit, gitleaks |
 | **Mutación** (informativa) | Que las pruebas escritas por agentes no sean triviales | mutmut sobre los módulos críticos que liste el perfil, en el close, **a partir del sprint en que existan**. No bloquea; si el resultado es bajo, genera una mejora. |
 
@@ -560,16 +569,19 @@ Qué bloquea y cuándo está en §9.1. Aquí se explica qué cubre cada nivel y 
 | Mutación en todo el código o como compuerta | Lenta y cara. Como métrica sobre los módulos críticos basta para detectar pruebas débiles. |
 | Contract testing de API generado (schemathesis o similar) | Los snapshots de esquema cubren el riesgo real con menos coste |
 | Regresión visual de UI | La UI no es la hipótesis del MVP |
-| LLM real en las pruebas funcionales | Es lento, caro y no determinista. El LLM real solo se usa en el workflow `ai-eval`. |
+| Modelo real en las pruebas o en la CI | Es lento, caro y no determinista, y exigiría la clave en la CI (ADR-008). El modelo real solo se usa en las corridas locales de evaluación (HITL-4). |
 | Cobertura global como objetivo | Se mide sobre las líneas cambiadas |
 
-### 12.3 Reglas del golden dataset
+### 12.3 Reglas del gold set
 
-- **Los agentes solo lo leen.** Nunca anotan, editan ni amplían el dataset.
+- **Solo en local.** Contiene documentos reales con datos personales (PRD §7.1). Vive en una carpeta **fuera del repositorio**, cuya ruta indica cada persona en su `.env` (variable `golden_set.path_env` del perfil). Nunca entra en el repositorio, en la CI ni en servicios compartidos.
+- **Los agentes no lo leen.** El hook `protect-gold` y las reglas `deny` lo impiden (§10.2). Los agentes solo ven las métricas agregadas que la persona deja en el PR o en el informe del cierre. Tampoco anotan, editan ni amplían el gold set.
+- **Quién lo ejecuta:** una persona, en su máquina, con el harness del producto y la clave en su `.env`. Partición `dev` en las historias de IA; partición `test` solo en el cierre.
+- **Qué llega al repositorio:** métricas agregadas (`## Evaluación local` del PR, `eval/linea-base.json` e informe del cierre), sin texto de documentos ni datos personales. El check `data-guard` impide subir documentos que no sean sintéticos `SINT-`.
 - Umbrales, tolerancias, repeticiones `r` y cobertura mínima están en `eval/thresholds.yaml` (ruta protegida, HITL-3).
-- **Ubicación:** un repositorio privado aparte, fijado por versión en el perfil. La partición `dev` se descarga en el checkout. La partición `test` solo la descarga el modo `split=test` del workflow `ai-eval`, y el loop recibe únicamente métricas agregadas.
-- Para no sobreajustar, los prompts se ajustan solo con `dev`.
+- Para no sobreajustar, los prompts se ajustan solo con `dev`. La partición `test` está congelada (PRD §7.1).
 - **Regresión** = la media de las `r` repeticiones empeora más allá de la tolerancia aprobada. Nunca se declara por una única ejecución.
+- **Reproducibilidad:** desde un clon limpio, un tercero ejecuta la evaluación sobre procesos sintéticos `SINT-` (ADR-008, G6). Las cifras sobre el gold set real solo se reproducen en una máquina del equipo (PRD §7.3).
 
 ---
 
@@ -611,26 +623,27 @@ bounded_contexts:                # para declarar Contact sets y decidir lotes
   retrieval: src/retrieval/**
   assessment: src/assessment/**
   interface: src/interface/**
-ai_sensitive_paths:              # disparan ai-eval y se serializan
+ai_sensitive_paths:              # exigen HITL-4 y se serializan
   - src/assessment/prompts/**
   - src/assessment/graph/**
   - src/retrieval/**
   - config/llm.yaml
-ai_sensitive_packages:           # si cambian en uv.lock, también disparan ai-eval
+ai_sensitive_packages:           # si cambian en uv.lock, también exigen HITL-4
   - langchain*
   - langgraph*
 e2e_paths:
   - src/interface/**
 mutation_targets: []             # se rellena cuando existan los módulos críticos
-golden_set:
-  repo: <repo privado>
-  version: <tag>
+golden_set:                      # solo en local, fuera del repositorio (§12.3)
+  path_env: SECOPILOT_GOLD_DIR    # variable de .env con la ruta de la carpeta
+  file_patterns: ["gold-*", "*.anotaciones.*"]   # para data-guard y protect-gold; se fijan en S0
 protected_paths:                 # factory + proyecto (HITL-3)
   - .github/**
   - .claude/**
   - .factory/**
   - tools/**                     # scripts de las compuertas
-  - eval/**                      # harness y umbrales
+  - eval/**                      # umbrales y línea base
+  - backend/tests/grabaciones/** # las genera una persona (HITL-4)
   - ruff.toml
   - mypy.ini
   - pytest.ini
@@ -666,12 +679,12 @@ La configuración de calidad y de pruebas vive en archivos propios (`ruff.toml`,
 | Perfil | `.factory/profile.yaml` (§14) |
 | Agentes | `sprint-orchestrator` (solo plan A), `dev`, `dev-escalated`, `tester`, `test-reviewer`, `design-principles-reviewer`, `traceability-auditor` |
 | Skills | Las 9 de §11.1 |
-| Hooks | Los 6 de §10.2 |
-| Scripts de CI | `trace_check` (escenarios ↔ marcadores ↔ resultados JUnit), `protected_diff` (rutas protegidas, etiqueta y trailers `Role`), `pr_metadata`, snapshot de contratos, harness de `ai-eval` con comparación con la línea base |
-| Workflows | `ci.yml` (Gate 1) y `ai-eval.yml` (modos `dev` y `test`) |
-| GitHub | Branch protection (checks obligatorios, rama al día, sin push directo; **sin** «Require review from Code Owners», que con una sola identidad bloquearía todo), etiqueta `hitl-approved`, secreto de API con límite de gasto |
+| Hooks | Los 7 de §10.2 |
+| Scripts de CI | `trace_check` (escenarios ↔ marcadores ↔ resultados JUnit), `protected_diff` (rutas protegidas, etiqueta y trailers `Role`), `pr_metadata` (incluye `ai-evidence`), `data_guard`, snapshot de contratos |
+| Workflows | `ci.yml` (Gate 1). Ningún workflow usa la clave de la API |
+| GitHub | Branch protection (checks obligatorios, rama al día, sin push directo; **sin** «Require review from Code Owners», que con una sola identidad bloquearía todo), etiquetas `hitl-approved` y `needs-eval`. **Sin** secreto de la API |
 | Linear | Estados y etiquetas de §8.4 (`blocked`, `agent-proposed`) |
-| Golden set | Repositorio privado con particiones `dev`/`test`, versión fijada y `eval/thresholds.yaml` inicial (umbrales provisionales aprobados por el humano) |
+| Gold set | Carpeta local fuera del repositorio en cada máquina del equipo, con particiones `dev`/`test`; `SECOPILOT_GOLD_DIR` en `.env.example` sin valor; reglas `deny` en `.claude/settings.local.json`; `eval/thresholds.yaml` y `eval/linea-base.json` iniciales (umbrales provisionales aprobados por la persona) |
 
 ### 15.3 Validaciones del Sprint 0
 
@@ -686,6 +699,7 @@ Son comportamientos de Claude Code que este ADR asume y que no se han comprobado
 | V5 | El campo `tools` de un agente acepta patrones de Bash (`Bash(uv run pytest:*)`) | Restringir por tipo de agente en `safe-bash` (si V2) y confiar en la CI |
 | V6 | Un subagente puede trabajar en `.worktrees/lote-<k>` con comandos permitidos por la allowlist (`git -C`, `uv run --directory`, `cd`) | Usar wrappers en `tools/` (`tools/wt <lote> <comando>`) y permitir solo esos |
 | V7 | `/code-review` se puede invocar desde un subagente (plan A) | `gate-review` lo lanza desde la sesión principal, o se usa el modo B |
+| V8 | `protect-gold` y las reglas `deny` impiden que un agente lea la carpeta del gold set por cualquier vía (Read, Grep, Glob, Bash) | Ejecutar los agentes en una cuenta o contenedor sin acceso a esa carpeta |
 
 ---
 
@@ -693,7 +707,7 @@ Son comportamientos de Claude Code que este ADR asume y que no se han comprobado
 
 **Positivas**
 
-- La factory son, sobre todo, archivos Markdown (agentes y skills). El código propio se limita a 6 hooks y 5 scripts de CI (4 en `tools/` más el harness de eval). Si hay que recortar, la prioridad es la CI: es la garantía. `wait-for-ci` es el hook más prescindible.
+- La factory son, sobre todo, archivos Markdown (agentes y skills). El código propio se limita a 7 hooks y 5 scripts de CI en `tools/`. El harness de evaluación es del producto (ADR-008), no de la factory. Si hay que recortar, la prioridad es la CI: es la garantía. `wait-for-ci` es el hook más prescindible.
 - El humano decide lo que importa (specs, alcance y umbrales) y no revisa cada PR.
 - Trazabilidad mecánica: Linear → change → escenario → prueba → PR → CI.
 - Reutilizable: cambiar de producto es cambiar el perfil.
@@ -709,7 +723,9 @@ Son comportamientos de Claude Code que este ADR asume y que no se han comprobado
 | Conflictos entre lotes en paralelo | Reglas de §8.2, rama al día con `main` y repetición de Gate 1 tras `gh pr update-branch` |
 | Coste de tokens | Modelos por rol, Gate 2 reducido, revisores diferidos y medición en §13 |
 | Cambios en Claude Code u OpenSpec que rompen skills o hooks | Versiones fijadas en el perfil; actualizarlas es una historia dedicada |
-| Comportamientos de Claude Code no verificados | Validaciones V1 a V4 del Sprint 0, cada una con su alternativa |
+| Comportamientos de Claude Code no verificados | Validaciones V1 a V8 del Sprint 0, cada una con su alternativa |
+| Las historias de IA esperan a una persona (grabaciones y evaluación local) | Lotes de IA separados de los demás (§8.2); la espera solo bloquea su lote. Es el precio de no tener la clave en la CI ni el gold set fuera de las máquinas del equipo |
+| Fuga de datos personales del gold set | Carpeta fuera del repositorio, `protect-gold` + reglas `deny`, `data-guard` y `gitleaks` en la CI, solo métricas agregadas en el repositorio |
 
 **Evolución prevista (fuera de la v1)**
 
@@ -725,6 +741,7 @@ Son comportamientos de Claude Code que este ADR asume y que no se han comprobado
 ```text
 .claude/
   settings.json              # allowlist de Bash, hooks, CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=3
+  settings.local.json        # NO se versiona: reglas deny sobre la carpeta local del gold set
   agents/
     sprint-orchestrator.md   # solo plan A
     dev.md                   # genérico; una instancia por lote
@@ -739,15 +756,16 @@ Son comportamientos de Claude Code que este ADR asume y que no se han comprobado
     sync-contracts/  run-ai-eval/  traceability-audit/
   hooks/
     protect-paths.py  enforce-contact-set.py  safe-bash.py
-    protect-linear.py  wait-for-ci.sh  inject-sprint-state.sh
+    protect-gold.py  protect-linear.py  wait-for-ci.sh  inject-sprint-state.sh
 .factory/
   profile.yaml
 .github/workflows/
-  ci.yml  ai-eval.yml
+  ci.yml                     # sin clave de la API
 tools/                       # scripts de CI (protegidos; la CI los ejecuta desde main)
-  trace_check.py  protected_diff.py  pr_metadata.py  contracts_snapshot.py
+  trace_check.py  protected_diff.py  pr_metadata.py  data_guard.py  contracts_snapshot.py
 eval/
-  run.py  thresholds.yaml
+  thresholds.yaml  linea-base.json   # solo métricas agregadas
+# El gold set NO está en el repositorio: carpeta local indicada en SECOPILOT_GOLD_DIR
 contracts/                   # snapshots *.schema.json
 backlog/sprints/
   current                    # número del sprint en curso

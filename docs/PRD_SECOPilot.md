@@ -4,10 +4,16 @@ Los estados, permisos y reglas de publicación y revisión se detallan en el [fl
 
 | Campo | Valor |
 |---|---|
-| Versión | 1.5-autónoma, 2026-12-09 |
+| Versión | 1.6-autónoma, 2026-12-11 |
 | Alcance del documento | Documento completo en sí mismo: no depende de ningún otro PRD. Contiene lo necesario para diseñar, construir y evaluar el MVP |
 | Origen | Propuesta del TFM (`Propuesta_TFM_SECOPilot_V1.pdf`), cinco rondas de preguntas con el autor y contraste con 21 procesos reales (sección 12) |
 | Estado | Borrador sin validar con un experto de dominio ni con usuarios |
+
+**Cambios de la versión 1.6** (decisión del autor, 2026-12-11)
+
+| Cambio | Secciones |
+|---|---|
+| El gold set usa documentos reales con datos personales. Esos documentos y sus anotaciones solo se guardan en local, en las máquinas del equipo: nunca en el repositorio, en la integración continua ni en servicios compartidos. El repositorio, las pruebas y las demostraciones usan solo documentos públicos y sintéticos (`SINT-`) | 1, 7.1, 7.3, 8, 9 |
 
 **Cambios de la versión 1.5** (decisión del autor, 2026-12-09)
 
@@ -78,7 +84,9 @@ SECOPilot recibe los documentos de un proceso de SECOP II y los documentos de un
 **Contexto y restricciones**
 
 - Entrega del TFM: 5 de enero de 2027. Equipo: 2 ingenieros, 5 horas semanales cada uno más asistentes de IA; las horas pueden aumentar **[Decidido]**.
-- Todos los documentos son públicos o sintéticos y pueden enviarse a servicios externos de IA **[Decidido]**.
+- Hay dos clases de datos **[Decidido]**:
+  - **Públicos y sintéticos** (prefijo `SINT-` en los sintéticos): son los únicos que entran en el repositorio, las pruebas, la integración continua y las demostraciones. Pueden enviarse a servicios externos de IA.
+  - **Reales del gold set**: documentos reales con datos personales y sus anotaciones. Solo se guardan en local, en las máquinas del equipo, fuera del repositorio (sección 7.1).
 - No hay acceso al sistema del RUP para consultar o descargar la información por internet (API). El RUP solo entra cuando la empresa aporta su certificado en PDF; entonces el sistema extrae de él los indicadores y los contratos. El resto de la información de la empresa llega en documentos reales públicos y sintéticos: acta de constitución, certificado de existencia y representación legal, RUT, estados financieros (balance y PyG), certificados de experiencia, página web, certificaciones y similares **[Decidido]**.
 - No hay acceso a un experto real en licitaciones: la validación de dominio se hará con un experto sintético, que no permite dar por validada ninguna regla **[Decidido]**.
 - La elección de modelos, embeddings y almacenamiento se documenta durante la implementación; este documento no la fija.
@@ -402,6 +410,8 @@ No es un esquema de base de datos; es lo que debe poder consultarse.
 | Pares requisito-perfil | 800–1.000; al menos 50 por estado | unos 500; al menos 30 por estado |
 | Doble anotación a ciegas | 20–25 % de los pares | 15 % |
 
+**Ubicación y datos [Decidido]**: el gold set contiene documentos reales con datos personales. Sus documentos, perfiles y anotaciones solo se guardan en local, en una carpeta fuera del repositorio que cada miembro del equipo indica en su configuración local. No se suben al repositorio, a la integración continua ni a servicios compartidos. Las corridas de evaluación sobre el gold set las ejecuta una persona en su máquina. Al repositorio solo llegan métricas agregadas, sin datos personales ni texto de los documentos. Los ejemplos del análisis de errores que se citen en el informe se anonimizan.
+
 Reglas de construcción:
 
 1. Guía de anotación escrita antes de anotar. Incluye la precedencia de la sección 5.5 (se anota el requisito vigente, no el del proyecto) y la separación entre la condición y el documento RUP, con sus dos vías (sección 5.3).
@@ -453,9 +463,9 @@ Los objetivos son hipótesis **[Supuesto]**, no condiciones de entrega.
 ### 7.3 Aceptación del MVP
 
 1. Los requisitos Must de la sección 4 superan su criterio de aceptación.
-2. El harness produce el informe completo sobre el conjunto de prueba de forma reproducible.
+2. El harness produce el informe completo sobre el conjunto de prueba de forma reproducible en una máquina del equipo, que es donde está el gold set (sección 7.1).
 3. El informe incluye un análisis de errores con los falsos "Cumple" revisados uno a uno.
-4. Un tercero puede instalar y ejecutar el sistema y la evaluación con la documentación entregada.
+4. Un tercero puede instalar y ejecutar el sistema y la evaluación con la documentación entregada. Desde un clon limpio, la evaluación corre sobre procesos sintéticos `SINT-`. Las cifras sobre el gold set real solo se pueden reproducir en una máquina del equipo.
 
 Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado que se informa, no un fallo de entrega.
 
@@ -465,7 +475,7 @@ Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado 
 
 - **Reproducibilidad**: cada análisis y cada evaluación registra modelos, prompts, parámetros y versión del código.
 - **Fiabilidad**: un fallo en un documento o requisito no invalida el resto.
-- **Privacidad**: aviso visible de que el contenido se envía a servicios externos de IA y de que no deben cargarse documentos confidenciales. Los documentos de personas del equipo son datos personales: en el TFM solo se usan sintéticos.
+- **Privacidad**: aviso visible de que el contenido se envía a servicios externos de IA y de que no deben cargarse documentos confidenciales. En el repositorio, las pruebas y las demostraciones solo se usan documentos públicos y sintéticos. Los documentos reales con datos personales del gold set solo se guardan en local (sección 7.1).
 - **Acceso**. Las operaciones y los documentos del portal se rigen por la autenticación de FR-33 y los permisos de FR-27.
 - **Trazabilidad**: todo requisito, evidencia y valoración conserva su fuente y su origen.
 - **Mantenibilidad**: prompts, umbrales y reglas versionados y separados del código de aplicación.
@@ -493,6 +503,7 @@ Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado 
 | Alcance superior a las horas del equipo | Si no alcanza: equipo de trabajo solo con extracción; después ponderables sin valoración; después gold set mínimo |
 | Reglas de dominio sin validar | Etiquetas **[Pliegos]** y **[Dominio-NV]**; revisión de una hora con un profesional real |
 | Sesgo de la preanotación | Doble anotación y doble extracción a ciegas |
+| Fuga de datos personales del gold set (commit accidental, integración continua, lectura por un agente de desarrollo) | Carpeta fuera del repositorio; detección de secretos y datos en los commits; los agentes de desarrollo no tienen acceso a esa carpeta y solo reciben métricas agregadas |
 | Exposición de evidencias entre empresas | Cada empresa solo puede consultar y asociar documentos de su propio repositorio a sus postulaciones |
 | El HTML guardado contiene referencias a anexos o datos cargados dinámicamente | Se conserva el HTML original y se extrae el contenido ya guardado. Los anexos se cargan como documentos propios. Las citas abren la sección extraída como texto |
 
@@ -505,6 +516,7 @@ Queda por definir qué revisiones o nuevos envíos debe permitir una postulació
 3. ¿Qué fecha se fija para congelar el gold set de prueba?
 4. Los ponderables valorables se reducen a certificaciones corporativas y equipo de trabajo. ¿Se mantiene su evaluación con pocos casos?
 5. ¿Cuántas horas adicionales se comprometen?
+7. Las corridas de evaluación sobre el gold set envían sus documentos reales al modelo por API (ADR-008). ¿Es aceptable para esos datos personales (consentimiento de sus titulares, condiciones de retención del proveedor) o hay que anonimizarlos antes de anotar?
 6. Resuelta en la versión 1.4: se separa la condición del documento RUP. Con el RUP en PDF mandan sus datos; sin él, la condición puede dar "Cumple" con la marca "Calculado, no certificado" y el RUP queda como brecha (sección 5.3).
 
 **Siguiente paso**: piloto de anotación de 30 requisitos sobre uno de los pliegos de `sample-dataset/` por los dos ingenieros, para medir tiempo, acuerdo y validez de las reglas de la sección 5.
