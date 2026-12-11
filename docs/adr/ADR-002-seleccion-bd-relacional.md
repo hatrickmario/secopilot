@@ -1,7 +1,7 @@
 # ADR-002: Selección de la base de datos relacional para el MVP
 
-- **Estado:** Aprobado
-- **Fecha:** 2026-12-11
+- **Estado:** Aceptado (2026-12-11)
+- **Fecha:** 2026-11-26
 - **Responsables de la decisión:** Autor del TFM (pendiente de validación por la dirección del TFM)
 
 > Leyenda de evidencia: **[Doc]** documentación oficial verificada · **[Ext]** fuente externa no oficial · **[PoC]** medido en este trabajo · **[Sup]** supuesto o valoración propia.
