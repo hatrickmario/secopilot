@@ -34,3 +34,6 @@ node_modules/
 
 # Sistema
 .DS_Store
+
+# Salidas crudas del spike S0-06: contienen texto del pliego
+spikes/extraccion/salidas/

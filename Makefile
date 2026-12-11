@@ -12,7 +12,7 @@ define pytest_tolerante
 	cd $(BACKEND) && { $(1) || { rc=$$?; if [ $$rc -eq 5 ]; then echo "AVISO: el nivel no tiene pruebas todavía"; else exit $$rc; fi; }; }
 endef
 
-.PHONY: setup test estatico unitarias contrato spike-secop
+.PHONY: setup test estatico unitarias contrato spike-extraccion spike-secop
 
 setup:
 	cd $(BACKEND) && uv sync --locked
@@ -34,6 +34,11 @@ unitarias:
 
 contrato:
 	$(call pytest_tolerante,$(UV) pytest tests/contrato --disable-socket --allow-unix-socket)
+
+# Spike S0-06: Claude Haiku 5.5 sobre las páginas 10-19 del pliego de CO1.NTC.10633812 (SECOPILOT_GOLD_DIR).
+# Necesita ANTHROPIC_API_KEY en .env y lo lanza un ingeniero. pdfplumber (ADR-005) solo para el spike.
+spike-extraccion:
+	cd $(BACKEND) && $(UV) --with pdfplumber==0.11.11 python ../spikes/extraccion/extraer.py
 
 # Spike S0-07: consulta SECOP II (datos.gov.co, p6dx-8zbt) y escribe docs/spikes/secop-ficha.md. Necesita red.
 spike-secop:
