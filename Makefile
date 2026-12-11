@@ -12,7 +12,7 @@ define pytest_tolerante
 	cd $(BACKEND) && { $(1) || { rc=$$?; if [ $$rc -eq 5 ]; then echo "AVISO: el nivel no tiene pruebas todavía"; else exit $$rc; fi; }; }
 endef
 
-.PHONY: setup test estatico unitarias contrato
+.PHONY: setup test estatico unitarias contrato spike-secop
 
 setup:
 	cd $(BACKEND) && uv sync --locked
@@ -34,3 +34,7 @@ unitarias:
 
 contrato:
 	$(call pytest_tolerante,$(UV) pytest tests/contrato --disable-socket --allow-unix-socket)
+
+# Spike S0-07: consulta SECOP II (datos.gov.co, p6dx-8zbt) y escribe docs/spikes/secop-ficha.md. Necesita red.
+spike-secop:
+	cd $(BACKEND) && $(UV) python ../spikes/secop/consultar_ficha.py
