@@ -17,6 +17,7 @@ import re
 import shlex
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -67,6 +68,7 @@ def revisar_etiqueta(texto: str) -> str | None:
 
 def revisar_solitario(texto: str) -> str | None:
     """Escribir la sección de aprobación en solitario con gh (pr/issue create o edit, o gh api con escritura)."""
+    texto = unicodedata.normalize("NFC", texto)
     if not re.search(r"aprobaci[oó]n en solitario", texto, re.IGNORECASE):
         return None
     por_gh = re.search(r"\bgh\s+(pr|issue)\s+(edit|create|comment)\b", texto)
