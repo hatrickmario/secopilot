@@ -22,19 +22,20 @@ Todas se ejecutan desde la raíz del repositorio (ADR-008 §5.2).
 | `make setup` | | Instala dependencias con el lockfile y los hooks de pre-commit |
 | `make estatico` | G0 | ruff (lint y formato), mypy estricto, import-linter y `uv lock --check` |
 | `make unitarias` | G1 | Pruebas de `tests/aceptacion` y `tests/unitarias` sin red; 100 % de ramas en `dominio/` |
-| `make integracion` | G2 | Levanta `compose.test.yml` (tmpfs, puertos 13306, 17070, 16333, 16006) y ejecuta `tests/integracion` |
+| `make integracion` | G2 | Levanta `compose.test.yml` (tmpfs, puertos 13306, 17070 y 16333; MLflow en 15050 solo con el perfil `observabilidad`) y ejecuta `tests/integracion` |
 | `make e2e` | G3 | `tests/e2e` sobre los mismos servicios de prueba; `make abajo-test` los apaga |
 | `make contrato` | G4 | Documentación, marcadores y trazabilidad FR ↔ prueba |
 | `make auditoria` | G5 | `pip-audit` del lockfile y `gitleaks` de los commits desde `BASE` (por defecto `origin/master`); necesita red y gitleaks 8.30.1 |
 | `make herramientas` | | Pruebas de los scripts de los checks de la factory (`tools/tests`) |
 | `make test` | G0 + G1 + G4 | Lo que debe pasar antes de abrir un PR (incluye `make herramientas`) |
 | `make gate` | G0 a G5 | `make test` más G2, G3 y G5 |
-| `make up` / `make down` | | Levanta (hasta «healthy») o detiene MariaDB, Versity S3, Qdrant y Phoenix de `compose.yml`; los datos viven en volúmenes |
-| `make humo` | G6 (servicios) | Comprueba los cuatro servicios: objeto S3 con SHA-256, fila en MariaDB, búsqueda filtrada por `owner_id` en Qdrant y traza en Phoenix |
-| `make humo-persistencia` | | Tras `make down && make up`, exige que los datos del último `make humo` sigan ahí |
+| `make up` / `make down` | | Levanta (hasta «healthy») o detiene MariaDB, Versity S3 y Qdrant de `compose.yml`; `make up-observabilidad` añade MLflow (ADR-009). Los datos viven en volúmenes |
+| `make humo` | G6 (servicios) | Comprueba los servicios: objeto S3 con SHA-256, fila en MariaDB y búsqueda filtrada por `owner_id` en Qdrant |
+| `make humo-observabilidad` | G6 (servicios) | Lo mismo y, con `make up-observabilidad`, una traza OTLP enviada a MLflow y recuperada por su id |
+| `make humo-persistencia` | | Tras `make down && make up`, exige que los datos del último `make humo` sigan ahí (con `OBSERVABILIDAD=1`, también las trazas de MLflow) |
 
 Los niveles G2, G3 y G5 llegan con S0-03 (factory y CI). G6 completo, con la API, el worker y el harness, llega con S1-12 y S1-14.
-`compose.test.yml` levanta los mismos servicios en tmpfs y en otros puertos (13306, 17070, 16333, 16006) para G2 y G3.
+`compose.test.yml` levanta los mismos servicios en tmpfs y en otros puertos (13306, 17070, 16333; 15050 para MLflow con el perfil `observabilidad`) para G2 y G3.
 
 ## Convenciones
 

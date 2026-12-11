@@ -27,7 +27,7 @@ define pytest_tolerante
 	cd $(BACKEND) && { $(1) || { rc=$$?; if [ $$rc -eq 5 ]; then echo "AVISO: el nivel no tiene pruebas todavía"; else exit $$rc; fi; }; }
 endef
 
-.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia
+.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia up-observabilidad humo-observabilidad
 
 setup:
 	cd $(BACKEND) && uv sync --locked
@@ -80,13 +80,21 @@ herramientas:
 up:
 	$(COMPOSE) up -d --wait
 
-down:
-	$(COMPOSE) down
+# Añade MLflow (perfil `observabilidad`, ADR-009 §4.1), apagado por defecto.
+up-observabilidad:
+	$(COMPOSE) --profile observabilidad up -d --wait
 
-# G6, parte de servicios: S3, MariaDB, Qdrant y Phoenix. La API, el worker y el harness llegan con S1-12 y S1-14.
+down:
+	$(COMPOSE) --profile observabilidad down
+
+# G6, parte de servicios: S3, MariaDB y Qdrant. La API, el worker y el harness llegan con S1-12 y S1-14.
 humo:
 	cd $(BACKEND) && $(UV) python ../tools/humo.py
 
+# G6 con MLflow: necesita `make up-observabilidad`.
+humo-observabilidad:
+	cd $(BACKEND) && $(UV) python ../tools/humo.py --observabilidad
+
 # Tras `make down && make up`: exige que los datos de la corrida anterior de `make humo` sigan ahí.
 humo-persistencia:
-	cd $(BACKEND) && $(UV) python ../tools/humo.py --verificar-persistencia
+	cd $(BACKEND) && $(UV) python ../tools/humo.py --verificar-persistencia $(if $(OBSERVABILIDAD),--observabilidad)

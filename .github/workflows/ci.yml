@@ -150,8 +150,9 @@ jobs:
           version: ${{ env.UV_VERSION }}
       # Instalación limpia: sin caché de uv. Sin .env: el Makefile usa .env.example (sin secretos).
       - run: make setup
-      - run: make up
-      - run: make humo
+      # Con el perfil `observabilidad`: también comprueba que MLflow recibe trazas por OTLP (ADR-009 §4.1).
+      - run: make up-observabilidad
+      - run: make humo-observabilidad
       - if: always()
         run: make down
 

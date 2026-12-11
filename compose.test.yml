@@ -56,23 +56,36 @@ services:
       timeout: 3s
       retries: 30
 
-  phoenix:
-    # ADR-003 y ADR-008 §3.16: trazas OTel + OpenInference, solo en local
-    image: arizephoenix/phoenix:version-22.1.0@sha256:431274c2e151c0341a3bb44e2c7381a9c2115f744bd57fd9b2ecee0c58299eab
+  mlflow:
+    # ADR-009 §4.1: MLflow 3.18.1 (Apache-2.0) con SQLite. Recibe las trazas por OTLP/HTTP y los runs del harness.
+    # Perfil `observabilidad`: apagado por defecto (`make up-observabilidad` lo levanta).
+    image: ghcr.io/mlflow/mlflow:v3.18.1@sha256:1e80413dc811c16a74a67d32092e144cd45b76bfb4fbabee23ea0d454b180607
+    profiles: ["observabilidad"]
+    command:
+      - mlflow
+      - server
+      - --backend-store-uri
+      - sqlite:////datos/mlflow.db
+      - --artifacts-destination
+      - /datos/artefactos
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --workers
+      - "1"
     environment:
-      PHOENIX_WORKING_DIR: /datos
-      # Phoenix 22 exige autenticación si escucha fuera de loopback dentro del contenedor. El puerto solo se
-      # publica en 127.0.0.1 del anfitrión y las trazas nunca salen de la máquina (ADR-008 §3.16).
-      PHOENIX_ENABLE_AUTH: "false"
+      MLFLOW_DISABLE_TELEMETRY: "true"
+    # Sin autenticación: el puerto solo se publica en 127.0.0.1 del anfitrión (ADR-009 §4.1).
     ports:
-      - "127.0.0.1:16006:6006"
+      - "127.0.0.1:15050:5000"
     tmpfs:
       - /datos
+    mem_limit: 2g
+    cpus: 2
     healthcheck:
-      # La imagen no trae shell: la comprobación usa su propio Python.
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:6006/healthz', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2)"]
       interval: 5s
       timeout: 5s
       retries: 30
-      start_period: 15s
-
+      start_period: 30s
