@@ -1,0 +1,55 @@
+# ADR-008 §3.15 y §5.3. Ruta protegida por la factory (ADR-007 §8.5).
+[importlinter]
+root_package = secopilot
+include_external_packages = True
+
+[importlinter:contract:capas]
+name = Capas: una capa solo importa de las inferiores (ADR-008 §3.15)
+type = layers
+layers =
+    secopilot.api | secopilot.trabajos | secopilot.harness
+    secopilot.servicios
+    secopilot.contrato | secopilot.persistencia | secopilot.ia | secopilot.lectores
+    secopilot.dominio
+
+[importlinter:contract:dominio-sin-es]
+name = dominio no importa bibliotecas de E/S
+type = forbidden
+source_modules =
+    secopilot.dominio
+forbidden_modules =
+    sqlalchemy
+    boto3
+    qdrant_client
+    anthropic
+    httpx
+    fastapi
+
+[importlinter:contract:api-sin-infraestructura]
+name = api no importa persistencia, ia, lectores ni trabajos
+type = forbidden
+source_modules =
+    secopilot.api
+forbidden_modules =
+    secopilot.persistencia
+    secopilot.ia
+    secopilot.lectores
+    secopilot.trabajos
+# api usa servicios, y servicios sí usa persistencia: solo se prohíbe la importación directa.
+allow_indirect_imports = True
+
+[importlinter:contract:harness-solo-contrato]
+name = harness solo importa contrato de secopilot; el resto por HTTP
+type = forbidden
+source_modules =
+    secopilot.harness
+forbidden_modules =
+    secopilot.api
+    secopilot.trabajos
+    secopilot.servicios
+    secopilot.persistencia
+    secopilot.ia
+    secopilot.lectores
+    secopilot.dominio
+# contrato puede importar dominio: solo se prohíbe la importación directa.
+allow_indirect_imports = True

@@ -1,0 +1,18 @@
+# ADR-008 §5.3. Ruta protegida por la factory (ADR-007 §8.5).
+target-version = "py312"
+line-length = 120
+
+[lint]
+select = ["E", "F", "I", "B", "S", "DTZ", "UP", "PT", "RUF", "T20", "SIM", "C4", "D"]
+ignore = ["E501"]
+# DTZ: fechas sin zona (las vigencias se comparan con la fecha de cierre). T20: sin print. D: docstrings, limitados abajo.
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "D"]
+"alembic/**" = ["D"]
+"src/secopilot/*.py" = ["D1"]
+"src/secopilot/{servicios,persistencia,ia,lectores,trabajos,harness}/**" = ["D1"]
+# Resultado: docstrings obligatorios solo en api/, contrato/ y dominio/ (lo que describe el OpenAPI y las reglas).
