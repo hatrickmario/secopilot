@@ -265,6 +265,10 @@ def test_aprobacion_valida_con_excepcion_en_solitario(
         ),
         ([{"user": {"login": "autora"}, "body": "Aprobación en solitario\nok"}], False),
         ([{"user": {"login": "autora"}, "body": "Gracias"}], False),
+        (
+            [{"user": {"login": "autora"}, "body": "Aprobacio\u0301n en solitario - Se revisa al final del sprint"}],
+            True,
+        ),
     ],
 )
 def test_aprobacion_en_solitario_desde_un_comentario_del_autor(

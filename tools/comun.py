@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import unicodedata
 import urllib.request
 from dataclasses import dataclass, field
 from functools import cache
@@ -182,7 +183,11 @@ MOTIVO_MINIMO = 20
 
 
 def motivo_en_solitario(texto: str) -> str | None:
-    """Motivo tras el título «Aprobación en solitario» (con o sin `## `), o None si falta o es corto."""
+    """Motivo tras el título «Aprobación en solitario» (con o sin `## `), o None si falta o es corto.
+
+    Normaliza a NFC: en macOS la «ó» suele llegar descompuesta (o + acento combinable).
+    """
+    texto = unicodedata.normalize("NFC", texto)
     bloque = re.search(
         r"^(?:##\s*)?Aprobaci[oó]n en solitario:?[ \t]*\n?(.*?)(?=^## |\Z)",
         texto,
