@@ -13,7 +13,7 @@ Los estados, permisos y reglas de publicación y revisión se detallan en el [fl
 
 | Cambio | Secciones |
 |---|---|
-| Hay autorización para enviar al modelo por API los documentos reales del gold set; la anonimización de PII antes del envío se evalúa en un sprint final opcional, si hay capacidad | 8, 9 |
+| Hay autorización para enviar al modelo por API los documentos reales del gold set; la anonimización de PII antes del envío se evalúa en el `Sprint-nice-to-have`, si hay capacidad | 8, 9 |
 | La evaluación es reproducible en tres niveles: gold set público versionado (cualquiera, desde un clon limpio), gold set completo verificable con el manifiesto de cada corrida, y gold set anonimizado si la anonimización funciona | 7.1, 7.3 |
 | El gold set usa documentos reales con datos personales. Esos documentos y sus anotaciones solo se guardan en local, en las máquinas del equipo: nunca en el repositorio, en la integración continua ni en servicios compartidos. El repositorio, las pruebas y las demostraciones usan solo documentos públicos y sintéticos (`SINT-`) | 1, 7.1, 7.3, 8, 9 |
 
@@ -487,7 +487,10 @@ Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado 
 
 - **Reproducibilidad**: cada análisis y cada evaluación registra modelos, prompts, parámetros y versión del código.
 - **Fiabilidad**: un fallo en un documento o requisito no invalida el resto.
-- **Privacidad**: aviso visible de que el contenido se envía a servicios externos de IA y de que no deben cargarse documentos confidenciales. En el repositorio, las pruebas y las demostraciones solo se usan documentos públicos y sintéticos. Los documentos reales con datos personales del gold set solo se guardan en local (sección 7.1). Hay autorización para enviarlos al modelo por API en las corridas de evaluación **[Decidido]**. En un sprint final opcional, si hay capacidad, se evalúa anonimizar la PII antes de cada envío. Si se adopta, se mide con y sin anonimización sobre el conjunto de desarrollo, y la corrida final sobre el conjunto de prueba se hace con la opción elegida, para que las cifras del informe sean comparables.
+- **Privacidad**: aviso visible de que el contenido se envía a servicios externos de IA y de que no deben cargarse documentos confidenciales. En el repositorio, las pruebas y las demostraciones solo se usan documentos públicos y sintéticos. Los documentos reales con datos personales del gold set solo se guardan en local (sección 7.1). Hay autorización para enviarlos al modelo por API en las corridas de evaluación **[Decidido]**. Anonimizar la PII antes de cada envío se evalúa en el `Sprint-nice-to-have`, si hay capacidad. Ese sprint va después del Sprint 8, cuando ya existe la corrida final sobre el conjunto de prueba, así que:
+  - las cifras principales del informe son las de esa corrida final, sin anonimización;
+  - la anonimización se mide con y sin ella sobre el conjunto de desarrollo, y después una vez sobre el de prueba con la misma versión del sistema;
+  - el resultado se informa como comparación adicional y no sustituye a las cifras principales. Si mejora o no empeora las métricas y se adopta, el gold set anonimizado puede publicarse (nivel 3 de la sección 7.1).
 - **Acceso**. Las operaciones y los documentos del portal se rigen por la autenticación de FR-33 y los permisos de FR-27.
 - **Trazabilidad**: todo requisito, evidencia y valoración conserva su fuente y su origen.
 - **Mantenibilidad**: prompts, umbrales y reglas versionados y separados del código de aplicación.
@@ -528,7 +531,7 @@ Queda por definir qué revisiones o nuevos envíos debe permitir una postulació
 3. ¿Qué fecha se fija para congelar el gold set de prueba?
 4. Los ponderables valorables se reducen a certificaciones corporativas y equipo de trabajo. ¿Se mantiene su evaluación con pocos casos?
 5. ¿Cuántas horas adicionales se comprometen?
-7. Resuelta en la versión 1.6: hay autorización para enviar al modelo por API los documentos reales del gold set. En un sprint final opcional, si hay capacidad, se evalúa anonimizar la PII antes de enviarla (sección 8).
+7. Resuelta en la versión 1.6: hay autorización para enviar al modelo por API los documentos reales del gold set. En el `Sprint-nice-to-have`, si hay capacidad, se evalúa anonimizar la PII antes de enviarla (sección 8).
 6. Resuelta en la versión 1.4: se separa la condición del documento RUP. Con el RUP en PDF mandan sus datos; sin él, la condición puede dar "Cumple" con la marca "Calculado, no certificado" y el RUP queda como brecha (sección 5.3).
 
 **Siguiente paso**: piloto de anotación de 30 requisitos sobre uno de los pliegos de `sample-dataset/` por los dos ingenieros, para medir tiempo, acuerdo y validez de las reglas de la sección 5.
