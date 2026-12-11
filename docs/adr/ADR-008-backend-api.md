@@ -4,6 +4,7 @@
 - **Fecha:** 2026-12-10 · revisado el 2026-12-11 para conciliarlo con ADR-007 (configuración en archivos propios, marcador `scenario`, aprobación de PR) y con el PRD 1.6 (evaluación reproducible desde un clon limpio)
 - **Revisión:** 2026-12-11 (2). El acceso pasa de un usuario único a dos perfiles, **empresa** y **administrador** (este último sube los pliegos), como pide el PRD. El mecanismo de sesión, el reparto de recursos y las rutas que resultan quedan pendientes de S0-13, que debe resolverlos antes de empezar S1-02 (§3.8). Se alinea además la versión de MariaDB con ADR-002 (12.3 LTS)
 - **Revisión:** 2026-12-12 (S0-13). Resuelve los dos perfiles: sesión en el servidor con cookie (§3.8); propiedad de los datos por administración o por empresa y lectura de licitaciones publicadas (§3.4); rutas por perfil (§3.5); etapas `validacion` e `indexacion`, ámbitos de la cola y estados con su etiqueta (§3.7). Resumen en `docs/adr/decisiones-sprint-0.md`
+- **Revisión:** 2026-12-11 (observabilidad). Las trazas pasan de Phoenix y OpenInference a MLflow, con un span propio de `ClienteModelo` y el SDK `anthropic` sin tracing nativo (§1, §2 y §3.16).
 - **Responsables de la decisión:** el equipo del proyecto, formado por dos ingenieros
 
 > Leyenda: **[Hecho]** dato del producto o de su entorno · **[Sup]** supuesto o valoración propia, sin medir. Las versiones de bibliotecas se consultaron en PyPI y en las publicaciones de cada proyecto el 2026-12-10.
@@ -31,7 +32,7 @@ Los requisitos funcionales del producto se identifican como `FR-NN`. Su lista, c
 | Base vectorial y recuperación | Qdrant server; embeddings bge-m3 y reranker bge-reranker-v2-m3, locales |
 | Modelo de lenguaje | Claude Haiku 5.5 por API (`claude-haiku-5-5`), salida con JSON Schema estricto |
 | Lectores y OCR | pdfplumber, python-docx, openpyxl, html5lib; PaddleOCR-VL para páginas sin texto |
-| Trazas | OpenTelemetry hacia Phoenix, en local |
+| Trazas | OpenTelemetry hacia MLflow, en local y apagado por defecto |
 | Frontend | React, aplicación de una sola página |
 
 ### 1.3 Fuerzas
@@ -76,7 +77,7 @@ flowchart LR
     W -- "≤ 4 concurrentes" --> LLM[ClienteModelo → Claude Haiku]
     W --> DOM[dominio: reglas puras]
     API & W --> S3[(Versity S3)]
-    API & W -. OTel .-> PX[Phoenix]
+    API & W -. OTel .-> MLF[MLflow]
 ```
 
 ## 3. Decisiones
@@ -371,7 +372,13 @@ Así el código de reglas no puede llamar al modelo ni a la base de datos, y el 
 ### 3.16 Observabilidad
 
 - **Logs:** `logging` de la biblioteca estándar, en JSON por línea, con `ambito`, `ambito_id`, `tipo_propietario`, `owner_id`, `trabajo_id` y `etapa`. Nunca llevan contenido de documentos ni la clave.
-- **Trazas:** **opentelemetry-sdk 1.45.3**, **opentelemetry-exporter-otlp-proto-http 1.45.3** y **openinference-instrumentation-anthropic 3.4.0**, hacia Phoenix en local. OpenInference registra por defecto las entradas y salidas del modelo, es decir, fragmentos de documentos. Se acepta porque Phoenix es local y guarda los mismos datos que MariaDB; el exportador nunca apunta fuera de la máquina. En las pruebas, `OTEL_SDK_DISABLED=true`.
+- **Trazas:**
+  - **Paquetes:** **opentelemetry-sdk 1.46.1**, **opentelemetry-exporter-otlp-proto-http 1.46.1** y **opentelemetry-instrumentation-fastapi 0.67b1**. Se exportan por OTLP/HTTP a **MLflow 3.18.1**, que corre en local, solo en `127.0.0.1` y en el perfil `observabilidad` de Compose, apagado por defecto.
+  - **Llamadas al modelo.** El span de cada llamada lo crea `ClienteModelo`, con atributos `gen_ai.*` y sin contenido. `ClienteAnthropic` construye el SDK con `open_telemetry=False`.
+  - **Sin texto.** Ningún atributo ni evento lleva texto de documentos, prompts o respuestas.
+  - **Sale del stack** `openinference-instrumentation-anthropic`.
+  - **Exportación.** `OTEL_TRACES_EXPORTER=none` es el valor por defecto. En las pruebas, `OTEL_SDK_DISABLED=true`.
+  - **Más detalle.** El modelo de trazas, los entornos que exportan, los runs del harness y las alertas los fija el ADR de observabilidad.
 
 ### 3.17 Otras bibliotecas de ejecución
 
@@ -535,6 +542,6 @@ convention = "google"
 - Las cifras marcadas **[Sup]** (tiempos, límites y valores iniciales de `umbrales.yaml`) son estimaciones.
 - Falta comprobar en ejecución:
   - que `Uuid(native_uuid=True)` emite el tipo nativo de MariaDB con PyMySQL;
-  - que `mypy --strict` pasa sin excepciones con `qdrant-client` y `openinference-instrumentation-anthropic`;
+  - que `mypy --strict` pasa sin excepciones con `qdrant-client` y `opentelemetry-sdk`;
   - que el stack de OCR y embeddings instala en Python 3.12.
 - Este ADR no decide el frontend ni la seudonimización de datos personales antes de llamar al modelo.
