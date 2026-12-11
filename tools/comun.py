@@ -181,20 +181,42 @@ SECCION_SOLO = "## Aprobación en solitario"
 MOTIVO_MINIMO = 20
 
 
-def motivo_en_solitario(cuerpo: str) -> str | None:
-    """Texto de la sección `## Aprobación en solitario` del PR, o None si falta o es demasiado corto."""
-    bloque = re.search(rf"^{re.escape(SECCION_SOLO)}\s*\n(.*?)(?=^## |\Z)", cuerpo, flags=re.MULTILINE | re.DOTALL)
+def motivo_en_solitario(texto: str) -> str | None:
+    """Motivo tras el título «Aprobación en solitario» (con o sin `## `), o None si falta o es corto."""
+    bloque = re.search(
+        r"^(?:##\s*)?Aprobaci[oó]n en solitario:?[ \t]*\n?(.*?)(?=^## |\Z)",
+        texto,
+        flags=re.MULTILINE | re.DOTALL | re.IGNORECASE,
+    )
     if not bloque:
         return None
-    texto = re.sub(r"<!--.*?-->", "", bloque.group(1), flags=re.DOTALL).strip()
-    return texto if len(texto) >= MOTIVO_MINIMO else None
+    motivo = re.sub(r"<!--.*?-->", "", bloque.group(1), flags=re.DOTALL).strip()
+    return motivo if len(motivo) >= MOTIVO_MINIMO else None
+
+
+def motivo_del_autor(ctx: ContextoPr) -> str | None:
+    """Motivo en el cuerpo del PR o en un comentario del propio autor."""
+    motivo = motivo_en_solitario(ctx.cuerpo)
+    if motivo:
+        return motivo
+    pagina = 1
+    while True:
+        comentarios = api_github(f"/repos/{ctx.repositorio}/issues/{ctx.numero}/comments?per_page=100&page={pagina}")
+        for c in comentarios:
+            if c.get("user", {}).get("login") == ctx.autor:
+                motivo = motivo_en_solitario(c.get("body") or "")
+                if motivo:
+                    return motivo
+        if len(comentarios) < 100:
+            return None
+        pagina += 1
 
 
 def aprobacion_valida(ctx: ContextoPr, conf: dict[str, Any] | None = None) -> tuple[bool, str]:
     """hitl-approved del aprobador, o del propio autor con la excepción en solitario (ADR-007 §5.3 y §5.3.1).
 
     La excepción solo vale si el perfil de la rama base la habilita, el autor está en `hitl_solo.ingenieros`
-    y el cuerpo del PR trae la sección `## Aprobación en solitario` con el motivo. Queda como aviso en la CI
+    y el cuerpo del PR o un comentario del autor trae «Aprobación en solitario» con el motivo. Queda como aviso en la CI
     y el traceability-auditor la lista en el close.
     """
     actor = quien_puso_etiqueta(ctx, "hitl-approved")
@@ -207,10 +229,10 @@ def aprobacion_valida(ctx: ContextoPr, conf: dict[str, Any] | None = None) -> tu
         return False, f"hitl-approved la puso el propio autor del PR ({actor}); debe ponerla el otro ingeniero"
     if actor not in (solo.get("ingenieros") or []):
         return False, f"hitl-approved la puso el autor ({actor}), que no está en hitl_solo.ingenieros del perfil"
-    if motivo_en_solitario(ctx.cuerpo) is None:
+    if motivo_del_autor(ctx) is None:
         return False, (
-            f"hitl-approved la puso el propio autor ({actor}); para aprobar en solitario añade al PR la sección "
-            f"`{SECCION_SOLO}` con el motivo (al menos {MOTIVO_MINIMO} caracteres)"
+            f"hitl-approved la puso el propio autor ({actor}); para aprobar en solitario escribe en el cuerpo del PR o en un comentario tuyo "
+            f"`{SECCION_SOLO}` y el motivo (al menos {MOTIVO_MINIMO} caracteres)"
         )
     print(f"::warning::Aprobación en solitario de {actor} (ADR-007 §5.3.1); se revisa en el close.")  # noqa: T201
     return True, f"hitl-approved puesta por el autor {actor} con aprobación en solitario"
