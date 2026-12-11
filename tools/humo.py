@@ -88,7 +88,9 @@ def verificar_persistencia() -> None:
     print("Persistencia tras reiniciar:")  # noqa: T201
     s3 = _s3()
     datos = s3.get_object(Bucket=_env("S3_BUCKET"), Key=CLAVE_OBJETO)["Body"].read()
-    _exigir(hashlib.sha256(datos).hexdigest() == hashlib.sha256(CONTENIDO).hexdigest(), "Versity perdió el objeto de humo")
+    _exigir(
+        hashlib.sha256(datos).hexdigest() == hashlib.sha256(CONTENIDO).hexdigest(), "Versity perdió el objeto de humo"
+    )
     _ok("Versity conserva el objeto de humo")
     with _mariadb() as conexion, conexion.cursor() as cursor:
         cursor.execute(f"SELECT texto FROM {TABLA} WHERE id = %s", (FILA_ID,))  # noqa: S608

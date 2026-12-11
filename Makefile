@@ -1,7 +1,7 @@
 # Gate de calidad de ADR-008 §5.2. Único Makefile, en la raíz; entra en backend/ cuando hace falta.
 # make test = G0 + G1 + G4: no necesita servicios ni red.
 # make up / down / humo levantan y comprueban los servicios de compose.yml (S0-02).
-# Los niveles G2, G3 y G5 se añaden con S0-03; G6 completo (API, worker y harness) con S1-12 y S1-14.
+# make gate = G0 a G5 (S0-03). G6 completo (API, worker y harness) llega con S1-12 y S1-14.
 
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
@@ -13,19 +13,29 @@ ENV_FILE := $(if $(wildcard .env),.env,.env.example)
 include $(ENV_FILE)
 export
 COMPOSE := docker compose --env-file $(ENV_FILE)
+# Servicios de prueba de G2 y G3: credenciales fijas y datos en tmpfs; `make abajo-test` los apaga.
+COMPOSE_TEST := docker compose -f $(CURDIR)/compose.test.yml
+# Base de los commits nuevos que revisa gitleaks en G5; la integración continua pasa la del PR.
+BASE ?= origin/master
+# Argumentos extra de pytest en G1 (la integración continua añade --junitxml para el check trace).
+PYTEST_EXTRA ?=
+# Lista de dependencias exportada para pip-audit en G5; se sobrescribe en cada corrida.
+REQ_AUDITORIA ?= /tmp/secopilot-auditoria-req.txt
 
 # pytest devuelve 5 cuando no recoge pruebas: el nivel termina en verde y lo indica.
 define pytest_tolerante
 	cd $(BACKEND) && { $(1) || { rc=$$?; if [ $$rc -eq 5 ]; then echo "AVISO: el nivel no tiene pruebas todavía"; else exit $$rc; fi; }; }
 endef
 
-.PHONY: setup test estatico unitarias contrato up down humo humo-persistencia
+.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia
 
 setup:
 	cd $(BACKEND) && uv sync --locked
 	cd $(BACKEND) && $(UV) pre-commit install
 
-test: estatico unitarias contrato
+test: estatico unitarias contrato herramientas
+
+gate: test integracion e2e auditoria
 
 estatico:
 	cd $(BACKEND) && $(UV) ruff check .
@@ -33,14 +43,39 @@ estatico:
 	cd $(BACKEND) && $(UV) mypy
 	cd $(BACKEND) && $(UV) lint-imports
 	cd $(BACKEND) && uv lock --check
+	cd $(BACKEND) && $(UV) ruff check ../tools
+	cd $(BACKEND) && $(UV) ruff format --check ../tools
+	cd $(BACKEND) && $(UV) mypy ../tools
 
 unitarias:
-	$(call pytest_tolerante,$(UV) coverage run -m pytest tests/aceptacion tests/unitarias --disable-socket --allow-unix-socket)
+	$(call pytest_tolerante,$(UV) coverage run -m pytest tests/aceptacion tests/unitarias --disable-socket --allow-unix-socket $(PYTEST_EXTRA))
 	cd $(BACKEND) && $(UV) coverage report --include="src/secopilot/dominio/*" --fail-under=100
 	cd $(BACKEND) && $(UV) coverage report
 
+integracion:
+	$(COMPOSE_TEST) up -d --wait
+	$(call pytest_tolerante,$(UV) pytest tests/integracion --allow-hosts=127.0.0.1)
+
+# Usa los mismos servicios que G2; `up` no los reinicia si ya están arriba.
+e2e:
+	$(COMPOSE_TEST) up -d --wait
+	$(call pytest_tolerante,$(UV) pytest tests/e2e --allow-hosts=127.0.0.1)
+
+abajo-test:
+	$(COMPOSE_TEST) down --volumes
+
 contrato:
 	$(call pytest_tolerante,$(UV) pytest tests/contrato --disable-socket --allow-unix-socket)
+
+# G5. Necesita red (base de vulnerabilidades) y gitleaks 8.30.1 en el PATH.
+auditoria:
+	cd $(BACKEND) && uv export --locked --all-groups --no-emit-project --format requirements-txt -o $(REQ_AUDITORIA) >/dev/null
+	uvx pip-audit@2.10.1 -r $(REQ_AUDITORIA) --require-hashes --disable-pip
+	gitleaks git --redact --log-opts="$(BASE)..HEAD" .
+
+# Pruebas de los scripts de las compuertas de la factory (tools/).
+herramientas:
+	cd $(BACKEND) && $(UV) pytest -p no:cacheprovider -c /dev/null --rootdir ../tools ../tools/tests -q
 
 up:
 	$(COMPOSE) up -d --wait

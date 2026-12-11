@@ -1,0 +1,9 @@
+# Configuración de OpenSpec 2.3.0 (`openspec init --tools none --scope project`), ADR-007 Anexo A.
+# Las skills de Claude Code de OpenSpec se instalan con la parte de .claude/ de S0-03.
+schema: spec-driven
+
+context: |
+  Escribe todos los artefactos en español.
+  Cada escenario lleva el id `<change>:<slug>` y se prueba con `@pytest.mark.scenario` en backend/tests/aceptacion
+  (lo exige el check trace de la integración continua).
+  Nunca cites documentos reales de licitaciones ni datos personales: los ejemplos usan documentos SINT-.

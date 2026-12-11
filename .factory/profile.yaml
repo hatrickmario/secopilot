@@ -1,0 +1,64 @@
+# Perfil de proyecto de la factory (ADR-007 §14). Fuente única de parámetros y de rutas protegidas:
+# lo leen los hooks de .claude/ y los scripts de tools/. Ruta protegida (HITL-3).
+project: secopilot
+language: python@3.12
+package_manager: uv
+versions:
+  claude_code: "<fijar en S0-03 con la versión que usen los dos ingenieros>"
+  openspec: "2.3.0"            # @fission-ai/openspec; la última con ≥ 7 días el 2026-12-10 (regla de ADR-008 §3)
+orchestration_mode: A            # A | B; se confirma con V1 (ADR-007 §6.1 y §15.3)
+commands:                        # objetivos de make de ADR-008 §5.2
+  test: make test                # G0 + G1 + G4, sin servicios ni red
+  gate: make gate                # G0 a G5
+  smoke: make humo               # G6
+bounded_contexts:                # paquetes de ADR-008 §3.15; para Contact sets y lotes
+  api: backend/src/secopilot/api/**
+  contrato: backend/src/secopilot/contrato/**
+  servicios: backend/src/secopilot/servicios/**
+  dominio: backend/src/secopilot/dominio/**
+  persistencia: backend/src/secopilot/persistencia/**
+  ia: backend/src/secopilot/ia/**
+  lectores: backend/src/secopilot/lectores/**
+  trabajos: backend/src/secopilot/trabajos/**
+  harness: backend/src/secopilot/harness/**
+ai_sensitive_paths:              # exigen HITL-4 (sección «## Evaluación local» + hitl-approved) y se serializan
+  - prompts/**
+  - backend/src/secopilot/ia/**
+  - backend/src/secopilot/lectores/**
+ai_sensitive_packages:           # si cambian en uv.lock, también exigen HITL-4
+  - anthropic
+  - langchain*
+  - langgraph*
+  - pdfplumber
+golden_set:                      # solo en local, fuera del repositorio (ADR-007 §12.3)
+  path_env: SECOPILOT_GOLD_DIR
+  file_patterns: ["gold-*", "*.anotaciones.*"]   # provisional; se confirma con S0-11
+  public_dir: eval/gold-publico
+  runs_dir: eval/corridas
+document_extensions: [pdf, docx, doc, xlsx, xls, xlsb, zip, rar, 7z, png, jpg, jpeg, tif, tiff]
+synthetic_dirs:                  # únicas rutas donde pueden entrar documentos SINT-
+  - backend/tests/fabricas/**
+protected_paths:                 # factory + proyecto (HITL-3)
+  - .github/**
+  - .claude/**
+  - .factory/**
+  - tools/**
+  - eval/**
+  - backend/tests/grabaciones/**
+  - backend/ruff.toml
+  - backend/mypy.ini
+  - backend/pytest.ini
+  - backend/.coveragerc
+  - backend/.importlinter
+  - backend/tests/conftest.py
+  - backend/tests/aceptacion/requisitos.yaml
+  - Makefile
+  - openspec/specs/**
+  - openspec/changes/*/proposal.md
+  - openspec/changes/*/design.md
+  - openspec/changes/*/specs/**
+max_parallel_devs: 3
+window_stop_ratio: 0.8
+worker_context_reset_stories: 3
+code_review_low_max_lines: 200   # provisional [Sup]; se ajusta en el close de S0-boot
+retries_per_story: 2
