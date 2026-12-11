@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -197,3 +198,49 @@ def test_trailers() -> None:
     c = comun.Commit(sha="a" * 40, mensaje="Título\n\nCuerpo.\n\nLinear: EBI-1\nRole: dev\n")
 
     assert c.trailers() == {"Linear": "EBI-1", "Role": "dev"}
+
+
+def _ctx(cuerpo: str = "", autor: str = "autora") -> comun.ContextoPr:
+    return comun.ContextoPr(
+        numero=1,
+        rama="factory/x",
+        autor=autor,
+        cuerpo=cuerpo,
+        etiquetas=["hitl-approved"],
+        base_sha="a",
+        cabeza_sha="b",
+        repositorio="o/r",
+    )
+
+
+SOLO = {"hitl_solo": {"habilitado": True, "ingenieros": ["autora"]}}
+MOTIVO = "## Resumen\nx\n\n## Aprobación en solitario\nEl otro ingeniero no está disponible esta semana.\n"
+
+
+@pytest.mark.parametrize(
+    ("actor", "cuerpo", "conf", "valida", "texto"),
+    [
+        ("otro", "", {}, True, "puesta por otro"),
+        ("autora", MOTIVO, {}, False, "debe ponerla el otro ingeniero"),
+        ("autora", MOTIVO, {"hitl_solo": {"habilitado": False, "ingenieros": ["autora"]}}, False, "otro ingeniero"),
+        ("autora", MOTIVO, {"hitl_solo": {"habilitado": True, "ingenieros": ["otra"]}}, False, "no está en"),
+        ("autora", "## Resumen\nx\n", SOLO, False, "Aprobación en solitario"),
+        ("autora", "## Aprobación en solitario\n<!-- motivo -->\nok\n", SOLO, False, "20 caracteres"),
+        ("autora", MOTIVO, SOLO, True, "aprobación en solitario"),
+        (None, MOTIVO, SOLO, False, "falta la etiqueta"),
+    ],
+)
+def test_aprobacion_valida_con_excepcion_en_solitario(
+    monkeypatch: pytest.MonkeyPatch, actor: str | None, cuerpo: str, conf: dict[str, Any], valida: bool, texto: str
+) -> None:
+    monkeypatch.setattr(comun, "quien_puso_etiqueta", lambda _ctx, _e: actor)
+
+    resultado, motivo = comun.aprobacion_valida(_ctx(cuerpo), conf)
+
+    assert resultado is valida
+    assert texto in motivo
+
+
+def test_el_perfil_declara_la_excepcion_en_solitario() -> None:
+    assert CONF["hitl_solo"]["habilitado"] is True
+    assert CONF["hitl_solo"]["ingenieros"]

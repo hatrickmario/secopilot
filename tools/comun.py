@@ -177,14 +177,43 @@ def quien_puso_etiqueta(ctx: ContextoPr, etiqueta: str) -> str | None:
         pagina += 1
 
 
-def aprobacion_valida(ctx: ContextoPr) -> tuple[bool, str]:
-    """hitl-approved puesta por alguien distinto del autor del PR (ADR-007 §5.3)."""
+SECCION_SOLO = "## Aprobación en solitario"
+MOTIVO_MINIMO = 20
+
+
+def motivo_en_solitario(cuerpo: str) -> str | None:
+    """Texto de la sección `## Aprobación en solitario` del PR, o None si falta o es demasiado corto."""
+    bloque = re.search(rf"^{re.escape(SECCION_SOLO)}\s*\n(.*?)(?=^## |\Z)", cuerpo, flags=re.MULTILINE | re.DOTALL)
+    if not bloque:
+        return None
+    texto = re.sub(r"<!--.*?-->", "", bloque.group(1), flags=re.DOTALL).strip()
+    return texto if len(texto) >= MOTIVO_MINIMO else None
+
+
+def aprobacion_valida(ctx: ContextoPr, conf: dict[str, Any] | None = None) -> tuple[bool, str]:
+    """hitl-approved del aprobador, o del propio autor con la excepción en solitario (ADR-007 §5.3 y §5.3.1).
+
+    La excepción solo vale si el perfil de la rama base la habilita, el autor está en `hitl_solo.ingenieros`
+    y el cuerpo del PR trae la sección `## Aprobación en solitario` con el motivo. Queda como aviso en la CI
+    y el traceability-auditor la lista en el close.
+    """
     actor = quien_puso_etiqueta(ctx, "hitl-approved")
     if actor is None:
         return False, "falta la etiqueta hitl-approved"
-    if actor == ctx.autor:
+    if actor != ctx.autor:
+        return True, f"hitl-approved puesta por {actor}"
+    solo = (conf if conf is not None else perfil()).get("hitl_solo") or {}
+    if not solo.get("habilitado"):
         return False, f"hitl-approved la puso el propio autor del PR ({actor}); debe ponerla el otro ingeniero"
-    return True, f"hitl-approved puesta por {actor}"
+    if actor not in (solo.get("ingenieros") or []):
+        return False, f"hitl-approved la puso el autor ({actor}), que no está en hitl_solo.ingenieros del perfil"
+    if motivo_en_solitario(ctx.cuerpo) is None:
+        return False, (
+            f"hitl-approved la puso el propio autor ({actor}); para aprobar en solitario añade al PR la sección "
+            f"`{SECCION_SOLO}` con el motivo (al menos {MOTIVO_MINIMO} caracteres)"
+        )
+    print(f"::warning::Aprobación en solitario de {actor} (ADR-007 §5.3.1); se revisa en el close.")  # noqa: T201
+    return True, f"hitl-approved puesta por el autor {actor} con aprobación en solitario"
 
 
 def fallar(errores: list[str], nombre: str) -> int:
