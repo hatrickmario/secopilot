@@ -534,7 +534,7 @@ Reglas adicionales:
 El plan de Claude limita el uso por ventanas de 5 horas. Trabajar en paralelo no ahorra tokens: solo agota la ventana antes. Lo que más gasta no es el modelo sino **el contexto de los agentes que viven horas**. Reglas:
 
 1. **Ventanas separadas por tipo de trabajo.** Planning y close (con los ingenieros) en una ventana; el run en otras, con **una sesión nueva** que no arrastre el contexto del planning.
-2. **Dos workers en paralelo** (`max_parallel_devs: 2`) mientras las métricas no justifiquen más.
+2. **Hasta tres workers en paralelo** (`max_parallel_devs: 3`). Más paralelismo agota antes la ventana, así que las reglas 3 a 6 son las que evitan historias cortadas a medias. Si las métricas de §13 muestran historias interrumpidas por el límite de la ventana, se baja a 2.
 3. **No empezar una historia por encima del ~80 % de la ventana** (`window_stop_ratio` del perfil). Una historia cortada a medias obliga a releer su contexto en la ventana siguiente.
 4. **Historias del tamaño de la ventana.** El DoR exige que una historia quepa en menos de un tercio de la ventana; si no, se divide en el planning.
 5. **Orquestador con el contexto corto:** no lee diffs ni logs de CI (los leen el worker o `gate-review`), espera a la CI en segundo plano (`gh pr checks --watch` con notificación) y se apoya en `S<n>-status.md`, no en su memoria. Si su contexto crece demasiado, se relanza y reconstruye su estado desde el status.
@@ -704,7 +704,7 @@ protected_paths:                 # factory + proyecto (HITL-3)
   - openspec/changes/*/proposal.md
   - openspec/changes/*/design.md
   - openspec/changes/*/specs/**
-max_parallel_devs: 2             # §10.4
+max_parallel_devs: 3             # §10.4
 window_stop_ratio: 0.8           # no empezar historias por encima de este uso de la ventana
 worker_context_reset_stories: 3  # relanzar el worker del lote tras N historias (V4)
 code_review_low_max_lines: "<fijar en S0>"   # PRs más pequeños: /code-review en low
