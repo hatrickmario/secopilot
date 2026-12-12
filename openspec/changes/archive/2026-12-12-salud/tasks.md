@@ -1,9 +1,9 @@
 ## 1. Tareas
 
-- [ ] 1.1 `crear_app()` con el prefijo `/api/v1` y la URL del OpenAPI de ADR-008
-- [ ] 1.2 Router de salud con el esquema `Salud` y `x-perfil: publico`
-- [ ] 1.3 `exportar_openapi` y `backend/openapi.json` generado
-- [ ] 1.4 Prueba de contrato de G4 en `backend/tests/contrato/test_openapi.py` (ver design.md)
+- [x] 1.1 `crear_app()` con el prefijo `/api/v1` y la URL del OpenAPI de ADR-008
+- [x] 1.2 Router de salud con el esquema `Salud` y `x-perfil: publico`
+- [x] 1.3 `exportar_openapi` y `backend/openapi.json` generado
+- [x] 1.4 Prueba de contrato de G4 en `backend/tests/contrato/test_openapi.py` (ver design.md)
 
 ## 2. Lista de pruebas
 

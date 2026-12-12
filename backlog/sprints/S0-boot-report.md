@@ -1,7 +1,6 @@
 # S0-boot · Informe (borrador)
 
-> **Borrador.** El run de `S0-boot` ya corrió (historia EBI-122, PR #37). Faltan Gate 2, el merge, el close abreviado
-> y las horas de MJ.
+> El run de `S0-boot` corrió (EBI-122, #37) y el close abreviado está en #40. Faltan las horas-persona de MJ.
 
 Criterio de S0-03 (EBI-40): qué controles detuvieron lo que dicen detener y cuáles no, y las horas-persona reales
 del ciclo de sprint. Las validaciones V1 a V10 están en `S0-boot-validaciones.md` y su resultado, en ADR-007 §15.4.
@@ -29,12 +28,14 @@ del ciclo de sprint. Las validaciones V1 a V10 están en `S0-boot-validaciones.m
 | Uso de la ventana de 5 h (V10) | **No.** Lo decide el ingeniero | ADR-007 §15.4 |
 | Run de la historia de salud: tester en rojo y dev en verde | Sí. El tester dejó el rojo en 93c226d y el dev lo puso en verde en 3 commits; `make test` y `make estatico` pasan | #37 |
 | Run de la historia de salud: Gate 1 | Sí. Toda la CI en verde | #37 |
-| Run de la historia de salud: Gate 2 y merge | Pendiente de MJ | #37 |
+| Run de la historia de salud: Gate 2 | Sí, pero **a posteriori**: aprobado tras el merge, con 8 hallazgos no bloqueantes | `S0-boot-findings.md` |
+| Run de la historia de salud: merge | Sí, por MJ | #37 |
+| G6 (`make humo`) | Sí. 5 de 5 en el Mac sobre master b8f2402 | Close abreviado |
 | Permisos `Bash(… .worktrees/:*)` (V6) | **No.** Exigían un espacio tras la barra y no casaban con `.worktrees/lote-1` | Run de #37; corregido en #38 |
 | `enforce-contact-set` frente a `tasks.md` | **De más.** Impedía al dev marcar sus tareas, como pide `dev.md` | Run de #37; corregido en #38 |
 | `filterwarnings = error` de pytest | **De más.** Convertía en error un aviso de obsolescencia que provoca FastAPI; el dev repitió el filtro en cuatro pruebas | Run de #37; corregido en #38 |
 | Agentes de la factory en una sesión de Remote Control | **No cargaban.** Se lanzaron con `claude -p --agent` | Run de #37; queda como paso documentado |
-| Close abreviado (archivo de OpenSpec, trazabilidad, PR de cierre) | Pendiente | — |
+| Close abreviado (archivo de OpenSpec, trazabilidad, PR de cierre) | Sí | #40 |
 
 ## Horas-persona reales
 
@@ -42,7 +43,7 @@ del ciclo de sprint. Las validaciones V1 a V10 están en `S0-boot-validaciones.m
 |---|---|---|
 | Planning de `S0-boot` | Pendiente de MJ | Lo preparó Claude; cuenta el tiempo de MJ al revisar #31 |
 | Run | Pendiente de MJ | Unos 7 minutos de reloj (9:40 a 9:47, hora de Colombia, 12-dic) desde el lanzamiento hasta el PR #37 |
-| Close abreviado | Pendiente | |
+| Close abreviado | Pendiente de MJ | Lo preparó Claude a mano (#40); cuenta el tiempo de MJ al revisarlo |
 
 ## Issues abiertos por controles que fallan
 
