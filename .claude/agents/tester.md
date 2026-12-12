@@ -5,7 +5,7 @@ model: sonnet
 effort: medium
 permissionMode: acceptEdits
 maxTurns: 40
-tools: Read, Edit, Write, Grep, Glob, Bash(uv run pytest tests/aceptacion:*), Bash(uv run --directory .worktrees/:*), Bash(git add:*), Bash(git commit:*), Bash(git status:*), Bash(git diff:*), Bash(git -C .worktrees/:*)
+tools: Read, Edit, Write, Grep, Glob, Bash(uv run pytest tests/aceptacion:*), Bash(uv run --directory backend pytest tests/aceptacion:*), Bash(uv run --directory .worktrees/:*), Bash(git add:*), Bash(git commit:*), Bash(git status:*), Bash(git diff:*), Bash(git -C .worktrees/:*)
 disallowedTools: Agent
 skills:
   - superpowers:test-driven-development

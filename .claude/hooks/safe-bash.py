@@ -7,7 +7,9 @@ Bloquea:
 - añadir la etiqueta `hitl-approved` (la pone el aprobador, nunca un agente);
 - escribir la sección `## Aprobación en solitario` en un PR (la escribe el ingeniero, ADR-007 §5.3.1);
 - `gh pr merge` de un PR que toca rutas protegidas, o cuyo diff no se puede leer;
-- escrituras con redirección, `tee`, `cp`, `mv` o `sed -i` sobre rutas protegidas dentro de `.worktrees/`.
+- escrituras con redirección, `tee`, `cp`, `mv` o `sed -i` sobre rutas protegidas dentro de `.worktrees/`;
+- en un subagente de la factory (`agent_type` con definición en `.claude/agents/`), todo comando que no empiece por
+  uno de los prefijos `Bash(<prefijo>:*)` de su campo `tools` (V5: ese campo no restringe Bash por sí solo).
 
 Es una primera línea: la garantía es la CI (protected-diff) y la protección de rama.
 """
@@ -21,9 +23,11 @@ import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _comun import bloquear, coincide, entrada, perfil, ubicar
+from _comun import RAIZ, bloquear, coincide, entrada, perfil, ubicar
 
 SEPARADORES = re.compile(r"\|\||&&|[;|\n]")
+# Lo que deja ejecutar otro comando dentro de uno permitido: sustitución, subshell o proceso.
+ANIDADO = re.compile(r"\$\(|`|<\(|>\(")
 
 
 def _tokens(segmento: str) -> list[str]:
@@ -121,6 +125,88 @@ def destinos_de_escritura(segmento: str, t: list[str]) -> list[str]:
     return destinos
 
 
+def prefijos_del_agente(tipo: str) -> list[str] | None:
+    """Prefijos `Bash(<prefijo>:*)` del campo `tools` del agente, o None si no es un agente de la factory."""
+    for definicion in sorted((RAIZ / ".claude" / "agents").glob("*.md")):
+        cabecera = definicion.read_text(encoding="utf-8").split("---", 2)
+        if len(cabecera) < 3:
+            continue
+        campos = dict(
+            linea.split(":", 1) for linea in cabecera[1].splitlines() if ":" in linea and not linea.startswith(" ")
+        )
+        if campos.get("name", "").strip() != tipo:
+            continue
+        return [re.sub(r":?\*$", "", p).strip() for p in re.findall(r"Bash\(([^)]*)\)", campos.get("tools", ""))]
+    return None
+
+
+def segmentos_del_agente(comando: str) -> list[list[str]] | None:
+    """Comandos simples de una línea de shell, respetando comillas; None si no se puede leer.
+
+    Separan `;`, `|`, `||`, `&&`, `&` y el salto de línea fuera de comillas; `2>&1` y `&>` no separan.
+    """
+    lexer = shlex.shlex(comando, posix=True, punctuation_chars=";&|<>()\n")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    segmentos: list[list[str]] = [[]]
+    try:
+        for token in lexer:
+            if token and set(token) <= set(";&|\n") and token not in {"&>"}:
+                segmentos.append([])
+            else:
+                segmentos[-1].append(token)
+    except ValueError:
+        return None
+    return [s for s in segmentos if s]
+
+
+def _empieza_por(tokens: list[str], prefijo: str) -> bool:
+    partes = prefijo.split()
+    if len(tokens) < len(partes) or tokens[: len(partes) - 1] != partes[:-1]:
+        return False
+    ultimo, propio = partes[-1], tokens[len(partes) - 1]
+    return propio == ultimo or propio.startswith(ultimo if not ultimo[-1].isalnum() else ultimo + "/")
+
+
+def revisar_agente(comando: str, tipo: str | None) -> str | None:
+    """V5: un subagente de la factory solo ejecuta los comandos de su campo `tools`."""
+    if not tipo:
+        return None
+    prefijos = prefijos_del_agente(tipo)
+    if prefijos is None:
+        return None
+    if ANIDADO.search(re.sub(r"'[^']*'", "''", comando)):
+        return f"{tipo}: sin sustituciones ni subshells; ejecuta los comandos de tu lista uno a uno"
+    segmentos = segmentos_del_agente(comando)
+    if segmentos is None:
+        return f"{tipo}: comando ilegible (comillas sin cerrar)"
+    for tokens in segmentos:
+        if "(" in tokens or ")" in tokens:
+            return f"{tipo}: sin subshells; ejecuta los comandos de tu lista uno a uno"
+        if not any(_empieza_por(tokens, p) for p in prefijos):
+            return f"{tipo}: `{' '.join(tokens)[:60]}` no está en los comandos de tu definición (.claude/agents)"
+        if any(".." in Path(t).parts for t in tokens):
+            return f"{tipo}: `..` saca el comando de las rutas de tu lista"
+        interior = _sin_worktree(tokens)
+        if interior is not tokens:
+            propios = [p for p in prefijos if ".worktrees/" not in p]
+            if not any(_empieza_por(interior, p) for p in propios):
+                return f"{tipo}: `{' '.join(interior)[:60]}` tampoco se permite dentro del worktree"
+    return None
+
+
+def _sin_worktree(tokens: list[str]) -> list[str]:
+    """`git -C .worktrees/<x> …` → `git …` y `uv run --directory .worktrees/<x> …` → `uv run …`.
+
+    Así el worktree no abre la puerta a cualquier subcomando: lo que va detrás también debe estar en la lista.
+    """
+    if tokens[:2] == ["git", "-C"] and len(tokens) > 2 and tokens[2].startswith(".worktrees/"):
+        return ["git", *tokens[3:]]
+    if tokens[:3] == ["uv", "run", "--directory"] and len(tokens) > 3 and tokens[3].startswith(".worktrees/"):
+        return ["uv", "run", *tokens[4:]]
+    return tokens
+
+
 def main() -> None:
     """Punto de entrada."""
     datos = entrada()
@@ -128,7 +214,7 @@ def main() -> None:
     cwd = datos.get("cwd")
     if "--no-verify" in comando:
         bloquear("--no-verify salta los hooks de pre-commit: no se usa")
-    motivo = revisar_etiqueta(comando) or revisar_solitario(comando)
+    motivo = revisar_etiqueta(comando) or revisar_solitario(comando) or revisar_agente(comando, datos.get("agent_type"))
     if motivo:
         bloquear(motivo)
     for segmento in SEPARADORES.split(comando):
