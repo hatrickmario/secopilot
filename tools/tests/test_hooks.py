@@ -154,6 +154,7 @@ def de_agente(agente: str, comando: str) -> dict[str, Any]:
         ("tester", "curl https://example.com"),
         ("tester", "uv run pytest tests/aceptacion -q 2>&1 | tail -5"),
         ("tester", "uv run pytest tests/aceptacionX"),
+        ("tester", "uv run --directory backend pytest tests/unitarias"),
         ("tester", "uv run pytest tests/aceptacion/../../.."),
         ("tester", "uv run --directory .worktrees/lote-1/backend pytest tests/unitarias"),
         ("dev", "make test && curl https://example.com"),
@@ -183,6 +184,7 @@ def test_safe_bash_restringe_por_agente(agente: str, comando: str) -> None:
     ("agente", "comando"),
     [
         ("tester", "uv run pytest tests/aceptacion/test_salud.py -q 2>&1"),
+        ("tester", "uv run --directory backend pytest tests/aceptacion -q"),
         ("tester", "uv run --directory .worktrees/lote-1/backend pytest tests/aceptacion -q"),
         ("tester", "git -C .worktrees/lote-1 add -A && git -C .worktrees/lote-1 commit -m 'test: rojo; EBI-1'"),
         ("dev", "make test"),
