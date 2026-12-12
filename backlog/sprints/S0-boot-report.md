@@ -28,7 +28,6 @@ del ciclo de sprint. Las validaciones V1 a V10 están en `S0-boot-validaciones.m
 | Orquestación en segundo plano (V1) y reanudar workers (V4) | **No.** Se pasa al plan B y a un worker por historia | ADR-007 §15.4 (#30) |
 | Uso de la ventana de 5 h (V10) | **No.** Lo decide el ingeniero | ADR-007 §15.4 |
 | Run de la historia de salud (tester en rojo, dev en verde, Gate 1 y Gate 2, merge) | Pendiente | — |
-| Close abreviado (archivo de OpenSpec, trazabilidad, PR de cierre) | Pendiente | — |
 
 ## Horas-persona reales
 
@@ -36,7 +35,7 @@ del ciclo de sprint. Las validaciones V1 a V10 están en `S0-boot-validaciones.m
 |---|---|---|
 | Planning de `S0-boot` | Pendiente de MJ | Lo preparó Claude; cuenta el tiempo de MJ al revisar #31 |
 | Run | Pendiente | |
-| Close abreviado | Pendiente | |
+| Close abreviado | Pendiente de MJ | Lo preparó Claude a mano (#40); cuenta el tiempo de MJ al revisarlo |
 
 ## Issues abiertos por controles que fallan
 

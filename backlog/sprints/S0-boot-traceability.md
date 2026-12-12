@@ -15,7 +15,7 @@ habilitaron (#29, #30) o la documentan (#34, #35, #36, #38, #39).
 | Escenario ↔ prueba | Los 3 escenarios de `salud` tienen su prueba con `@pytest.mark.scenario` en `backend/tests/aceptacion/test_salud.py`; `trace` en verde en #37 |
 | Milestone ↔ sprint | `S0-boot` tiene una sola historia (EBI-122). No hay `S0-boot-status.md`: en el plan B con un solo lote, el run se lanzó con `claude -p --agent` y el estado quedó en #37 |
 | Docs vivos ↔ código | `backend/openapi.json` coincide con lo generado (G4 en verde). El README de `backend/src/secopilot/api/` ya describe el módulo. Ningún ADR menciona un componente que haya cambiado |
-| Findings ↔ Triage | No hay `S0-boot-findings.md`. Los cuatro hallazgos del run están en `S0-boot-report.md` y tres se corrigen en #38 |
+| Findings ↔ Triage | `S0-boot-findings.md` recoge los 8 hallazgos no bloqueantes de Gate 2. Todavía no tienen issue `agent-proposed`: se proponen en este PR. Los hallazgos del run están en `S0-boot-report.md`, y #38 corrige tres de ellos |
 
 ## Corregidas
 
@@ -26,10 +26,11 @@ habilitaron (#29, #30) o la documentan (#34, #35, #36, #38, #39).
 
 ## Pendientes
 
-1. **Gate 2 de #37.** El cuerpo de #37 dice que `gate-review` quedaba por correr, y el PR no tiene revisiones. MJ lo fusionó con Gate 1 en
-   verde. Propuesta: registrar en el informe que Gate 2 no corrió en `S0-boot` y correr `gate-review` sobre #37 a posteriori, o
-   aceptarlo como desviación del arranque. Lo decide MJ.
-2. **G6 (`make up`, `make humo`, `make down`)** queda para MJ en su terminal, porque Docker está fuera del sandbox (#29).
+1. **Gate 2 de #37.** Se corrió a posteriori, a petición de MJ: `test-reviewer` aprobado, `design-principles-reviewer` aprobado y
+   `/code-review` (effort low) sin hallazgos. Hay 8 hallazgos no bloqueantes en `S0-boot-findings.md`. Queda como desviación del arranque:
+   Gate 2 debe correr antes del merge, no después.
+2. **G6.** `make up`, `make humo` y `make down` pasaron en el Mac sobre master b8f2402 (5 de 5 comprobaciones, unos 10 s). La sesión de
+   Remote Control no carga la configuración del proyecto, así que el sandbox no intervino.
 3. **Filtro de avisos duplicado.** Las cuatro copias del filtro de `opentelemetry._logs` en las pruebas de #37 sobran cuando se fusione #38.
    Propuesta: quitarlas en la primera historia del Sprint 1 que toque esas pruebas.
 4. **Horas-persona** de MJ para la tabla del informe (#39).
