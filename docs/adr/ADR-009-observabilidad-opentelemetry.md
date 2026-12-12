@@ -137,7 +137,7 @@ flowchart LR
 | Coste | MLflow calcula el coste en el servidor si tiene el extra `genai` **[Doc]**. No se sabe si la imagen lo trae ni si su catálogo incluye Claude, y este ADR no depende de ello. El coste lo calcula `ClienteModelo` con `prompts/precios.yaml` y lo guarda en `llamadas_modelo` y en `secopilot.llm.coste_usd` |
 | Experimentos | Las trazas van al experimento `0` (Default), con la cabecera `x-mlflow-experiment-id: 0` que exige la ingesta OTLP **[Doc]**. Los runs van a `evaluacion-desarrollo`, que el harness crea si no existe |
 | Retención | Ninguna en el MVP. Para vaciarlo, una persona borra el volumen |
-| Máquina de referencia | Las corridas que cuentan se lanzan en el Mac de 32 GB del encargo (consecuencia en §7) |
+| Máquina de referencia | Las corridas que cuentan se lanzan en el Mac M5 Pro de 48 GB, máquina de referencia desde el 12 de diciembre (S0-04, `docs/adr/decisiones-sprint-0.md`; consecuencia en §7) |
 
 ### 4.2 Entornos y exportación
 

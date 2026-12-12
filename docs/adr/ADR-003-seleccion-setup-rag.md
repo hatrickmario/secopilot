@@ -520,7 +520,7 @@ S8 queda como **contingencia** únicamente si una restricción de confidencialid
 | 5 | Medir un pliego completo con llamadas concurrentes a la API | Tiempo por pliego de 600 requisitos medido, no extrapolado |
 | 6 | Ampliar la evaluación a ≥ 100 casos anotados por expertos del dominio, con evaluación humana ciega | Intervalos de confianza para exactitud de cumplimiento y para "cumple" falsos |
 | 7 | Revisión jurídica de datos personales (Ley 1581 de 2012) y de la retención en la API | Dictamen escrito antes de usar datos reales en producción |
-| 8 | Repetir la medición en el equipo de 32 GB | Memoria libre mínima ≥ 10 GB con S5 |
+| 8 | Repetir la medición con el stack completo en la máquina de referencia (Mac M5 Pro de 48 GB desde el 12 de diciembre; hecho en S0-04, `docs/spikes/memoria-32gb.md`) | Memoria libre mínima ≥ 10 GB con S5 |
 
 ## Anexo A. Glosario de métricas
 

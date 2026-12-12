@@ -82,3 +82,14 @@ Fuente: [PRD](../PRD_SECOPilot.md) §7.1, «Composición inicial», y §9, pregu
 | Perfiles | Prueba: el perfil base real y SINT-A. Desarrollo: SINT-B |
 | RUP en desarrollo | PDF sintético `SINT-` con la estructura de los RUP reales de la carpeta local, sin ningún dato real, y su versión escaneada |
 | Congelación | 3 de enero de 2027, al cerrar S7-07 |
+
+## S0-04 · Máquina de referencia: Mac M5 Pro de 48 GB (2026-12-12)
+
+Fuente: [informe del spike S0-04](../spikes/memoria-32gb.md), sección «Decisión del autor».
+
+| Tema | Decisión |
+|---|---|
+| Máquina de referencia | No hay un Mac de 32 GB. Manda el Mac M5 Pro de 48 GB en el que se midieron S0-04 y S0-05. Las corridas que cuentan (evaluación local, HITL-4) se lanzan ahí |
+| Puerta de memoria | Cumplida en esa máquina: 10.17 GB disponibles como mínimo con el stack completo y OCR (≥ 10 GB). No se repite la medición |
+| Margen | Pequeño: se mantiene `OCR_CONCURRENCIA_MAX` = 1 (ADR-008). Si una corrida baja de 10 GB, primero se cierran apps y luego se aplican las opciones del informe (float16, vaciar la caché de MPS, OCR por turnos) |
+| Documentos | ADR-008 §1 y ADR-009 §4.1 citan la nueva máquina. ADR-003 §9 paso 8 queda cumplido con esta medición |
