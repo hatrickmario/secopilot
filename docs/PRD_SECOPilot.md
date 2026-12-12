@@ -4,7 +4,7 @@ Los estados, permisos y reglas de publicación y revisión se detallan en el [fl
 
 | Campo | Valor |
 |---|---|
-| Versión | 1.6-autónoma, 2026-12-11 |
+| Versión | 1.6-autónoma, 2026-12-12 (completada en S0-09 con las decisiones del autor del 11 de diciembre) |
 | Alcance del documento | Documento completo en sí mismo: no depende de ningún otro PRD. Contiene lo necesario para diseñar, construir y evaluar el MVP |
 | Origen | Propuesta del TFM (`Propuesta_TFM_SECOPilot_V1.pdf`), cinco rondas de preguntas con el autor y contraste con 21 procesos reales (sección 12) |
 | Estado | Borrador sin validar con un experto de dominio ni con usuarios |
@@ -17,6 +17,15 @@ Los estados, permisos y reglas de publicación y revisión se detallan en el [fl
 | Hay autorización para enviar al modelo por API los documentos reales del gold set; la anonimización de PII antes del envío se evalúa en un sprint final opcional, si hay capacidad | 8, 9 |
 | La evaluación es reproducible en tres niveles: gold set público versionado (cualquiera, desde un clon limpio), gold set completo verificable con el manifiesto de cada corrida, y gold set anonimizado si la anonimización funciona | 7.1, 7.3 |
 | El gold set usa documentos reales con datos personales. Esos documentos y sus anotaciones solo se guardan en local, en las máquinas del equipo: nunca en el repositorio, en la integración continua ni en servicios compartidos. El repositorio, las pruebas y las demostraciones usan solo documentos públicos y sintéticos (`SINT-`) | 1, 7.1, 7.3, 8, 9 |
+| *S0-09 (2026-12-12).* El equipo de trabajo sigue en el alcance: se listan los perfiles exigidos para verificación humana y, solo si el pliego exige hojas de vida, se ofrece cargarlas y comprobarlas | 2, 5.1, 9, 10 |
+| *S0-09.* Los ponderables se extraen y se clasifican, pero no se valoran | 2, FR-15, 5.2, 9, 10 |
+| *S0-09.* Se comprueba quién firma: un revisor fiscal distinto del registrado o un representante suplente sin autorización | 5.3 |
+| *S0-09.* Quedan fuera del MVP los documentos en otro idioma y la excepción de documentos técnicos no subsanables | 2 |
+| *S0-09.* Los informes de evaluación de las entidades son referencia al anotar, no verdad | 2, 7.1 |
+| *S0-09.* Para el gold set basta un proceso mayoritariamente escaneado. Regla 5 del §7.1 nueva; preanotación con el propio producto, anotación por par con el documento que sustenta el estado, confirmación en bloque de los datos del perfil y un solo perfil base con documentos reales | 7.1 |
+| *S0-09.* Reanálisis tras enviar: una postulación enviada no se modifica; se abre una nueva versión | 3, FR-24, FR-29, 9 |
+| *S0-09.* FR-11 se alinea con FR-32: las evidencias se buscan solo entre los archivos asociados al requisito | FR-11 |
+| *S0-09.* Capacidad: 125 horas humanas (100 firmes y 25 variables), en lugar de «unas 65». Inventario de la carpeta local de procesos | 10, FR-05 |
 
 **Cambios de la versión 1.5** (decisión del autor, 2026-12-09)
 
@@ -137,7 +146,9 @@ SECOPilot recibe los documentos de un proceso de SECOP II y los documentos de un
 | Subasta inversa, concurso de méritos y acuerdos marco | Alcance. Parte de la compra pública de tecnología usa estas vías, lo que limita la representatividad de los resultados |
 | Descarga automática desde SECOP II | El portal exige CAPTCHA; el usuario carga los documentos |
 | Redacción o presentación de la oferta | Fuera del propósito del producto |
-| Informes de evaluación como insumo del análisis | No existen cuando el usuario decide; solo sirven de referencia al anotar el gold set |
+| Informes de evaluación como insumo del análisis | No existen cuando el usuario decide; solo sirven de referencia al anotar el gold set, no como verdad **[Decidido]** |
+| Documentos en otro idioma **[Decidido]** | Alcance: los pliegos y los perfiles del MVP están en español |
+| Excepción de documentos técnicos no subsanables **[Decidido]** | Alcance: el MVP aplica la regla general de subsanabilidad (sección 5.4) y no modela esa excepción |
 
 **Deliberadamente simple en el MVP**
 
@@ -177,6 +188,7 @@ flowchart TD
 1. **Administración.** Ingresa el código del proceso y consulta la ficha recuperada de la fuente oficial de SECOP II. Selecciona el proceso y adjunta los pliegos para crear un borrador privado. Después de la extracción, un agente verifica qué requisitos están respaldados por su fuente. Los que no pueda comprobar quedan pendientes de revisión humana. En el borrador se pueden agregar, retirar o reemplazar documentos, y confirmar o descartar requisitos pendientes de forma individual o en bloque. **Publicar licitación** requiere documentos vigentes, ningún documento en procesamiento o en cola y ningún requisito vigente pendiente. La ficha publicada queda en solo lectura.
 2. **Empresa.** Carga documentos en un repositorio propio y consulta el catálogo de licitaciones publicadas. **Aplicar a esta licitación** abre o recupera un borrador de la empresa para ese proceso. Por requisito, la empresa puede asociar archivos del repositorio o cargar archivos nuevos y asociarlos directamente. Los nuevos archivos quedan también en el repositorio.
 3. **Análisis.** **Confirmar e iniciar análisis** fija los requisitos y vínculos de la postulación y solicita el análisis de las evidencias asociadas. La empresa puede volver a consultar el resultado y su fuente. Los requisitos sin archivos asociados muestran «Sin evidencia». **Reintentar pendientes** vuelve a analizar los requisitos en estado «No analizado».
+4. **Reanálisis tras enviar [Decidido].** Una postulación enviada no se modifica. La empresa abre una **nueva versión**, cambia evidencias y, al confirmar, se reanalizan las categorías cuya evidencia cambió, o todo si lo elige (FR-24, FR-29). Lo que no cambió conserva su estado y su versión de análisis. Los disparadores del lado de la licitación (documentos, presupuesto, fecha de cierre) no aplican después de publicar. «Solo lectura» fija requisitos y evidencias, pero permite confirmar o corregir un estado (FR-21).
 
 **Vistas**. Listado y detalle de licitaciones, formulario de nueva licitación, repositorio de empresa y postulación con evidencias y brechas. Los fallos de lectura de un documento se muestran en el detalle sin invalidar los demás.
 
@@ -194,17 +206,17 @@ Todos son Must salvo indicación. Los identificadores se conservan entre version
 | FR-02 | Cargar documentos del proceso y de la empresa | PDF, DOCX, XLSX y la página HTML del proceso. Sin duplicados por huella. Un ZIP se descomprime y cada archivo se trata como un documento independiente, con la ruta dentro del ZIP como parte de su nombre; un ZIP dentro de otro se descomprime también. RAR, .doc, .xls y .xlsb se rechazan con mensaje, también dentro de un ZIP | Un ZIP con tres archivos válidos y uno inválido produce tres documentos y un aviso con el nombre del inválido | Flujo |
 | FR-03 | Gestionar documentos de la empresa | Cada documento tiene tipo, titular (la empresa o una persona del equipo) y las categorías que puede acreditar; el sistema los propone y el usuario los corrige. Tipos mínimos: acta de constitución, existencia y representación legal, RUT, certificado RUP, balance, PyG, certificado de experiencia o contrato, certificación, página web, catálogo, documento de persona | Cambiar un documento marca como desactualizadas sus categorías | Flujo |
 | FR-04 | Confirmar datos estructurados del perfil | Ningún dato se usa en una regla sin confirmar. Origen visible: extraído del RUP o de otro documento (con su cita), calculado o introducido por el usuario. Incluye los indicadores financieros, los contratos de experiencia (sección 5.3) y el tamaño empresarial. Los datos extraídos del RUP también se confirman | Un dato sin confirmar deja el requisito "Incierto", no "Cumple" ni "No cumple" | H2 |
-| FR-05 | Lectura con calidad por página | Calidad de 0 a 1. Bajo el umbral se marca como "Lectura deficiente". El localizador depende del formato. En PDF se usa página y zona, en DOCX se usa párrafo, fila o referencia de nota, en XLSX se usa hoja y rango y en HTML se usa el numeral del cuestionario o el encabezado. El 17 % de las páginas del dataset son imagen y requieren OCR **[Pliegos]** | Ningún requisito extraído carece de localizador | H1, H3 |
+| FR-05 | Lectura con calidad por página | Calidad de 0 a 1. Bajo el umbral se marca como "Lectura deficiente". El localizador depende del formato. En PDF se usa página y zona, en DOCX se usa párrafo, fila o referencia de nota, en XLSX se usa hoja y rango y en HTML se usa el numeral del cuestionario o el encabezado. El 11 % de las páginas de la carpeta local de procesos son imagen y requieren OCR (556 de 5.051, en 20 procesos; el contraste de la sección 12 dio un 17 % sobre otro conjunto) **[Pliegos]** | Ningún requisito extraído carece de localizador | H1, H3 |
 | FR-06 | Clasificar rol, versión y categorías de cada documento | Rol: pliego o complemento, anexo técnico, formato, estudio previo, adenda, cuestionario, otro. Versión: proyecto, definitivo o única. Además, las categorías de requisito que contiene; las usa el reanálisis por categorías (FR-29). Precedencia en la sección 5.5. El usuario puede cambiar todo. Una adenda cargada en el borrador es un documento vigente y produce requisitos. Avisa si hay reglas para plurales | Un documento marcado "Sustituido" no produce requisitos; un documento con rol "Adenda" cargado en el borrador sí los produce; cada documento muestra su rol, versión, categorías y si está vigente | H1 |
 | FR-07 | Extraer requisitos estructurados | Solo de documentos vigentes. Una obligación verificable por requisito, salvo la experiencia, que es un requisito compuesto (5.3). Texto literal y localizador obligatorios; umbrales, fechas y unidades como valores. Se extrae además si el requisito es subsanable (5.4) | El 100 % de los extraídos tiene cita | H1, H3 |
 | FR-08 | Clasificar por tipo y categoría | Regla de decisión del tipo en la sección 5.1 | Ningún requisito sin tipo o categoría; ambos editables | H1 |
 | FR-09 | Editar, añadir y descartar requisitos | Administración puede revisar los requisitos del borrador, incluidos los validados automáticamente, y agregar los que falten. Todo cambio humano queda atribuido al usuario | Administración puede descartar una propuesta y registrar un requisito faltante con su fuente. El requisito añadido recibe un estado en el siguiente análisis | Flujo, H5 |
 | FR-10 | Contradicciones entre documentos vigentes | Si dos documentos vigentes dan valores distintos para el mismo requisito y la precedencia no lo resuelve, el sistema no elige: "Incierto" con ambas citas | Un requisito contradictorio muestra los dos textos y sus fuentes | H2, H4 |
-| FR-11 | Recuperar evidencias | Solo del repositorio de la empresa; asociación manual permitida | Sin candidatas, el estado es "Sin evidencia", nunca "No cumple" | H2 |
+| FR-11 | Recuperar evidencias | Solo de los archivos que la postulación asocia al requisito (FR-32); asociación manual | Sin candidatas, el estado es "Sin evidencia", nunca "No cumple" | H2 |
 | FR-12 | Validación determinista | Comparación numérica, vigencia por fecha, existencia de documento y experiencia compuesta. Reglas en la sección 5.3 | Mismos datos, mismo resultado; la operación es visible | H2 |
 | FR-13 | Valoración interpretativa | Explicación, citas y confianza; solo se apoya en fragmentos recuperados | "Cumple", "No cumple" e "Insuficiente" llevan cita del requisito y de la evidencia | H2, H3, H4 |
 | FR-14 | Asignar estado | Origen visible: Regla, IA o Usuario. Si regla e IA discrepan, "Incierto" | Cada requisito valorable tiene un estado de cumplimiento y uno de revisión | H2 |
-| FR-15 | Criterios ponderables | Estados propios; sin suma de puntos; los que dependen de la oferta son "No valorable". Los valorables llevan la marca "Debe ir en la oferta" porque no son subsanables | Ningún ponderable aparece como bloqueante | H2 |
+| FR-15 | Criterios ponderables | Se extraen y se clasifican; en el MVP **no se valoran [Decidido]**. Sin suma de puntos. Llevan la marca "Debe ir en la oferta" porque no son subsanables, y sus documentos van a la lista de tareas de la oferta | Ningún ponderable aparece como bloqueante ni recibe estado de cumplimiento | H1 |
 | FR-16 | Especificaciones técnicas | Se extraen y clasifican todas. Si el pliego las acepta con una carta o formato firmado, quedan "No valorable" con motivo "se acepta con carta" **[Pliegos]**. Solo se contrastan las que exigen un soporte con la oferta. En esas, el usuario puede declarar cumplimiento: sigue "Sin evidencia" con la marca "Declarado, sin soporte" | Las declaraciones y las aceptadas con carta tienen contadores propios | H1, H2 |
 | FR-17 | Brechas (como filtro) | Requisitos valorables que no están en "Cumple" u "Obtenible", con criticidad, naturaleza (falta la condición o falta el documento) y qué falta | Orden por criticidad descendente | Flujo |
 | FR-18 | Distribución por estado | Recuentos por estado, tipo y categoría; cobertura de requisitos como cifra secundaria | La suma de recuentos coincide con los requisitos valorables | Flujo |
@@ -212,11 +224,11 @@ Todos son Must salvo indicación. Los identificadores se conservan entre version
 | FR-20 | Pendientes de revisión (como filtro) | Antes de publicar, los requisitos que el agente no pudo validar quedan pendientes. En el análisis de una postulación, se marcan los estados "Incierto" o "No analizado", la lectura deficiente, las brechas bloqueantes y los cambios de evidencia o texto | Administración puede filtrar los pendientes del borrador y la empresa puede identificar los casos que requieren revisión en su análisis | H4, H5 |
 | FR-21 | Confirmar o corregir | Motivo obligatorio al corregir; el valor del usuario es el efectivo; se conserva el del sistema | No se guarda una corrección sin motivo | H5 |
 | FR-22 | Visor de fuente | Toda cita abre el documento en su localizador | La cita abre la página u hoja correcta | H3, H5 |
-| FR-24 | Reanálisis completo | A petición del usuario se repite todo el análisis: lectura, clasificación, extracción y valoración. Los requisitos se emparejan por texto literal y localizador y conservan sus correcciones, marcadas "Revisar de nuevo" si cambió su texto o su evidencia | Un requisito sin cambios en sus fuentes conserva la corrección del usuario | Flujo |
+| FR-24 | Reanálisis completo | A petición del usuario se repite todo el análisis: lectura, clasificación, extracción y valoración. Los requisitos se emparejan por texto literal y localizador y conservan sus correcciones, marcadas "Revisar de nuevo" si cambió su texto o su evidencia. Tras enviar la postulación, el reanálisis se hace sobre una nueva versión (sección 3, paso 4) | Un requisito sin cambios en sus fuentes conserva la corrección del usuario | Flujo |
 | FR-26 | Harness de evaluación | Registra código, modelos, prompts y parámetros; analiza un proceso con varios perfiles | Informe con todas las métricas e intervalos, reproducible | H1–H5 |
 | FR-27 | API | Las operaciones respetan el rol de la sesión autenticada (FR-33) y limitan el acceso de cada empresa a su propio repositorio y postulaciones. La cobertura del portal por el harness sigue pendiente | Dos perfiles contra un mismo proceso dan resultados independientes | H1–H5 |
 | FR-28 | Datos generales mínimos | Se recuperan de SECOP II el nombre, la descripción, la referencia, la entidad, la fase, la fecha de cierre y el presupuesto oficial disponibles. En el borrador, administración puede corroborar y corregir la fecha de cierre y el presupuesto con el expediente. El presupuesto se usa para los umbrales expresados como porcentaje de él | La ficha se completa con los datos informados por la fuente. Cuando falta un dato, la ficha lo indica | H2 |
-| FR-29 | Reanálisis por categorías | Al cargar, cambiar o quitar un documento, el sistema marca como desactualizadas las categorías asociadas a él (FR-03, FR-06) y propone reanalizarlas; el usuario puede añadir o quitar categorías. Solo se reextraen los documentos del proceso que cambiaron. Solo se revaloran los requisitos de las categorías elegidas; el resto conserva su estado. Las correcciones se conservan como en FR-24. Si cambia el presupuesto o la fecha de cierre (FR-28), se marcan todas las categorías | Cambiar el PyG de la empresa marca "financiera"; tras reanalizarla, los requisitos de las demás categorías conservan su estado y su versión de análisis | Flujo |
+| FR-29 | Reanálisis por categorías | Al cargar, cambiar o quitar un documento, el sistema marca como desactualizadas las categorías asociadas a él (FR-03, FR-06) y propone reanalizarlas; el usuario puede añadir o quitar categorías. Solo se reextraen los documentos del proceso que cambiaron. Solo se revaloran los requisitos de las categorías elegidas; el resto conserva su estado. Las correcciones se conservan como en FR-24. Si cambia el presupuesto o la fecha de cierre (FR-28), se marcan todas las categorías; esos disparadores no aplican después de publicar. Tras enviar la postulación, el reanálisis se hace sobre una nueva versión (sección 3, paso 4) | Cambiar el PyG de la empresa marca "financiera"; tras reanalizarla, los requisitos de las demás categorías conservan su estado y su versión de análisis | Flujo |
 | FR-30 | Consultar extracción y validación de la licitación | Después de la extracción, un agente comprueba si la fuente respalda el requisito y sus condiciones. El detalle muestra los documentos, las citas y el estado de revisión de cada propuesta | Una propuesta respaldada se distingue como validada automáticamente. Una propuesta sin respaldo suficiente queda pendiente para administración. Se pueden consultar las fuentes y reintentar lecturas fallidas en el borrador | Flujo |
 | FR-31 | Guardar evidencias por requisito | Una postulación vincula empresa y licitación. Cada vínculo identifica requisito y documento de la misma empresa. Los archivos nuevos también se pueden reutilizar | Al volver a la postulación se conservan sus asociaciones y ninguna empresa puede leer evidencias de otra | Flujo |
 | FR-32 | Enviar para análisis interno | Se fija el conjunto de requisitos y evidencias del borrador. El análisis usa solo archivos asociados y guarda el resultado por requisito | La empresa puede consultar el resultado al volver a iniciar sesión. Un requisito sin archivos muestra «Sin evidencia» | Flujo |
@@ -235,7 +247,7 @@ Los pliegos llaman "habilitante jurídico" a casi todo lo documental **[Pliegos]
 **Equipo de trabajo** (categoría nueva) **[Pliegos]**: perfiles exigidos con título, experiencia y certificaciones personales. Aparece como habilitante y como ponderable.
 
 - La extracción y la clasificación son Must.
-- El contraste con documentos de personas del perfil es Should; sin ellos, el estado es "Sin evidencia".
+- **[Decidido]** Se listan los perfiles exigidos para verificación humana. Solo si el pliego exige hojas de vida se ofrece cargarlas y comprobarlas (Should); sin ellas, el estado es "Sin evidencia".
 - Si el pliego pide los soportes solo al adjudicatario, el requisito es "No valorable" (compromiso de ejecución).
 
 ### 5.2 Estados
@@ -251,7 +263,7 @@ Los pliegos llaman "habilitante jurídico" a casi todo lo documental **[Pliegos]
 | Incierto | El sistema no puede determinarlo | Leer y decidir |
 | No analizado | El análisis falló o no se ha ejecutado | Reintentar |
 
-**Ponderables**: Obtenible, Parcial, No obtenible, Incierto, No analizado.
+**Ponderables**: en el MVP se extraen y se clasifican, sin valorarse **[Decidido]**. Los estados Obtenible, Parcial, No obtenible, Incierto y No analizado quedan para cuando se valoren.
 
 **Revisión** (eje independiente): Sin revisión requerida, Pendiente, Confirmado, Corregido, Revisar de nuevo.
 
@@ -280,6 +292,7 @@ Los "No aplica" y "No valorable" no tienen estado, no generan brechas y no entra
   - **RUP vencido o que no está en firme** en la fecha de referencia **[Supuesto]**. No manda: el documento queda "Insuficiente" (regla de evidencia vencida) y la condición se valora por la vía sin RUP.
   - **Año de la información financiera**. Se usa la del año que el pliego indica, sea la fecha de corte del RUP o el ejercicio de los estados financieros. Si no consta el año o la información es de otro, el indicador queda "Incierto".
   - **Qué trae el certificado**. Los dos RUP de `data/sample/empresas/` son PDF con capa de texto, de 62 y 106 páginas. Declaran la firmeza de la información y traen los indicadores financieros y organizacionales con su fecha de corte. De cada contrato traen el contratante, el valor en SMMLV y los códigos del clasificador de bienes y servicios en el tercer nivel; no traen el objeto ni la fecha de terminación. Es lo observado en dos certificados, no una validación de experto.
+- **Quién firma [Decidido]**. Un documento firmado por un revisor fiscal distinto del registrado, o por un representante legal suplente sin autorización que conste, queda "Insuficiente" (evidencia de otro titular), con la cita de la firma y del registro. Si la firma o el registro no se pueden leer, "Incierto". Es una comparación de nombres y cargos: la hace una regla, no la IA.
 - **Mínima cuantía**: no exige RUP ni indicadores financieros **[Pliegos]**; estas reglas no se ejercitan en esa modalidad.
 - **Umbral como porcentaje del presupuesto oficial** (capital de trabajo, experiencia): se calcula con el presupuesto de FR-28; si falta, "Incierto".
 - **Indicador indeterminado o umbral mal redactado en el pliego**: "Incierto". Las excepciones que el pliego declare (sin gastos de intereses, pasivo corriente cero) se extraen como condición del requisito.
@@ -429,11 +442,11 @@ El gold set público respeta las mismas particiones (desarrollo y prueba) y la m
 Reglas de construcción:
 
 1. Guía de anotación escrita antes de anotar. Incluye la precedencia de la sección 5.5 (se anota el requisito vigente, no el del proyecto; de una adenda cargada se anotan sus requisitos y, si chocan con otro documento vigente, la contradicción) y la separación entre la condición y el documento RUP, con sus dos vías (sección 5.3).
-2. Perfiles con y sin RUP en PDF, construidos con documentos reales públicos y sintéticos (sección 2); al menos un perfil base de cada clase. Variantes controladas por perfil: cumple todo, falta un certificado, indicador bajo el umbral, certificado vencido, evidencia de otro titular, experiencia parcial, contratos sin los códigos UNSPSC exigidos, estados financieros de un año distinto al exigido, RUP vencido o sin firmeza, RUP que no coincide con los estados financieros.
-3. Preanotación con IA permitida; la doble anotación se hace a ciegas, sin ver ninguna salida de modelo.
+2. Perfiles con y sin RUP en PDF, construidos con documentos reales públicos y sintéticos (sección 2); al menos un perfil base de cada clase. **Un solo perfil base lleva documentos reales [Decidido]**; los demás son sintéticos. Variantes controladas por perfil: cumple todo, falta un certificado, indicador bajo el umbral, certificado vencido, evidencia de otro titular, experiencia parcial, contratos sin los códigos UNSPSC exigidos, estados financieros de un año distinto al exigido, RUP vencido o sin firmeza, RUP que no coincide con los estados financieros.
+3. La preanotación es la salida del propio producto, lanzada por una persona **[Decidido]**; la doble anotación se hace a ciegas, sin ver ninguna salida de modelo. El gold anota, por cada par requisito-perfil, el estado esperado y el documento del perfil que lo sustenta. El harness confirma en bloque los datos que el sistema extrajo del perfil e informa aparte de su exactitud.
 4. Doble extracción completa, sin preanotación, de al menos un proceso de prueba.
-5. Perfiles base distintos en desarrollo y en prueba; el conjunto de prueba no se usa para ajustar nada y se congela en una fecha fijada.
-6. Composición **[Pliegos]**: al menos 7 de los 10 procesos son de licitación o selección abreviada, porque la mínima cuantía no tiene ponderables ni indicadores financieros. Al menos 2 mayoritariamente escaneados y 2 con proyecto y definitivo. Tener adendas no excluye un proceso **[Decidido]**: se anota frente a los documentos cargados, adendas incluidas.
+5. Perfiles base distintos en desarrollo y en prueba. La partición de prueba no se usa para ajustar prompts, umbrales ni reglas; se congela en una fecha fijada y se ejecuta una sola vez, en la evaluación final. Los procesos usados en los PoC de los ADR pueden entrar en el gold set: esos PoC eligieron herramientas y no ajustaron el producto. Van a la partición de desarrollo cuando es posible, y el informe declara los que queden en la de prueba **[Decidido]**.
+6. Composición **[Pliegos]**: al menos 7 de los 10 procesos son de licitación o selección abreviada, porque la mínima cuantía no tiene ponderables ni indicadores financieros. Al menos 1 mayoritariamente escaneado **[Decidido]** y 2 con proyecto y definitivo. Tener adendas no excluye un proceso **[Decidido]**: se anota frente a los documentos cargados, adendas incluidas.
    - Ocho procesos de `sample-dataset/` tienen adendas. Hasta la versión 1.5 se reservaban para la versión 2; desde la 1.6 pueden entrar en el gold set:
      - seis con la adenda descargada: CO1.NTC.8183227, 8535114, 8843479, 9287390, 9527165 y 10458495;
      - dos con la adenda publicada solo como mensaje en SECOP II: 8599982 y 8863458.
@@ -523,13 +536,13 @@ Los objetivos numéricos son hipótesis del TFM: no alcanzarlos es un resultado 
 
 **Preguntas abiertas**
 
-Queda por definir qué revisiones o nuevos envíos debe permitir una postulación ya analizada.
+Resuelta en S0-09: una postulación ya analizada no se modifica; la empresa abre una nueva versión para cambiar evidencias y reanalizar (sección 3, paso 4).
 
-1. ¿Se contrasta el equipo de trabajo con documentos de personas (Should) o se deja solo en extracción? Es el mayor coste nuevo de esta versión.
+1. Resuelta en S0-09: el equipo de trabajo se extrae y sus perfiles se listan para verificación humana; las hojas de vida se comprueban solo si el pliego las exige (sección 5.1).
 2. ¿Se acepta "Abierto" como equivalente de "Publicado" en los candidatos?
 3. ¿Qué fecha se fija para congelar el gold set de prueba?
-4. Los ponderables valorables se reducen a certificaciones corporativas y equipo de trabajo. ¿Se mantiene su evaluación con pocos casos?
-5. ¿Cuántas horas adicionales se comprometen?
+4. Resuelta en S0-09: los ponderables se extraen y se clasifican, sin valorarse (FR-15).
+5. Resuelta en S0-09: 125 horas humanas en total, 100 firmes y 25 variables (sección 10).
 7. Resuelta en la versión 1.6: hay autorización para enviar al modelo por API los documentos reales del gold set. En un sprint final opcional, si hay capacidad, se evalúa anonimizar la PII antes de enviarla (sección 8).
 6. Resuelta en la versión 1.4: se separa la condición del documento RUP. Con el RUP en PDF mandan sus datos; sin él, la condición puede dar "Cumple" con la marca "Calculado, no certificado" y el RUP queda como brecha (sección 5.3).
 
@@ -541,11 +554,11 @@ Queda por definir qué revisiones o nuevos envíos debe permitir una postulació
 
 La evaluación de habilitantes y documentos obligatorios no se recorta. Si el plazo no alcanza, se recorta en este orden:
 
-1. Equipo de trabajo: extracción y clasificación, sin contraste con documentos de personas.
-2. Ponderables: extracción y clasificación, sin valoración.
+1. Equipo de trabajo: extracción y lista de perfiles, sin comprobar hojas de vida.
+2. Ponderables: ya están en extracción y clasificación, sin valoración (FR-15); no queda nada que recortar aquí.
 3. Gold set al mínimo defendible (sección 7.1).
 
-**Advertencia de viabilidad.** Hasta la entrega hay unas 65 horas humanas declaradas. Solo el gold set mínimo puede consumir entre 40 y 50; es una estimación sin medir. El piloto de anotación de la sección 9 sirve para medirla antes de comprometer el alcance. La versión 1.3 quita trabajo (adendas) y añade trabajo:
+**Advertencia de viabilidad.** Hasta la entrega hay **125 horas humanas: 100 firmes y 25 variables [Decidido]**. El reparto por sprint y el orden de recorte detallado están en el plan de sprints, no en este documento. Solo el gold set mínimo puede consumir entre 40 y 50; es una estimación sin medir. El piloto de anotación de la sección 9 sirve para medirla antes de comprometer el alcance. La versión 1.3 quita trabajo (adendas) y añade trabajo:
 - descomprimir ZIP y el reanálisis por categorías pasan a Must;
 - los perfiles se construyen con documentos en lugar de un RUP sintético;
 - hay que descargar 8 procesos nuevos.
@@ -583,6 +596,10 @@ La versión 1.4 añade la lectura del RUP en PDF (indicadores, contratos, vigenc
 | D21 | Reanálisis por categorías, según los documentos y metadatos identificados en la carga, además del completo | Decisión del autor |
 | D22 | La ficha se recupera de SECOP II por código y administración adjunta los documentos del proceso | Evitar la transcripción manual de los datos de la licitación |
 | D23 | Un agente valida los requisitos extraídos y deriva a administración los casos pendientes | Concentrar la revisión humana en las propuestas que no se pudieron comprobar |
+| D24 | Ponderables extraídos y clasificados, sin valorar (S0-09) | Pocos casos valorables y alto coste para el tiempo disponible |
+| D25 | Equipo de trabajo: perfiles listados para verificación humana; hojas de vida solo si el pliego las exige (S0-09) | Mantiene la categoría sin el coste de contrastar documentos de personas en todos los procesos |
+| D26 | Quién firma se comprueba con una regla determinista (S0-09) | Es una comparación de nombres y cargos; las reglas van antes que la IA |
+| D27 | Una postulación enviada no se modifica; se reanaliza en una nueva versión (S0-09) | Conserva el resultado enviado y hace trazable cada cambio de evidencia |
 
 **Supuestos por validar**
 

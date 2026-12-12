@@ -2,6 +2,23 @@
 
 Resumen de lo que decidió el Sprint 0 y dónde está escrito. Manda siempre el documento enlazado.
 
+## S0-09 · PRD 1.6 completado con las decisiones del autor (2026-12-12)
+
+Fuente: [PRD](../PRD_SECOPilot.md), tabla «Cambios de la versión 1.6» (filas S0-09), D24 a D27.
+
+| Tema | Decisión |
+|---|---|
+| Precedencia | Si el PRD y un ADR discrepan, manda el PRD, y se revisa en cada sprint planning. Entre ADR, el ADR-007 manda en el proceso y el ADR-008 en el producto |
+| Equipo de trabajo | Se extrae y sus perfiles se listan para verificación humana; las hojas de vida se comprueban solo si el pliego las exige |
+| Ponderables | Se extraen y se clasifican, sin valorarse |
+| Quién firma | Regla determinista en §5.3: revisor fiscal distinto del registrado o suplente sin autorización → «Insuficiente»; ilegible → «Incierto» |
+| Fuera del MVP | Documentos en otro idioma y la excepción de documentos técnicos no subsanables |
+| Informes de las entidades | Referencia al anotar, no verdad |
+| Gold set | Basta un proceso mayoritariamente escaneado; regla 5 del §7.1 nueva; preanotación con el propio producto; un solo perfil base con documentos reales |
+| Reanálisis | Una postulación enviada no se modifica: se abre una nueva versión y se reanaliza lo que cambió o todo |
+| Evidencias (FR-11) | Solo entre los archivos asociados al requisito (FR-32) |
+| Capacidad | 125 horas humanas: 100 firmes y 25 variables |
+
 ## S0-14 · ADR-002, ADR-003 y ADR-007 alineados con las decisiones del autor (2026-12-12)
 
 Fuentes: [ADR-007](ADR-007-agentic-software-factory.md) v1.7 (§6.1, §6.2, §7.3, §10.2, §15.1 y §15.4), [ADR-003](ADR-003-seleccion-setup-rag.md) §2.4 y [ADR-002](ADR-002-seleccion-bd-relacional.md) «Valores de referencia».
