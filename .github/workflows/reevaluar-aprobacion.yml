@@ -1,0 +1,55 @@
+# Relanza los checks de la factory cuando el autor de un PR escribe su «Aprobación en solitario» en un comentario
+# (ADR-007 §5.3.1). Un comentario no dispara `pull_request`, así que si la etiqueta hitl-approved se puso antes que
+# el comentario, protected-diff se quedaba en rojo. Ruta protegida (HITL-3).
+#
+# - Se ejecuta desde master (así funciona `issue_comment`): no ejecuta código del PR ni lee el texto del comentario
+#   en el shell; solo usa números y SHA.
+# - Espera a que termine el último `ci` del PR y relanza solo sus trabajos fallidos. Los checks releen la descripción,
+#   las etiquetas y los comentarios en la API, así que ven el estado actual.
+name: reevaluar-aprobacion
+
+on:
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: reevaluar-aprobacion-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  relanzar:
+    name: relanzar checks
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.user.login == github.event.issue.user.login &&
+      contains(github.event.comment.body, 'solitario')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Relanzar los trabajos fallidos del último ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          sha=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          for _ in $(seq 1 40); do
+            read -r id estado conclusion < <(gh api \
+              "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&event=pull_request&per_page=1" \
+              --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
+            if [ -z "$id" ] || [ "$id" = "null" ]; then
+              echo "::notice::El PR $PR no tiene ejecuciones de ci para $sha."; exit 0
+            fi
+            if [ "$estado" = "completed" ]; then
+              if [ "$conclusion" = "success" ]; then echo "ci ya está en verde."; exit 0; fi
+              gh api -X POST "repos/$REPO/actions/runs/$id/rerun-failed-jobs"
+              echo "Relanzados los trabajos fallidos de la ejecución $id."; exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::La ejecución de ci no terminó en 13 minutos; relánzala a mano."; exit 1
