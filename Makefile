@@ -27,7 +27,7 @@ define pytest_tolerante
 	cd $(BACKEND) && { $(1) || { rc=$$?; if [ $$rc -eq 5 ]; then echo "AVISO: el nivel no tiene pruebas todavía"; else exit $$rc; fi; }; }
 endef
 
-.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia up-observabilidad humo-observabilidad spike-extraccion spike-secop
+.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia up-observabilidad humo-observabilidad spike-extraccion spike-secop spike-memoria
 
 setup:
 	cd $(BACKEND) && uv sync --locked
@@ -107,3 +107,15 @@ spike-extraccion:
 # Spike S0-07: consulta SECOP II (datos.gov.co, p6dx-8zbt) y escribe docs/spikes/secop-ficha.md. Necesita red.
 spike-secop:
 	cd $(BACKEND) && $(UV) python ../spikes/secop/consultar_ficha.py
+
+# Spike S0-04: memoria del stack completo (contenedores, bge-m3, reranker y OCR). Necesita
+# `make up-observabilidad` (incluye MLflow) y SECOPILOT_GOLD_DIR en .env; lo lanza un ingeniero en el Mac.
+# Dependencias solo del spike, fuera del lock.
+SPIKE_MEMORIA_DEPS := --with torch==2.15.0 --with sentence-transformers==6.3.0 --with transformers==5.24.1 \
+	--with psutil==7.2.2 --with pdfplumber==0.11.11
+# OCR en un entorno aparte (PaddlePaddle no entra en el lock del backend); necesita llama-server (llama.cpp).
+SPIKE_OCR_ENTORNO := uv run --no-project --python 3.12 --with paddlepaddle==3.3.1 \
+	--with "paddleocr[doc-parser]==3.8.0" --with pypdfium2==5.15.2
+spike-memoria:
+	cd $(BACKEND) && $(UV) $(SPIKE_MEMORIA_DEPS) python ../spikes/memoria/medir.py \
+		--ocr '$(SPIKE_OCR_ENTORNO) python ../spikes/memoria/ocr_dos_paginas.py'
