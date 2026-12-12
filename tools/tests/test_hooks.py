@@ -143,6 +143,82 @@ def test_safe_bash_deja_pasar(comando: str) -> None:
     assert r.returncode == 0, r.stderr
 
 
+def de_agente(agente: str, comando: str) -> dict[str, Any]:
+    return {**bash(comando), "agent_type": agente}
+
+
+@pytest.mark.parametrize(
+    ("agente", "comando"),
+    [
+        ("tester", "git log --oneline -1"),  # el caso de V5 en el Mac: estaba en la allowlist del proyecto
+        ("tester", "curl https://example.com"),
+        ("tester", "uv run pytest tests/aceptacion -q 2>&1 | tail -5"),
+        ("tester", "uv run pytest tests/aceptacionX"),
+        ("tester", "uv run pytest tests/aceptacion/../../.."),
+        ("tester", "uv run --directory .worktrees/lote-1/backend pytest tests/unitarias"),
+        ("dev", "make test && curl https://example.com"),
+        ("dev", "make test & curl https://example.com"),
+        ("dev", "make test\ncurl https://example.com"),
+        ("dev", "make testx"),
+        ("dev", "uv run pytest $(cat lista)"),
+        ("dev", 'git commit -m "`id`"'),
+        ("dev", "(curl https://example.com)"),
+        ("dev", "FOO=1 make test"),
+        ("dev", "git -C .worktrees/../.. status"),
+        ("dev", "git -C .worktrees/lote-1 push origin EBI-1/salud"),
+        ("dev", "uv run --directory .worktrees/lote-1 bash -c ls"),
+        ("dev", "git commit -m 'sin cerrar"),
+        ("test-reviewer", "git commit -m x"),
+        ("design-principles-reviewer", "make unitarias"),
+    ],
+)
+def test_safe_bash_restringe_por_agente(agente: str, comando: str) -> None:
+    r = hook("safe-bash.py", de_agente(agente, comando), RAIZ)
+
+    assert r.returncode == 2, comando
+    assert agente in r.stderr
+
+
+@pytest.mark.parametrize(
+    ("agente", "comando"),
+    [
+        ("tester", "uv run pytest tests/aceptacion/test_salud.py -q 2>&1"),
+        ("tester", "uv run --directory .worktrees/lote-1/backend pytest tests/aceptacion -q"),
+        ("tester", "git -C .worktrees/lote-1 add -A && git -C .worktrees/lote-1 commit -m 'test: rojo; EBI-1'"),
+        ("dev", "make test"),
+        ("dev", "git commit -m 'feat: salud | `ok` $(no se ejecuta)'"),
+        ("dev", 'git commit -m "linea 1\n\nlinea 2"'),
+        ("dev", "uv run --directory .worktrees/lote-1 python -m secopilot.api.exportar_openapi > /tmp/o.json"),
+        ("dev", "git diff HEAD~1..HEAD --stat"),
+        ("sprint-orchestrator", "git -C .worktrees/lote-1 fetch origin master"),
+        ("sprint-orchestrator", "git -C .worktrees/lote-1 switch -c EBI-1/salud origin/master"),
+        ("sprint-orchestrator", "git -C .worktrees/lote-1 push -u origin EBI-1/salud"),
+        ("traceability-auditor", "gh api repos/o/r/pulls?state=closed"),
+        ("Explore", "git log --oneline"),  # no es un agente de la factory: sin cambios
+        ("general-purpose", "curl https://example.com"),
+    ],
+)
+def test_safe_bash_deja_los_comandos_del_agente(agente: str, comando: str) -> None:
+    r = hook("safe-bash.py", de_agente(agente, comando), RAIZ)
+
+    assert r.returncode == 0, r.stderr
+
+
+def test_cada_agente_de_la_factory_tiene_su_lista() -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("safe_bash", HOOKS / "safe-bash.py")
+    assert spec
+    assert spec.loader
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    for definicion in (RAIZ / ".claude" / "agents").glob("*.md"):
+        nombre = yaml.safe_load(definicion.read_text().split("---")[1])["name"]
+        prefijos = modulo.prefijos_del_agente(nombre)
+        assert prefijos, nombre
+        assert all(p and "*" not in p for p in prefijos), nombre
+
+
 def test_protect_gold(tmp_path: Path) -> None:
     gold = tmp_path / "gold-local"
     gold.mkdir()

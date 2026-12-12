@@ -5,7 +5,7 @@ model: opus
 effort: medium
 memory: project
 maxTurns: 200
-tools: Read, Grep, Glob, Write, Edit, Agent, SendMessage, Bash(git worktree:*), Bash(git fetch:*), Bash(git -C .worktrees/:*), Bash(git push -u origin:*), Bash(gh pr create:*), Bash(gh pr checks:*), Bash(gh pr view:*), Bash(gh pr update-branch:*), Bash(gh pr merge:*), Bash(gh workflow run:*), mcp__Linear__list_issues, mcp__Linear__get_issue, mcp__Linear__save_issue, mcp__Linear__save_comment
+tools: Read, Grep, Glob, Write, Edit, Agent, SendMessage, Bash(git worktree:*), Bash(git fetch:*), Bash(git switch:*), Bash(git -C .worktrees/:*), Bash(git push -u origin:*), Bash(gh pr create:*), Bash(gh pr checks:*), Bash(gh pr view:*), Bash(gh pr update-branch:*), Bash(gh pr merge:*), Bash(gh workflow run:*), mcp__Linear__list_issues, mcp__Linear__get_issue, mcp__Linear__save_issue, mcp__Linear__save_comment
 skills:
   - implement-story
   - gate-review

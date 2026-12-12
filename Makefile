@@ -27,7 +27,7 @@ define pytest_tolerante
 	cd $(BACKEND) && { $(1) || { rc=$$?; if [ $$rc -eq 5 ]; then echo "AVISO: el nivel no tiene pruebas todavía"; else exit $$rc; fi; }; }
 endef
 
-.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia up-observabilidad humo-observabilidad spike-extraccion spike-secop spike-memoria spike-ocr
+.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia up-observabilidad humo-observabilidad proteger-gold spike-extraccion spike-secop spike-memoria spike-ocr
 
 setup:
 	cd $(BACKEND) && uv sync --locked
@@ -76,6 +76,10 @@ auditoria:
 # Pruebas de los scripts de las compuertas (tools/) y de los hooks de .claude/hooks.
 herramientas:
 	cd $(BACKEND) && $(UV) pytest -p no:cacheprovider -c /dev/null --rootdir ../tools ../tools/tests -q
+
+# Aísla la carpeta de SECOPILOT_GOLD_DIR en .claude/settings.local.json: deny y sandbox de Bash (S0-14, V8).
+proteger-gold:
+	python3 tools/proteger_gold.py
 
 up:
 	$(COMPOSE) up -d --wait
