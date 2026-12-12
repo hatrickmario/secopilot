@@ -4,6 +4,10 @@ Generado por `make spike-memoria` (2026-12-11 17:45). Equipo: Apple M5 Pro, **48
 
 Huella física = `phys_footprint` de macOS, que incluye la memoria Metal/MPS (el RSS no la ve, ver `results/memory_probe.txt` del PoC de ADR-003). Muestreo cada 0,5 s.
 
+## Decisión del autor (2026-12-12)
+
+No hay un Mac de 32 GB disponible. El autor fija como **máquina de referencia** este Mac M5 Pro de **48 GB** y da por buena esta medición. Con ella, la puerta del issue se cumple: la memoria disponible mínima fue **10.17 GB** (fase «ocr»), por encima de los 10 GB pedidos, con el stack completo cargado y las apps del ingeniero abiertas (28.90 GB en uso en reposo). El margen es pequeño (0.17 GB), así que se mantiene `OCR_CONCURRENCIA_MAX` = 1 (ADR-008) y el OCR no corre a la vez que las consultas con reranker cuando la máquina va justa. Las estimaciones para 32 GB de la sección siguiente quedan como referencia histórica.
+
 ## Puerta
 
 - Stack completo (suma de picos de huella física: proceso Python, OCR y VM de Docker): **18.05 GB**.

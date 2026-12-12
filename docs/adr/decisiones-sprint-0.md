@@ -57,3 +57,15 @@ Fuente: [ADR-008](ADR-008-backend-api.md) §3.4, §3.5, §3.7, §3.8 y §3.9.
 ### Pendiente
 
 - La consulta a SECOP II (`GET /secop/procesos`): el campo que identifica el proceso y los datos disponibles los fija el spike S0-07 (`docs/spikes/secop-ficha.md`). Si no hay una regla única para localizar los procesos, se abre un issue de decisión antes de S1-03.
+
+## S0-04 · Máquina de referencia: Mac M5 Pro de 48 GB (2026-12-12)
+
+Fuente: [informe del spike S0-04](../spikes/memoria-32gb.md), sección «Decisión del autor».
+
+| Tema | Decisión |
+|---|---|
+| Máquina de referencia | No hay un Mac de 32 GB. Manda el Mac M5 Pro de 48 GB en el que se midieron S0-04 y S0-05. Las corridas que cuentan (evaluación local, HITL-4) se lanzan ahí |
+| Puerta de memoria | Cumplida en esa máquina: 10.17 GB disponibles como mínimo con el stack completo y OCR (≥ 10 GB). No se repite la medición |
+| Margen | Pequeño: se mantiene `OCR_CONCURRENCIA_MAX` = 1 (ADR-008). Si una corrida baja de 10 GB, primero se cierran apps y luego se aplican las opciones del informe (float16, vaciar la caché de MPS, OCR por turnos) |
+| Documentos | ADR-008 §1 y ADR-009 §4.1 citan la nueva máquina. ADR-003 §9 paso 8 queda cumplido con esta medición |
+

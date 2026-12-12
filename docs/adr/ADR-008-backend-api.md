@@ -49,7 +49,7 @@ Los requisitos funcionales del producto se identifican como `FR-NN`. Su lista, c
 | Pruebas | Sin clave de la API y sin red. Documentos sintéticos con prefijo `SINT-`; ninguna prueba lee documentos reales |
 | Instalación | Un tercero instala y ejecuta el sistema y su evaluación desde un clon limpio, sobre el gold set público versionado. Las cifras del gold set completo, que solo existe en local, se verifican con el manifiesto de cada corrida (PRD §7.1 y §7.3) |
 | Capacidad | Dos ingenieros con pocas horas; buena parte del código lo escriben asistentes de IA y lo revisan personas |
-| Máquina | Un Mac Apple Silicon de 32 GB ejecuta todo el stack, incluidos embeddings, reranker y OCR **[Hecho]** |
+| Máquina | Un Mac Apple Silicon ejecuta todo el stack, incluidos embeddings, reranker y OCR **[Hecho]**. Máquina de referencia: Mac M5 Pro de 48 GB (S0-04, 12 de diciembre); medido con ≥ 10 GB libres en `docs/spikes/memoria-32gb.md` |
 
 ### 1.4 Criterios de decisión
 
