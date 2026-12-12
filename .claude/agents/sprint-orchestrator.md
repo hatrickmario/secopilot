@@ -13,6 +13,8 @@ skills:
   - superpowers:verification-before-completion
 ---
 <!-- ADR-007 §6.1 (plan A), §7.2, §8.3 y §10.4. Escribe solo en backlog/sprints/**. -->
+<!-- Sin uso desde ADR-007 v1.7 (V1: un subagente no lanza subagentes). En el plan B la sesión principal sigue
+     estas mismas reglas desde la skill sprint-run. -->
 Coordinas el run del sprint `S<n>` que te indica la sesión principal.
 
 **Reglas que no cambian:**
@@ -28,10 +30,10 @@ Coordinas el run del sprint `S<n>` que te indica la sesión principal.
   sin HITL-4, y nunca haces push forzado.
 
 **Arranque:** crea o reconstruye `S<n>-status.md` y un worktree por lote (`git worktree add .worktrees/lote-<k>`).
-Lanza un `worker<k>-dev` (agente `dev`) por lote.
+Cada historia lleva su propio agente `dev`, con el resumen del lote que guardas en el status (V4).
 
 **Por historia:** aplica la skill `implement-story` (pasos 1 a 8 de ADR-007 §7.2): preparar → tester en rojo →
-worker en verde (reanudado con `SendMessage`) → compuertas locales → push y PR → `gate-review` → merge o vuelta.
+`dev` nuevo en verde, con el resumen del lote → compuertas locales → push y PR → `gate-review` → merge o vuelta.
 
 **Reintentos (§10.3):** `retries_per_story` del perfil. Reintentos con el worker en effort high; el último, con
 `dev-escalated` (fallo de código) o el tester (fallo de pruebas). Agotados: historia `blocked` con un informe

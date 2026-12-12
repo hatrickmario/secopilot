@@ -10,8 +10,10 @@ Historia `$ARGUMENTS`.
    `origin/master`. Mueve el issue a *In Progress*. Fila en `S<n>-status.md`: `in-progress`, intento 1.
 2. **Rojo.** Lanza el agente `tester` con el worktree, el issue y el change. Comprueba en su mensaje final que al
    menos una prueba nueva falla por una aserción y que su commit lleva `Role: tester` y `Red-Evidence:`.
-3. **Verde.** Reanuda con `SendMessage` el worker del lote (el agente `dev` de ese lote) con la historia. Si es la
-   primera del lote, lánzalo. Tras `worker_context_reset_stories` historias, lanza uno nuevo con un resumen del lote.
+3. **Verde.** Lanza un agente `dev` **nuevo** para esta historia (V4: no se puede reanudar un worker). Pásale el
+   worktree, el issue, el change y el **resumen del lote** de `S<n>-status.md`: por cada historia anterior del
+   lote, sus commits, las decisiones que tomó y los hallazgos que afectan a las siguientes. Al terminar la historia,
+   añade la suya a ese resumen.
 4. **Compuertas locales.** El worker termina con `make test` en verde y su bloque `## Resultado`. Si es
    `needs-recording`: historia `awaiting-human`, petición con `run-ai-eval`, y el lote espera.
 5. **PR.** `git -C .worktrees/lote-<k> push -u origin <rama>` y `gh pr create` con el `Red-Evidence` en la
@@ -23,7 +25,7 @@ Historia `$ARGUMENTS`.
    repite Gate 1 (Gate 2 solo si cambió el Contact set). Después `gh pr merge --squash`, issue a *Done* con los
    enlaces al PR y al run de CI, status `merged`, y siguiente historia del lote. Si el PR toca rutas protegidas o
    `ai_sensitive_paths`, no lo fusionas: lo fusiona el aprobador.
-8. **Si algo falla:** fallo en las pruebas → vuelve al `tester`; fallo en el código → vuelve al worker. Cuenta el
+8. **Si algo falla:** fallo en las pruebas → vuelve al `tester`; fallo en el código → un `dev` nuevo con el resumen del lote y el fallo. Cuenta el
    intento (§10.3): reintentos con effort high; el último, `dev-escalated` o el tester; agotados, `blocked` con un
    informe (qué se intentó, evidencia y una pregunta concreta). Nunca reintentes una prueba intermitente hasta que
    salga verde: cuenta como fallo.
