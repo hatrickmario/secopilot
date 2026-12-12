@@ -35,7 +35,11 @@ Los hooks solo usan la biblioteca estándar de `python3` y leen `.factory/profil
        "enabled": true,
        "failIfUnavailable": true,
        "allowUnsandboxedCommands": false,
-       "filesystem": { "denyRead": ["/ruta/absoluta/del/gold"] }
+       "filesystem": {
+         "denyRead": ["/ruta/absoluta/del/gold"],
+         "allowRead": ["./.env.example"],
+         "allowWrite": ["~/.cache/uv"]
+       }
      }
    }
    ```
@@ -47,9 +51,11 @@ Los hooks solo usan la biblioteca estándar de `python3` y leen `.factory/profil
      Python no llegan al hook, pero el sistema operativo les niega la lectura.
    - `failIfUnavailable`: si el sandbox no arranca, Claude Code no arranca (si no, los comandos correrían sin él).
    - `allowUnsandboxedCommands: false`: Claude no puede repetir un comando fallido fuera del sandbox.
-   - Efectos: el sandbox hereda las reglas `deny` de lectura, así que `Read(./.env.*)` deja `.env.example` ilegible
-     para Bash (léelo con `git show HEAD:.env.example`) y `eval/gold-publico/` no se lista. `docker compose`
-     (`make up`, `make humo`) puede no funcionar dentro del sandbox: lánzalo tú con `!make up` o desde tu terminal.
+   - El sandbox hereda las reglas `deny` de lectura. `allowRead` devuelve `.env.example`, y el `Makefile` usa
+     `.env.example` cuando no puede leer `.env`: dentro del sandbox, los agentes nunca ven tus credenciales.
+     `allowWrite` deja a `uv` usar su caché. `eval/gold-publico/` sigue sin listarse, también para `git status`.
+   - **Docker queda fuera del sandbox a propósito:** con el socket, un agente podría montar el gold set en un
+     contenedor y leerlo. `make up`, `make humo` y `make down` los lanzas tú (`!make up` o tu terminal) o la CI.
 
    El hook `protect-gold` sigue como primera línea: bloquea cualquier llamada que mencione la carpeta,
    `eval/gold-publico/`, los patrones de nombre del perfil o la variable `SECOPILOT_GOLD_DIR`. En Linux el sandbox

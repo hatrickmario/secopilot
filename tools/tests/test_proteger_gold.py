@@ -30,7 +30,7 @@ def test_escribe_deny_y_sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         "enabled": True,
         "failIfUnavailable": True,
         "allowUnsandboxedCommands": False,
-        "filesystem": {"denyRead": [ruta]},
+        "filesystem": {"denyRead": [ruta], "allowRead": ["./.env.example"], "allowWrite": ["~/.cache/uv"]},
     }
 
 
@@ -56,7 +56,7 @@ def test_conserva_lo_que_hay_y_no_duplica(tmp_path: Path, monkeypatch: pytest.Mo
     assert datos["permissions"]["deny"][0] == "Read(./secreto)"
     assert len(datos["permissions"]["deny"]) == 6
     assert datos["permissions"]["allow"] == ["Bash(ls:*)"]
-    assert datos["sandbox"]["filesystem"]["allowWrite"] == ["~/.cache/sint"]
+    assert datos["sandbox"]["filesystem"]["allowWrite"] == ["~/.cache/sint", "~/.cache/uv"]
     assert datos["sandbox"]["filesystem"]["denyRead"] == [gold.resolve().as_posix()]
     assert datos["hooks"] == {"PreToolUse": []}
 

@@ -5,7 +5,10 @@ Escribe en `.claude/settings.local.json` (no se versiona) el bloque que aísla l
 - reglas `deny` de Read, Grep, Glob, Edit y Write sobre la carpeta, para las herramientas de archivos de Claude Code,
   que corren fuera del sandbox;
 - el sandbox de Bash con `filesystem.denyRead` sobre la carpeta, `failIfUnavailable` (sin sandbox Claude Code no
-  arranca) y `allowUnsandboxedCommands: false` (Claude no puede repetir un comando fuera del sandbox).
+  arranca) y `allowUnsandboxedCommands: false` (Claude no puede repetir un comando fuera del sandbox);
+- lo mínimo para trabajar dentro del sandbox (tercera pasada en el Mac): leer `.env.example` y escribir en la caché
+  de uv. Docker queda fuera a propósito: con el socket, un agente podría montar el gold set en un contenedor.
+  `make up`, `make humo` y `make down` los lanza una persona (`!make up`) o la CI.
 
 Conserva lo demás que ya tenga el archivo y no duplica entradas. Se ejecuta con `make proteger-gold`, que carga
 `SECOPILOT_GOLD_DIR` desde `.env`. No lee ni lista la carpeta: solo comprueba que es una ruta absoluta que existe.
@@ -34,7 +37,13 @@ def bloque(carpeta: Path) -> dict[str, Any]:
             "enabled": True,
             "failIfUnavailable": True,
             "allowUnsandboxedCommands": False,
-            "filesystem": {"denyRead": [carpeta.as_posix()]},
+            "filesystem": {
+                "denyRead": [carpeta.as_posix()],
+                # El sandbox hereda `Read(./.env.*)` de settings.json, que también tapa .env.example (make lo lee).
+                "allowRead": ["./.env.example"],
+                # Caché de uv: sin ella `uv run` no puede tomar su cerrojo.
+                "allowWrite": ["~/.cache/uv"],
+            },
         },
     }
 
