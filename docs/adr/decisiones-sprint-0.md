@@ -58,6 +58,18 @@ Fuente: [ADR-008](ADR-008-backend-api.md) §3.4, §3.5, §3.7, §3.8 y §3.9.
 
 - La consulta a SECOP II (`GET /secop/procesos`): el campo que identifica el proceso y los datos disponibles los fija el spike S0-07 (`docs/spikes/secop-ficha.md`). Si no hay una regla única para localizar los procesos, se abre un issue de decisión antes de S1-03.
 
+## S0-10 · DoR y DoD versión 1 (2026-12-12)
+
+Fuente: [`docs/proceso/dor-dod.md`](../proceso/dor-dod.md) versión 1.
+
+| Tema | Decisión |
+|---|---|
+| Estimación de historias (DoR, punto 7) | Puntos Fibonacci (1, 2, 3, 5, 8, 13), que integran complejidad, esfuerzo e incertidumbre. No se estima en tiempo. Una historia de 13 se divide antes del run. Al principio los propone el agente del planning y los confirma el ingeniero |
+| Calibración | Sprints 1 y 2, con una historia de referencia por valor; se revisa en el close del Sprint 2 |
+| Features | Talla de camiseta (XS a XL), en una etiqueta `talla:*` de Linear |
+| Horas humanas | Se miden en cada close frente a la capacidad de 125 h; no se estiman por issue |
+| DoD | Una por tipo: historia de código, historia con IA, factory o documentación, anotación, spike, decisión, planning, close y sprint, cada una con su forma de comprobarla |
+
 ## S0-11 · Composición y congelación del gold set (2026-12-12)
 
 Fuente: [PRD](../PRD_SECOPilot.md) §7.1, «Composición inicial», y §9, pregunta 3.

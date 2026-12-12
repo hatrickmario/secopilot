@@ -23,7 +23,8 @@ Planning del sprint `S$ARGUMENTS`. Trabajas con el ingeniero, en el checkout pri
 8. **Plan de lotes** en `S$ARGUMENTS-plan.md`: agrupa por dependencias, archivos, contratos, migraciones, rutas
    de IA y `uv.lock` compartidos (§8.2); ordena cada lote; declara las dependencias entre lotes que no se puedan
    evitar. Asigna `max_parallel_devs` como máximo de lotes en paralelo.
-9. **DoR** de cada issue (los 9 puntos de ADR-007 §7.1), incluida la **lectura en frío**: lanza un subagente
+9. **DoR** de cada issue (los 9 puntos de ADR-007 §7.1; el punto 7, estimación en puntos Fibonacci, en
+   `docs/proceso/dor-dod.md`), incluida la **lectura en frío**: lanza un subagente
    nuevo, sin este contexto, que lea el issue y su change y devuelva sus preguntas. Escribe las respuestas en el
    issue (como comentario) y el resultado por issue en el plan. Ningún issue sin DoR entra al run.
 10. **HITL-1:** commit con `Linear:` de cada issue, push de `planning/S$ARGUMENTS` y PR. Dile al ingeniero que el
