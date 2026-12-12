@@ -75,8 +75,9 @@ alternativa en el ADR:
   invertidas ni subshells, sin `..`, y lo que va detrás de `git -C .worktrees/<lote>` o de
   `uv run --directory .worktrees/<lote>` también debe estar en su lista. La sesión principal y los agentes que no son
   de la factory no cambian.
-- **V6:** los permisos `Bash(git -C .worktrees/:*)` y `Bash(uv run --directory .worktrees/:*)` asumen que los
-  agentes pasan la ruta del worktree a cada comando.
+- **V6:** los permisos `Bash(git -C .worktrees/*)` y `Bash(uv run --directory .worktrees/*)` asumen que los
+  agentes pasan la ruta del worktree a cada comando. Van sin `:`: `Bash(x/:*)` equivale a `Bash(x/ *)`, que exige
+  un espacio tras la barra y no casaba con `.worktrees/lote-1` (visto en S0-boot).
 - **V8 (resuelto en S0-14):** las reglas `deny` y el hook no bastan contra rutas construidas en Bash; la garantía es
   el sandbox de Bash que escribe `make proteger-gold` (punto 2 de arriba).
 - `protect-linear` asume los nombres de herramientas del MCP de Linear (`save_issue`, `delete_*`). Si cambian, el

@@ -5,7 +5,7 @@ model: sonnet
 effort: medium
 permissionMode: acceptEdits
 maxTurns: 80
-tools: Read, Edit, Write, Grep, Glob, Bash(make estatico:*), Bash(make unitarias:*), Bash(make contrato:*), Bash(make test:*), Bash(uv run pytest:*), Bash(uv add:*), Bash(uv run python -m secopilot.api.exportar_openapi:*), Bash(git add:*), Bash(git commit:*), Bash(git status:*), Bash(git diff:*), Bash(git -C .worktrees/:*), Bash(uv run --directory .worktrees/:*)
+tools: Read, Edit, Write, Grep, Glob, Bash(make estatico:*), Bash(make unitarias:*), Bash(make contrato:*), Bash(make test:*), Bash(uv run pytest:*), Bash(uv add:*), Bash(uv run python -m secopilot.api.exportar_openapi:*), Bash(git add:*), Bash(git commit:*), Bash(git status:*), Bash(git diff:*), Bash(git -C .worktrees/*), Bash(uv run --directory .worktrees/*)
 disallowedTools: Agent
 skills:
   - sync-contracts

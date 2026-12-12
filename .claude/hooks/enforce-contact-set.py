@@ -3,8 +3,9 @@
 
 Para rutas dentro de `.worktrees/<lote>/`: ruta → worktree → rama `<LINEAR-ID>/<change-id>` → change presente en
 `master` → bloque `## Contact set` de su `tasks.md`. Además del Contact set se permiten
-`backend/tests/unitarias/**` y `backend/tests/aceptacion/**` (salvo `requisitos.yaml`), y `backend/openapi.json`
-si `## Contracts changed` no es `none`.
+`backend/tests/unitarias/**` y `backend/tests/aceptacion/**` (salvo `requisitos.yaml`), `backend/openapi.json`
+si `## Contracts changed` no es `none`, y el `tasks.md` del propio change para marcar las tareas hechas. El Contact set
+se lee siempre del `tasks.md` de `master`, así que editar la copia del worktree no amplía el alcance.
 
 Si la entrada del hook trae el tipo de agente (validación V2): el tester solo escribe en
 `backend/tests/aceptacion/**` y el dev nunca escribe ahí.
@@ -44,9 +45,9 @@ def bloque(tasks: str, titulo: str) -> list[str]:
     return lineas
 
 
-def permitidas(tasks: str) -> list[str]:
+def permitidas(tasks: str, change: str) -> list[str]:
     """Globs que puede escribir el dev de esta historia."""
-    globs = bloque(tasks, "Contact set") + UNITARIAS + ACEPTACION
+    globs = [*bloque(tasks, "Contact set"), *UNITARIAS, *ACEPTACION, f"openspec/changes/{change}/tasks.md"]
     contratos = [c.lower() for c in bloque(tasks, "Contracts changed")]
     if contratos and contratos != ["none"]:
         globs.append("backend/openapi.json")
@@ -81,7 +82,7 @@ def main() -> None:
         bloquear(f"el tester solo escribe en backend/tests/aceptacion/**, no en {relativa}")
     if agente.startswith("dev") and coincide(relativa, ACEPTACION):
         bloquear("las pruebas de aceptación las escribe el tester; el dev no las modifica (§6.3)")
-    if not coincide(relativa, permitidas(tasks)):
+    if not coincide(relativa, permitidas(tasks, change)):
         bloquear(
             f"{relativa} está fuera del Contact set del change `{change}`. Si hace falta, anótalo como hallazgo "
             "en lugar de ampliar el alcance."
