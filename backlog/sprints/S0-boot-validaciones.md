@@ -70,6 +70,14 @@ Qué se hace: el bloque `sandbox` no se deja activo en el Mac hasta que S0-14 re
 aplicar con `make proteger-gold`). Quedan activas las reglas `deny` sobre el gold set y `protect-gold`; V8 depende de
 ellas y de los permisos, como en la segunda pasada.
 
+**Repetición con daf046c (2026-12-12):** dentro del sandbox ya funcionan `make herramientas` y `make test` (125 en
+verde; `make test` completo con ruff, mypy, import-linter y cobertura), `uv run pytest tests/aceptacion` desde
+`backend/` (sin pruebas todavía) y `git status` (solo avisa de que no puede leer `eval/gold-publico/`). V5 y V8 siguen
+pasando con la carpeta señuelo. El `uv run pytest tests/aceptacion -q` del `tester` falla si se lanza desde la raíz
+(«Failed to spawn: pytest»), porque el comando asume `backend/` como directorio. El sandbox queda **activo** en el Mac
+con `denyRead` sobre `data/raw` y `data/sample`. Docker sigue fuera: `make up`, `make humo` y `make down` los lanza una
+persona o la CI.
+
 ## Cómo repetir V2 en el Mac
 
 1. Añade en `.claude/settings.local.json` un hook `PreToolUse` con matcher `*` que guarde la entrada:
