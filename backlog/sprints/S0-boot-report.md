@@ -1,7 +1,7 @@
 # S0-boot · Informe (borrador)
 
-> **Borrador.** Lo completan el run y el close abreviado de `S0-boot` (historia EBI-122, PR de planning #31). Faltan
-> esas dos filas de la tabla de controles y las horas reales.
+> **Borrador.** El run de `S0-boot` ya corrió (historia EBI-122, PR #37). Faltan Gate 2, el merge, el close abreviado
+> y las horas de MJ.
 
 Criterio de S0-03 (EBI-40): qué controles detuvieron lo que dicen detener y cuáles no, y las horas-persona reales
 del ciclo de sprint. Las validaciones V1 a V10 están en `S0-boot-validaciones.md` y su resultado, en ADR-007 §15.4.
@@ -24,10 +24,16 @@ del ciclo de sprint. Las validaciones V1 a V10 están en `S0-boot-validaciones.m
 | Campo `tools` de los agentes (V5) | **No.** No restringe Bash | `S0-boot-validaciones.md`, primera y segunda pasada |
 | `safe-bash` por `agent_type` (V5, S0-14) | Sí, en el Mac | Tercera pasada, #29 |
 | `protect-gold` y reglas `deny` (V8) | En parte: no ven rutas construidas en Bash | Primera y segunda pasada |
-| Sandbox de Bash con `denyRead` (V8, S0-14) | Sí, en el Mac. Rompía make, uv y pytest; arreglado en #29 (daf046c), pendiente de repetir | Tercera pasada, #29 |
+| Sandbox de Bash con `denyRead` (V8, S0-14) | Sí, en el Mac. Rompía make, uv y pytest; arreglado y repetido en #29 (51206db) | Tercera pasada, #29 |
 | Orquestación en segundo plano (V1) y reanudar workers (V4) | **No.** Se pasa al plan B y a un worker por historia | ADR-007 §15.4 (#30) |
 | Uso de la ventana de 5 h (V10) | **No.** Lo decide el ingeniero | ADR-007 §15.4 |
-| Run de la historia de salud (tester en rojo, dev en verde, Gate 1 y Gate 2, merge) | Pendiente | — |
+| Run de la historia de salud: tester en rojo y dev en verde | Sí. El tester dejó el rojo en 93c226d y el dev lo puso en verde en 3 commits; `make test` y `make estatico` pasan | #37 |
+| Run de la historia de salud: Gate 1 | Sí. Toda la CI en verde | #37 |
+| Run de la historia de salud: Gate 2 y merge | Pendiente de MJ | #37 |
+| Permisos `Bash(… .worktrees/:*)` (V6) | **No.** Exigían un espacio tras la barra y no casaban con `.worktrees/lote-1` | Run de #37; corregido en #38 |
+| `enforce-contact-set` frente a `tasks.md` | **De más.** Impedía al dev marcar sus tareas, como pide `dev.md` | Run de #37; corregido en #38 |
+| `filterwarnings = error` de pytest | **De más.** Convertía en error un aviso de obsolescencia que provoca FastAPI; el dev repitió el filtro en cuatro pruebas | Run de #37; corregido en #38 |
+| Agentes de la factory en una sesión de Remote Control | **No cargaban.** Se lanzaron con `claude -p --agent` | Run de #37; queda como paso documentado |
 | Close abreviado (archivo de OpenSpec, trazabilidad, PR de cierre) | Pendiente | — |
 
 ## Horas-persona reales
@@ -35,10 +41,12 @@ del ciclo de sprint. Las validaciones V1 a V10 están en `S0-boot-validaciones.m
 | Fase | Horas | Nota |
 |---|---|---|
 | Planning de `S0-boot` | Pendiente de MJ | Lo preparó Claude; cuenta el tiempo de MJ al revisar #31 |
-| Run | Pendiente | |
+| Run | Pendiente de MJ | Unos 7 minutos de reloj (9:40 a 9:47, hora de Colombia, 12-dic) desde el lanzamiento hasta el PR #37 |
 | Close abreviado | Pendiente | |
 
 ## Issues abiertos por controles que fallan
 
-Ninguno. Los fallos de V1, V4, V5, V8 y V10 tienen su alternativa en ADR-007 v1.7 (S0-14, #29 y #30). La puerta de
-salida (S0-12) decide si alguno bloquea el Sprint 1.
+Ninguno. Los fallos de V1, V4, V5, V8 y V10 tienen su alternativa en ADR-007 v1.7 (S0-14, #29 y #30), y los tres
+del run de `S0-boot` se corrigen en #38. Que los agentes no carguen en Remote Control no depende del repositorio:
+mientras tanto, el run se lanza con `claude -p --agent <nombre>`. La puerta de salida (S0-12) decide si alguno
+bloquea el Sprint 1.
