@@ -1,0 +1,48 @@
+{
+  "components": {
+    "schemas": {
+      "Salud": {
+        "description": "Estado del proceso del API.",
+        "properties": {
+          "estado": {
+            "const": "ok",
+            "title": "Estado",
+            "type": "string"
+          }
+        },
+        "required": [
+          "estado"
+        ],
+        "title": "Salud",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "SECOPilot",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/salud": {
+      "get": {
+        "description": "Responde sin sesión mientras el proceso atienda peticiones.",
+        "operationId": "salud_api_v1_salud_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Salud"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Salud del API",
+        "x-perfil": "publico"
+      }
+    }
+  }
+}
