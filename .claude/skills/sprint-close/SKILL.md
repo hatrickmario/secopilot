@@ -22,6 +22,7 @@ Entrada: `S$ARGUMENTS-status.md`, `-findings.md`, `-lessons.md` y la CI de `mast
 8. **Archivar en OpenSpec** los changes con código fusionado, escenarios en verde y sin excepciones abiertas
    (`/openspec-verify` → `/openspec-archive`).
 9. **Trazabilidad:** lanza el agente `traceability-auditor` (skill `traceability-audit`).
-10. **PR de cierre** con los archivos del sprint, los documentos vivos, el archivo de OpenSpec y los cambios de
+10. **DoD del sprint** (`docs/proceso/dor-dod.md`): puntos estimados frente a lo ocurrido y horas humanas reales
+    en el informe. **PR de cierre** con los archivos del sprint, los documentos vivos, el archivo de OpenSpec y los cambios de
     proceso. Lo revisa y fusiona el **otro** ingeniero con `hitl-approved`. Publica `S$ARGUMENTS-report.md` en
     el milestone de Linear, con las métricas de §13.
