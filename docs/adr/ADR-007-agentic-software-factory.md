@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Estado | **Aceptado** |
-| Versión | 1.5 (2026-12-11). Definición de listo (DoR) en el sprint planning (§7.1). v1.4 (2026-12-11): Reparto de modelos y effort revisado y reglas de operación por ventana de 5 h (§6.4, §10.3, §10.4). v1.3 (2026-12-11): concilia la factory con ADR-008 (§8.5). v1.2 (2026-12-11): Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
+| Versión | 1.6 (2026-12-11). Excepción de aprobación en solitario para cuando solo trabaja un ingeniero (§5.3.1). v1.5 (2026-12-11): Definición de listo (DoR) en el sprint planning (§7.1). v1.4 (2026-12-11): Reparto de modelos y effort revisado y reglas de operación por ventana de 5 h (§6.4, §10.3, §10.4). v1.3 (2026-12-11): concilia la factory con ADR-008 (§8.5). v1.2 (2026-12-11): Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
 | Decisores | Los dos ingenieros del equipo del TFM. Comparten los papeles de Product Owner y Tech Lead |
 | Alcance | Factory genérica y reutilizable. El MVP «gap analysis de pliegos» es su primera instancia (§14). |
 | Implementación | **Ninguna todavía.** La factory se construye en el **Sprint 0** del proyecto, siguiendo §15. Este ADR contiene lo necesario para construirla. |
@@ -128,6 +128,25 @@ Mitigaciones que se mantienen como primera línea:
 **Riesgo residual:** en Linear no se distingue al agente del lanzador. Se acepta y lo cubre la auditoría de trazabilidad.
 
 **Evolución prevista:** dar a los agentes una identidad propia (GitHub App o usuario bot). Así cualquiera de los dos ingenieros podría aprobar con una revisión real de GitHub (§16).
+
+#### 5.3.1 Excepción: aprobación en solitario
+
+Cuando solo trabaja un ingeniero, exigir al segundo bloquea los PR con rutas protegidas. Para ese caso, el autor puede aprobar su propio PR si se cumplen las tres condiciones:
+
+1. El perfil de la **rama base** la habilita: `hitl_solo.habilitado: true` en `.factory/profile.yaml`, y el login del autor está en `hitl_solo.ingenieros`. Activarla o desactivarla es un cambio protegido.
+2. El autor pone él mismo la etiqueta `hitl-approved`.
+3. El cuerpo del PR, o un comentario del propio autor, empieza un bloque con «Aprobación en solitario» (con o sin `## `) seguido del motivo, de al menos 20 caracteres. Da igual el orden entre la etiqueta y el comentario. Un comentario del autor que contiene «solitario» dispara el flujo `reevaluar-aprobacion`, que relanza los trabajos fallidos del último `ci` del PR. Los checks releen la descripción, las etiquetas y los comentarios en la API, no en la foto del evento.
+
+Con eso, `protected-diff`, `ai-evidence` y `trace` aceptan la etiqueta, dejan un aviso en la CI y el motivo queda en el PR.
+
+Por qué es trazable: la etiqueta, quién la puso y el motivo quedan en el PR. El `traceability-auditor` lista en el close los PR aprobados en solitario, y el otro ingeniero los revisa después.
+
+Riesgo: los agentes actúan con la identidad del autor, así que la CI no puede distinguirlos. Lo cubre el hook `safe-bash`, que bloquea que un agente añada la etiqueta o escriba la sección. Es una primera línea, como en el resto de §5.3. Por eso la excepción es para el trabajo del ingeniero en el checkout principal, no para el run.
+
+Alternativas descartadas:
+- Quitar `protected-diff` mientras trabaja uno solo: pierde el registro de quién aprobó qué.
+- Una etiqueta distinta (`hitl-solo`): duplica la regla en todos los checks, y el motivo escrito ya distingue el caso.
+- Una revisión de GitHub: GitHub no deja que el autor apruebe su propio PR.
 
 ### 5.4 Escalado
 
@@ -333,7 +352,7 @@ Objetivo: que **Linear, GitHub, OpenSpec y la documentación cuenten la misma hi
 | Milestone ↔ sprint | Issues del milestone que no figuran en el status, o al revés |
 | Docs vivos ↔ código | README, C4 o ADRs que mencionan componentes, contratos o comandos que cambiaron o ya no existen |
 | Findings ↔ Triage | Hallazgos sin issue `agent-proposed`, o issues `agent-proposed` sin hallazgo de origen |
-| Aprobaciones | PRs con `hitl-approved` en el sprint y quién puso la etiqueta; marca los que la recibieron del propio autor (§5.3) |
+| Aprobaciones | PRs con `hitl-approved` en el sprint y quién puso la etiqueta; marca los que la recibieron del propio autor y su motivo de aprobación en solitario (§5.3.1) |
 
 **Corrige por su cuenta** solo estados y enlaces de Linear que contradicen un PR fusionado. Nunca saca issues de *Triage*.
 
@@ -401,7 +420,7 @@ Los hooks y los checks de CI se construyen sobre estas convenciones; la skill `b
 | Prueba ↔ escenario y FR | Cada prueba de aceptación lleva **dos marcadores**: `@pytest.mark.fr("FR-NN")` (ADR-008, trazabilidad con el PRD en G4) y `@pytest.mark.scenario("<change-id>:<slug-del-escenario>")` (trazabilidad con OpenSpec en `trace`). El slug es el título del `#### Scenario:` en minúsculas y con guiones. `scenario` se registra en `pytest.ini`, que usa `--strict-markers`. |
 | Contrato de la API | `backend/openapi.json`, generado desde los esquemas de `secopilot.contrato` y regenerado con `sync-contracts` (ADR-008, G4) |
 | Líneas base | Cobertura: no hay línea base; es bloqueante el 100 % de ramas en `dominio/` (ADR-008 §5.3). Gold set: `eval/linea-base.json`, versionado, solo con métricas agregadas. Lo actualiza la persona en HITL-4 cuando acepta un cambio de nivel. |
-| Aprobación humana | Etiqueta de GitHub `hitl-approved`, válida solo si la pone alguien distinto del autor del PR (§5.3) |
+| Aprobación humana | Etiqueta de GitHub `hitl-approved`, válida si la pone alguien distinto del autor del PR, o el autor con la excepción en solitario (§5.3 y §5.3.1) |
 
 **Mapeo de estados con Linear** (se configura en el Sprint 0):
 
@@ -455,7 +474,7 @@ Esta sección es la **fuente de verdad** de qué se ejecuta, cuándo y qué bloq
 | `openspec` | `openspec validate --strict` | Todo PR |
 | `trace` | Cada escenario ADDED/MODIFIED del change tiene ≥1 prueba con `@pytest.mark.scenario` que pasa. Cualquier `skip`/`xfail` nuevo hace fallar el check salvo que el PR tenga `hitl-approved`. | PRs de historia |
 | `pr-metadata` | Rama y trailers según el tipo de PR (§8.4). Un PR de historia solo toca `tasks.md` de su propio change dentro de `openspec/`. Si cambia `backend/openapi.json`, `## Contracts changed` debe declararlo. | Todo PR (reglas según el tipo) |
-| `protected-diff` | Un PR que toca `protected_paths` requiere la etiqueta `hitl-approved` puesta por alguien distinto del autor del PR (§5.3). Los cambios en `backend/tests/aceptacion/**` solo pueden venir de commits `Role: tester`, y esos commits solo pueden tocar esa carpeta. | Todo PR |
+| `protected-diff` | Un PR que toca `protected_paths` requiere la etiqueta `hitl-approved` puesta por alguien distinto del autor del PR, o por el autor con la excepción en solitario (§5.3 y §5.3.1). Los cambios en `backend/tests/aceptacion/**` solo pueden venir de commits `Role: tester`, y esos commits solo pueden tocar esa carpeta. | Todo PR |
 | `ai-evidence` | El PR tiene la sección `## Evaluación local` con las métricas agregadas de la partición `dev` frente a `eval/linea-base.json`, y la etiqueta `hitl-approved` (HITL-4). No ejecuta nada: solo comprueba la evidencia. | PRs que tocan `ai_sensitive_paths`, o que cambian en `uv.lock` algún paquete de `ai_sensitive_packages` |
 | `data-guard` | Ningún documento (`pdf`, `docx`, `xlsx`, `zip`, imágenes) entra en el repositorio salvo sintéticos con prefijo `SINT-` en las rutas de fábricas de pruebas, y pliegos públicos y perfiles `SINT-` en `eval/gold-publico/`; ningún archivo bajo patrones del gold set completo. Los manifiestos de `eval/corridas/` no pueden contener texto de documentos. Complementa a `gitleaks`. | Todo PR |
 

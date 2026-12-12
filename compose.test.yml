@@ -1,0 +1,94 @@
+# Servicios de pruebas para G2, G3 y G6 (ADR-008 §3.14 y §3.15): mismas imágenes que compose.yml,
+# datos en tmpfs (cada `up` empieza vacío) y puertos propios para convivir con los de desarrollo.
+# Credenciales fijas de prueba: no leen .env.
+# Imágenes fijadas por digest del índice multiarquitectura.
+# Solo escuchan en 127.0.0.1. Credenciales de desarrollo en .env (o .env.example si no existe; lo elige el Makefile).
+name: secopilot-test
+
+services:
+  mariadb:
+    # ADR-002: MariaDB 12.3 LTS
+    image: mariadb:12.3@sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba
+    environment:
+      MARIADB_DATABASE: secopilot_test
+      MARIADB_USER: secopilot
+      MARIADB_PASSWORD: secopilot_test
+      MARIADB_ROOT_PASSWORD: secopilot_root_test
+    ports:
+      - "127.0.0.1:13306:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  versity:
+    # ADR-001: Versity S3 Gateway v1.11.0 con backend POSIX
+    image: ghcr.io/versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
+    command: ["posix", "/datos"]
+    environment:
+      ROOT_ACCESS_KEY: secopilot_test
+      ROOT_SECRET_KEY: secopilot_test_secreto
+    ports:
+      - "127.0.0.1:17070:7070"
+    tmpfs:
+      - /datos
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "7070"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  qdrant:
+    # ADR-003: Qdrant server 1.20.2, un nodo
+    image: qdrant/qdrant:v1.20.2@sha256:d277592721d2e3b73f9b797b53cf05e6a5bb2134f6d13fdbda4ca51782afbcac
+    ports:
+      - "127.0.0.1:16333:6333"
+    tmpfs:
+      - /qdrant/storage
+    healthcheck:
+      # La imagen no trae curl ni wget: petición HTTP con bash a /readyz.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  mlflow:
+    # ADR-009 §4.1: MLflow 3.18.1 (Apache-2.0) con SQLite. Recibe las trazas por OTLP/HTTP y los runs del harness.
+    # Perfil `observabilidad`: apagado por defecto (`make up-observabilidad` lo levanta).
+    image: ghcr.io/mlflow/mlflow:v3.18.1@sha256:1e80413dc811c16a74a67d32092e144cd45b76bfb4fbabee23ea0d454b180607
+    profiles: ["observabilidad"]
+    command:
+      - mlflow
+      - server
+      - --backend-store-uri
+      - sqlite:////datos/mlflow.db
+      - --artifacts-destination
+      - /datos/artefactos
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --workers
+      - "1"
+    environment:
+      MLFLOW_DISABLE_TELEMETRY: "true"
+      # Sin jobs del servidor (scorers y tareas programadas): el harness evalúa y MLflow solo muestra (ADR-009).
+      # Encendidos arrancan 8 consumidores huey de unos 230 MiB cada uno y el contenedor roza su límite de 2 GiB.
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    # Sin autenticación: el puerto solo se publica en 127.0.0.1 del anfitrión (ADR-009 §4.1).
+    ports:
+      - "127.0.0.1:15050:5000"
+    tmpfs:
+      - /datos
+    mem_limit: 2g
+    cpus: 2
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
