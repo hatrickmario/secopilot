@@ -87,12 +87,26 @@ def test_protect_paths_bloquea_en_worktree_y_deja_el_checkout_principal(proyecto
         ("backend/src/secopilot/api/salud.py", "tester", 2),
         ("backend/tests/aceptacion/test_salud.py", "dev", 2),
         ("backend/tests/aceptacion/requisitos.yaml", "tester", 2),
+        ("openspec/changes/salud/tasks.md", "dev", 0),
+        ("openspec/changes/salud/tasks.md", "tester", 2),
+        ("openspec/changes/otro/tasks.md", "dev", 2),
+        ("openspec/changes/salud/design.md", "dev", 2),
     ],
 )
 def test_enforce_contact_set(proyecto: Path, ruta: str, agente: str | None, codigo: int) -> None:
     r = hook("enforce-contact-set.py", editar(proyecto / ".worktrees/lote-1" / ruta, agente), proyecto)
 
     assert r.returncode == codigo, r.stderr
+
+
+def test_las_reglas_de_worktree_casan_con_cualquier_lote() -> None:
+    """`Bash(x/:*)` exige un espacio tras la barra y no casa con `.worktrees/lote-1` (S0-boot); `Bash(x/*)` sí."""
+    reglas = json.loads((RAIZ / ".claude" / "settings.json").read_text())["permissions"]["allow"]
+    agentes = "".join(p.read_text() for p in (RAIZ / ".claude" / "agents").glob("*.md"))
+
+    assert "Bash(git -C .worktrees/*)" in reglas
+    assert "Bash(uv run --directory .worktrees/*)" in reglas
+    assert ".worktrees/:*" not in json.dumps(reglas) + agentes
 
 
 def test_enforce_contact_set_exige_un_change_aprobado(proyecto: Path) -> None:
