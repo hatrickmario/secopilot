@@ -57,3 +57,16 @@ Fuente: [ADR-008](ADR-008-backend-api.md) §3.4, §3.5, §3.7, §3.8 y §3.9.
 ### Pendiente
 
 - La consulta a SECOP II (`GET /secop/procesos`): el campo que identifica el proceso y los datos disponibles los fija el spike S0-07 (`docs/spikes/secop-ficha.md`). Si no hay una regla única para localizar los procesos, se abre un issue de decisión antes de S1-03.
+
+## S0-11 · Composición y congelación del gold set (2026-12-12)
+
+Fuente: [PRD](../PRD_SECOPilot.md) §7.1, «Composición inicial», y §9, pregunta 3.
+
+| Tema | Decisión |
+|---|---|
+| Tamaño | 6 procesos para empezar: 2 en desarrollo (10633812 y 10203660) y 4 en prueba (7850126, 8064830, 9085292 y 8647934). Crece después del Sprint 5 con procesos que los ingenieros exploran con la app SODA3 y descargan a mano |
+| 9085292 | Entra en prueba; la pérdida por el `.xls` dentro del ZIP se declara como esperada |
+| Adendas | El MVP no se mide con adendas: ninguno de los seis las tiene |
+| Perfiles | Prueba: el perfil base real y SINT-A. Desarrollo: SINT-B |
+| RUP en desarrollo | PDF sintético `SINT-` con la estructura de los RUP reales de la carpeta local, sin ningún dato real, y su versión escaneada |
+| Congelación | 3 de enero de 2027, al cerrar S7-07 |
