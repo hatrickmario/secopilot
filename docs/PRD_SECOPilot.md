@@ -26,6 +26,7 @@ Los estados, permisos y reglas de publicación y revisión se detallan en el [fl
 | *S0-09.* Reanálisis tras enviar: una postulación enviada no se modifica; se abre una nueva versión | 3, FR-24, FR-29, 9 |
 | *S0-09.* FR-11 se alinea con FR-32: las evidencias se buscan solo entre los archivos asociados al requisito | FR-11 |
 | *S0-09.* Capacidad: 125 horas humanas (100 firmes y 25 variables), en lugar de «unas 65». Inventario de la carpeta local de procesos | 10, FR-05 |
+| *S0-11 (2026-12-12).* Gold set inicial de 6 procesos (2 de desarrollo y 4 de prueba) de la carpeta local, que crece después del Sprint 5; perfiles por partición; RUP sintético en desarrollo; congelación de la partición de prueba el 3 de enero de 2027. Se quita la lista de procesos de `sample-dataset/` de la regla 6 | 7.1, 9 |
 
 **Cambios de la versión 1.5** (decisión del autor, 2026-12-09)
 
@@ -447,15 +448,25 @@ Reglas de construcción:
 4. Doble extracción completa, sin preanotación, de al menos un proceso de prueba.
 5. Perfiles base distintos en desarrollo y en prueba. La partición de prueba no se usa para ajustar prompts, umbrales ni reglas; se congela en una fecha fijada y se ejecuta una sola vez, en la evaluación final. Los procesos usados en los PoC de los ADR pueden entrar en el gold set: esos PoC eligieron herramientas y no ajustaron el producto. Van a la partición de desarrollo cuando es posible, y el informe declara los que queden en la de prueba **[Decidido]**.
 6. Composición **[Pliegos]**: al menos 7 de los 10 procesos son de licitación o selección abreviada, porque la mínima cuantía no tiene ponderables ni indicadores financieros. Al menos 1 mayoritariamente escaneado **[Decidido]** y 2 con proyecto y definitivo. Tener adendas no excluye un proceso **[Decidido]**: se anota frente a los documentos cargados, adendas incluidas.
-   - Ocho procesos de `sample-dataset/` tienen adendas. Hasta la versión 1.5 se reservaban para la versión 2; desde la 1.6 pueden entrar en el gold set:
-     - seis con la adenda descargada: CO1.NTC.8183227, 8535114, 8843479, 9287390, 9527165 y 10458495;
-     - dos con la adenda publicada solo como mensaje en SECOP II: 8599982 y 8863458.
-   - Sin esos ocho solo quedaban 4 selecciones abreviadas utilizables y ninguna licitación de software. Por eso se propusieron 8 reemplazos (4 licitaciones y 4 selecciones abreviadas), listados en `candidatos_secop.csv` con el grupo `reemplazo_sin_adendas`; siguen siendo candidatos.
    - Al descargar cada proceso hay que comprobar en su página si tiene mensajes de adenda que no estén entre los documentos descargados: el análisis no los refleja.
 7. Las especificaciones técnicas se anotan por muestreo: hasta 30 por proceso. Un pliego real tiene entre 30 y 130, y sin tope dominarían el conjunto.
 8. Los procesos de telecomunicaciones (conectividad) quedan fuera; los de desarrollo web y software se mantienen.
 
 Un proceso real tiene entre 80 y 350 requisitos **[Pliegos]**, así que el objetivo de 500–700 se alcanza con el muestreo anterior. El mínimo de casos por estado para "No cumple" depende de las variantes de perfil, no de los pliegos.
+
+**Composición inicial [Decidido, S0-11]**. Seis procesos de la carpeta local, el mínimo defendible de la tabla. Se citan solo por su identificador público de SECOP II; ningún documento entra al repositorio.
+
+| Partición | Procesos | Perfiles |
+|---|---|---|
+| Desarrollo | CO1.NTC.10633812 y 10203660 (licitación y selección abreviada, con proyecto y definitivo) | SINT-B, con un RUP sintético en PDF y su versión escaneada |
+| Prueba | CO1.NTC.7850126, 8064830, 9085292 y 8647934 (8647934 escaneado al 98 %; 8064830 solo con pliego definitivo) | El perfil base real y SINT-A |
+
+- Los seis cumplen la regla 6: todos son licitación o selección abreviada, uno está mayoritariamente escaneado y cinco tienen proyecto y definitivo.
+- **Reemplazos** si alguno falla al anotar: en prueba, 9004246 (selección abreviada, proyecto y definitivo, 19 % escaneado); en desarrollo, 9137344 o 9148478. 9148478 tiene adenda y avisos, y se declara si entra.
+- **Crecimiento**. El gold set crece después del Sprint 5: los ingenieros exploran pliegos con la app SODA3 y los descargan a mano. Cada proceso nuevo cumple las reglas de esta sección y entra antes de la congelación; ninguno entra en la partición de prueba después de ella.
+- **Congelación de la partición de prueba**: 3 de enero de 2027, al cerrar S7-07, antes de la ejecución final del 4 de enero. Deja dentro la doble anotación del Sprint 7 y un día para revisar el hash y corregir errores de anotación.
+- **RUP en desarrollo**. Un PDF de RUP sintético (`SINT-`), con la estructura de los certificados reales de la carpeta local pero sin ningún dato real, y una versión escaneada del mismo para probar las dos rutas de extracción.
+- **Lo que el plan de evaluación declara**: 9085292 trae un `.xls` dentro de un ZIP que FR-02 rechaza, así que las respuestas que dependan de él salen "Sin evidencia" y bajan el recall; es una pérdida esperada, no un fallo. Ninguno de los seis tiene adendas ni avisos de modificación, así que el MVP no se mide con adendas. Hay informes de evaluación de la entidad para 10633812, 7850126, 8064830 y 9085292, que se usan como referencia al anotar, no como verdad. Falta comprobar con los objetos de proceso de S0-07 que ninguno es de telecomunicaciones (regla 8).
 
 **Limitaciones que el informe debe declarar**: los perfiles sintéticos son más limpios que los reales; dos o tres procesos de desarrollo son pocos para fijar umbrales con seguridad; con dos personas en el equipo, la doble anotación a ciegas es la única defensa frente al sesgo propio.
 
@@ -540,13 +551,13 @@ Resuelta en S0-09: una postulación ya analizada no se modifica; la empresa abre
 
 1. Resuelta en S0-09: el equipo de trabajo se extrae y sus perfiles se listan para verificación humana; las hojas de vida se comprueban solo si el pliego las exige (sección 5.1).
 2. ¿Se acepta "Abierto" como equivalente de "Publicado" en los candidatos?
-3. ¿Qué fecha se fija para congelar el gold set de prueba?
+3. Resuelta en S0-11: la partición de prueba se congela el 3 de enero de 2027, al cerrar S7-07 (sección 7.1).
 4. Resuelta en S0-09: los ponderables se extraen y se clasifican, sin valorarse (FR-15).
 5. Resuelta en S0-09: 125 horas humanas en total, 100 firmes y 25 variables (sección 10).
 7. Resuelta en la versión 1.6: hay autorización para enviar al modelo por API los documentos reales del gold set. En un sprint final opcional, si hay capacidad, se evalúa anonimizar la PII antes de enviarla (sección 8).
 6. Resuelta en la versión 1.4: se separa la condición del documento RUP. Con el RUP en PDF mandan sus datos; sin él, la condición puede dar "Cumple" con la marca "Calculado, no certificado" y el RUP queda como brecha (sección 5.3).
 
-**Siguiente paso**: piloto de anotación de 30 requisitos sobre uno de los pliegos de `sample-dataset/` por los dos ingenieros, para medir tiempo, acuerdo y validez de las reglas de la sección 5.
+**Siguiente paso**: piloto de anotación de 30 requisitos sobre uno de los dos procesos de desarrollo (sección 7.1) por los dos ingenieros, para medir tiempo, acuerdo y validez de las reglas de la sección 5.
 
 ---
 
