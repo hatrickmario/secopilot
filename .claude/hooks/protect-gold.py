@@ -32,11 +32,14 @@ def carpeta_gold(variable: str) -> str | None:
     """Ruta de la carpeta local: variable de entorno o, si no está, el .env del checkout principal."""
     valor = os.environ.get(variable)
     env = RAIZ / ".env"
-    if not valor and env.is_file():
-        for linea in env.read_text(encoding="utf-8").splitlines():
-            clave, _, resto = linea.partition("=")
-            if clave.strip() == variable:
-                valor = resto.strip().strip("'\"")
+    try:
+        lineas = env.read_text(encoding="utf-8").splitlines() if not valor and env.is_file() else []
+    except OSError:  # dentro del sandbox de Bash (pruebas de tools/) el .env no se puede leer
+        lineas = []
+    for linea in lineas:
+        clave, _, resto = linea.partition("=")
+        if clave.strip() == variable:
+            valor = resto.strip().strip("'\"")
     if not valor:
         return None
     return os.path.normpath(os.path.expanduser(valor))
