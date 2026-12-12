@@ -2,6 +2,24 @@
 
 Resumen de lo que decidió el Sprint 0 y dónde está escrito. Manda siempre el documento enlazado.
 
+## S0-14 · ADR-002, ADR-003 y ADR-007 alineados con las decisiones del autor (2026-12-12)
+
+Fuentes: [ADR-007](ADR-007-agentic-software-factory.md) v1.7 (§6.1, §6.2, §7.3, §10.2, §15.1 y §15.4), [ADR-003](ADR-003-seleccion-setup-rag.md) §2.4 y [ADR-002](ADR-002-seleccion-bd-relacional.md) «Valores de referencia».
+
+| Tema | Decisión |
+|---|---|
+| Orquestación | Plan B: la sesión principal orquesta el run (`orchestration_mode: B`). Un subagente no puede lanzar ni reanudar subagentes (V1) |
+| Workers | Un agente `dev` nuevo por historia, con el resumen del lote en `S<n>-status.md` (V4) |
+| Bash de los agentes | `safe-bash` limita cada subagente de la factory a los comandos de su campo `tools` (V5) |
+| Gold set | Sandbox de Bash con `denyRead` sobre la carpeta, `failIfUnavailable` y sin reintentos fuera del sandbox, con `make proteger-gold`. El hook queda como primera línea (V8) |
+| Ventana de 5 h | Decide el ingeniero que lanzó el run (V10) |
+| Sprint 0 por la factory | Solo `S0-boot`; el resto del Sprint 0 va por PRs de la sesión principal. El primer sprint completo es el Sprint 1 |
+| Evaluación del close | Partición `dev` en cada close; `test` solo en la ejecución final |
+| Estados | Tabla de correspondencia entre los estados del PoC y los del PRD §5.2. `evidencia_insuficiente` se separa en «Insuficiente» y «Sin evidencia», y «No analizado» lo pone el código |
+| Confianza | La declara el modelo en el JSON y S7-04 la calibra con la partición `dev`. Si el error de calibración no baja de 0,10, se repite la valoración solo en la banda media |
+| Valores de referencia | Las cifras de los PoC (repetibilidad de 0,889 a 0,941; 50 empresas, 30 agentes y ≤ 2 s) son referencias. Las metas son las del PRD (repetibilidad ≥ 0,95) y se revisan al final de cada sprint |
+| Precedencia | Si el PRD y un ADR discrepan, manda el PRD, y se revisa en cada planning |
+
 ## S0-13 · Dos perfiles en el ADR-008 (2026-12-12)
 
 Fuente: [ADR-008](ADR-008-backend-api.md) §3.4, §3.5, §3.7, §3.8 y §3.9.

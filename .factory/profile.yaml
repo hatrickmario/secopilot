@@ -4,9 +4,9 @@ project: secopilot
 language: python@3.12
 package_manager: uv
 versions:
-  claude_code: "<fijar en S0-03 con la versión que usen los dos ingenieros>"
+  claude_code: "2.1.345"        # la de las validaciones de S0-boot en el Mac (2026-12-12)
   openspec: "2.3.0"            # @fission-ai/openspec; la última con ≥ 7 días el 2026-12-10 (regla de ADR-008 §3)
-orchestration_mode: A            # A | B; se confirma con V1 (ADR-007 §6.1 y §15.3)
+orchestration_mode: B            # A | B; V1 falló: un subagente no lanza subagentes (ADR-007 §6.1 y §15.4)
 commands:                        # objetivos de make de ADR-008 §5.2
   test: make test                # G0 + G1 + G4, sin servicios ni red
   gate: make gate                # G0 a G5
@@ -62,6 +62,6 @@ hitl_solo:                       # excepción de un solo ingeniero (ADR-007 §5.
   ingenieros: [hatrickmario]     # logins de GitHub que pueden usarla; nunca la usa un agente (safe-bash)
 max_parallel_devs: 3
 window_stop_ratio: 0.8
-worker_context_reset_stories: 3
+worker_context_reset_stories: 3   # sin efecto desde v1.7: cada historia lleva un worker nuevo (V4)
 code_review_low_max_lines: 200   # provisional [Sup]; se ajusta en el close de S0-boot
 retries_per_story: 2

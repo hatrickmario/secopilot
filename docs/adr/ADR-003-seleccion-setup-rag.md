@@ -4,7 +4,7 @@
 |---|---|
 | Estado | **Aceptado** (decisión del equipo, 2026-12-03) |
 | Decisión | Arquitectura **S5** con **Qdrant server** como base de datos vectorial. Alternativa local definida: **LanceDB embebido** (variante S7). |
-| Fechas | Mediciones 2026-11-30 (test v1) y 2026-12-01 (test v2, validación S9). Revisión del ADR 2026-12-03. |
+| Fechas | Mediciones 2026-11-30 (test v1) y 2026-12-01 (test v2, validación S9). Revisión del ADR 2026-12-03. Revisión 2026-12-12 (S0-14): correspondencia con los estados del PRD, regla de la confianza y valores de referencia (§ 2.4). |
 | Alcance | PoC **exploratorio y trazable**. No determina elegibilidad legal real y no está listo para producción. |
 | Equipo de medición | MacBook M5 Pro, 48 GB de memoria unificada. No se midió en el equipo de 32 GB del encargo. |
 
@@ -189,6 +189,41 @@ Las diferencias en exactitud y consistencia entre repeticiones vienen del LLM, n
 - 1 millón de fragmentos ≈ 3,9 GiB de vectores, sin contar el índice HNSW, el payload ni el índice full-text.
 
 **Costo de esta elección frente a la alternativa local.** Hay que operar un servicio más: contenedor, volumen persistente, actualizaciones y respaldo. Al nivel de calidad medido, ese es el único costo.
+
+### 2.4 Estados del producto, confianza y valores de referencia (revisión S0-14)
+
+Los estados de este ADR son los del PoC. El producto usa los del PRD §5.2, y si discrepan, manda el PRD. La política en código traduce los primeros a los segundos.
+
+**Cumplimiento**
+
+| PoC (este ADR) | PRD §5.2 | Cómo se decide |
+|---|---|---|
+| `cumple` | Cumple | Igual que en el PoC: necesita una cita verificada de la evidencia y del requisito |
+| `no_cumple` | No cumple | Hay evidencia con cita verificada y contradice el requisito |
+| `evidencia_insuficiente` | **Insuficiente** | Hay al menos un fragmento pertinente con cita verificada, pero no acredita todo el requisito: vencido, parcial u otro titular |
+| `evidencia_insuficiente` | **Sin evidencia** | La recuperación no trae ningún fragmento pertinente, o ninguna cita se verifica. El PoC juntaba los dos casos; el producto los separa porque piden acciones distintas al usuario |
+| `requiere_revision_humana` | Incierto | Más el eje de revisión en «Pendiente» |
+| — | No analizado | Lo pone el código cuando el análisis falla o no se ha ejecutado; el modelo nunca lo emite |
+
+**Aplicabilidad**
+
+| PoC (este ADR) | PRD §5.2 | Cómo se decide |
+|---|---|---|
+| `aplica` | Aplica | — |
+| `no_aplica` | No aplica | Necesita cita verificada, como en el PoC |
+| `requiere_revision` | Por determinar | Su cumplimiento queda «Incierto» |
+| — | No valorable, con su motivo | Lo asigna la extracción con los cinco motivos del PRD. Esos requisitos no se valoran ni entran en ningún denominador |
+
+Los **ponderables** (Obtenible, Parcial, No obtenible, Incierto, No analizado) y el **eje de revisión** (Sin revisión requerida, Pendiente, Confirmado, Corregido, Revisar de nuevo) no existían en el PoC. Se rigen solo por el PRD.
+
+**Confianza** (PRD §6). Regla aceptada por el autor el 8 de diciembre:
+
+1. El modelo declara la confianza, de 0 a 1, en el JSON estricto de cada valoración. Las reglas deterministas no llevan confianza: muestran la operación.
+2. S7-04 calibra esa confianza con los procesos de la partición de desarrollo y fija las tres bandas (alta, media, baja) y el umbral de abstención. Por debajo del umbral, el estado es «Incierto».
+3. Si el error de calibración no baja de **0,10**, la valoración se repite solo en la banda media y se combinan las dos respuestas. La forma de combinarlas se decide en S7-04.
+4. Las bandas y el umbral se verifican con la partición de prueba, sin volver a ajustarlos.
+
+**Valores de referencia.** La repetibilidad medida en este PoC (consistencia entre repeticiones de **0,889 a 0,941**) y el resto de sus cifras son **referencias**, no metas. La meta de repetibilidad es la del PRD §7.2: **≥ 0,95** de coincidencia entre dos ejecuciones idénticas. Se mide durante la implementación y se revisa al final de cada sprint.
 
 ## 3. Alternativa de base de datos local: LanceDB embebido (variante S7)
 
