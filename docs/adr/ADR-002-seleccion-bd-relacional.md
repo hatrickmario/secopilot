@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptado (2026-12-11)
 - **Fecha:** 2026-11-26
-- **Revisión:** 2026-12-11. La versión del servidor pasa de MariaDB 11.8 LTS a **MariaDB 12.3 LTS**. El motor elegido no cambia. Detalle en «Versión del servidor», dentro de «Decisión».
+- **Revisión:** 2026-12-12 (S0-14). Las cifras de escala y de latencia son referencias, no metas (ver «Valores de referencia»). 2026-12-11: la versión del servidor pasa de MariaDB 11.8 LTS a **MariaDB 12.3 LTS**. El motor elegido no cambia. Detalle en «Versión del servidor», dentro de «Decisión».
 - **Responsables de la decisión:** Autor del TFM (pendiente de validación por la dirección del TFM)
 
 > Leyenda de evidencia: **[Doc]** documentación oficial verificada · **[Ext]** fuente externa no oficial · **[PoC]** medido en este trabajo · **[Sup]** supuesto o valoración propia.
@@ -128,6 +128,10 @@ Justificación:
 - Las funciones JSON ya no tienen el límite de 32 niveles de anidamiento, y existe el predicado `IS JSON` [Doc]. La falta de un tipo JSON binario indexable no cambia.
 
 Las cifras del PoC no se han vuelto a medir con 12.3. Se toman como referencia del mismo motor y del mismo modelo de aislamiento, no como valores garantizados [Sup]. Cuando el entorno de desarrollo esté levantado con 12.3, se repite el PoC de [`poc/`](poc/README.md) con S1 y 30 agentes, en lectura y mixta. Si el p95 de sesión empeora más de un 25 % respecto a 11.8.9, o aparecen errores distintos del 1020, la versión se revisa. El umbral del 25 % es propio de esta revisión [Sup]. Volver a 11.8 LTS es barato: es el mismo motor y el mismo SQL.
+
+### Valores de referencia
+
+Decisión del autor (S0-14): la escala del PoC (**50 empresas, 200 licitaciones, de 1 a 30 agentes concurrentes**) y el objetivo de **≤ 2 s** por consulta son **referencias** que sirvieron para comparar motores. No son metas del producto. Las metas las fija el PRD: §8 pide procesamiento asíncrono y medir e informar el tiempo por proceso. Si el PRD y este ADR discrepan, manda el PRD. Los valores se revisan al final de cada sprint con lo medido en el entorno de desarrollo, y cualquier cambio se registra en una revisión de este ADR.
 
 **Alternativa documentada:** PostgreSQL 18 queda como segunda opción técnicamente válida y prácticamente empatada si el rendimiento se trata solo como requisito de umbral. Revertir la decisión cuesta poco: el PoC usa el mismo SQL en ambos motores salvo el upsert.
 
