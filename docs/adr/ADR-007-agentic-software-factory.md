@@ -135,7 +135,7 @@ Cuando solo trabaja un ingeniero, exigir al segundo bloquea los PR con rutas pro
 
 1. El perfil de la **rama base** la habilita: `hitl_solo.habilitado: true` en `.factory/profile.yaml`, y el login del autor está en `hitl_solo.ingenieros`. Activarla o desactivarla es un cambio protegido.
 2. El autor pone él mismo la etiqueta `hitl-approved`.
-3. El cuerpo del PR, o un comentario del propio autor, empieza un bloque con «Aprobación en solitario» (con o sin `## `) seguido del motivo, de al menos 20 caracteres. Un comentario no relanza la CI: el check se vuelve a evaluar al poner la etiqueta o al editar el PR.
+3. El cuerpo del PR, o un comentario del propio autor, empieza un bloque con «Aprobación en solitario» (con o sin `## `) seguido del motivo, de al menos 20 caracteres. Da igual el orden entre la etiqueta y el comentario. Un comentario del autor que contiene «solitario» dispara el flujo `reevaluar-aprobacion`, que relanza los trabajos fallidos del último `ci` del PR. Los checks releen la descripción, las etiquetas y los comentarios en la API, no en la foto del evento.
 
 Con eso, `protected-diff`, `ai-evidence` y `trace` aceptan la etiqueta, dejan un aviso en la CI y el motivo queda en el PR.
 

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -283,3 +284,51 @@ def test_aprobacion_en_solitario_desde_un_comentario_del_autor(
 def test_el_perfil_declara_la_excepcion_en_solitario() -> None:
     assert CONF["hitl_solo"]["habilitado"] is True
     assert CONF["hitl_solo"]["ingenieros"]
+
+
+def test_contexto_pr_relee_descripcion_y_etiquetas_en_la_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    pr: dict[str, Any] = {
+        "number": 7,
+        "head": {"ref": "factory/x", "sha": "cabeza"},
+        "base": {"sha": "base"},
+        "user": {"login": "autora"},
+        "body": "foto vieja",
+        "labels": [],
+    }
+    evento = {"repository": {"full_name": "o/r"}, "pull_request": pr}
+    ruta = tmp_path / "evento.json"
+    ruta.write_text(json.dumps(evento))
+    actual = {**pr, "body": MOTIVO, "labels": [{"name": "hitl-approved"}]}
+    monkeypatch.setattr(comun, "api_github", lambda r: actual if r == "/repos/o/r/pulls/7" else [])
+
+    ctx = comun.contexto_pr(str(ruta), refrescar=True)
+
+    assert ctx.etiquetas == ["hitl-approved"]
+    assert ctx.cuerpo == MOTIVO
+    assert (ctx.base_sha, ctx.cabeza_sha) == ("base", "cabeza")
+    assert comun.contexto_pr(str(ruta), refrescar=False).etiquetas == []
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "Aprobación en solitario\nSe revisa por el equipo al cierre del sprint",
+        "Aprobación en solitario \n\nSe revisa por el equipo al cierre del sprint",
+        "Aprobación en solitario - Configuraciones base se revisan al final del sprint",
+        "## Aprobación en solitario\nSe revisa por el equipo al cierre del sprint",
+        "aprobacion en solitario: se revisa por el equipo al cierre del sprint",
+        "Aprobacio\u0301n en solitario\nSe revisa por el equipo al cierre del sprint",
+    ],
+)
+def test_motivo_en_solitario_acepta_las_formas_habituales(texto: str) -> None:
+    assert comun.motivo_en_solitario(texto)
+
+
+def test_el_flujo_de_reevaluacion_relanza_ci_al_comentar() -> None:
+    flujo = yaml.safe_load((comun.RAIZ_BASE / ".github" / "workflows" / "reevaluar-aprobacion.yml").read_text())
+    trabajo = flujo["jobs"]["relanzar"]
+
+    assert flujo[True]["issue_comment"]["types"] == ["created", "edited"]
+    assert "github.event.issue.user.login" in trabajo["if"]
+    assert "rerun-failed-jobs" in trabajo["steps"][0]["run"]
+    assert "github.event.comment.body" not in trabajo["steps"][0]["run"]

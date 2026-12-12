@@ -132,19 +132,26 @@ class ContextoPr:
     repositorio: str
 
 
-def contexto_pr(ruta_evento: str | None = None) -> ContextoPr:
-    """Lee el evento pull_request de GITHUB_EVENT_PATH."""
+def contexto_pr(ruta_evento: str | None = None, *, refrescar: bool | None = None) -> ContextoPr:
+    """Lee el evento pull_request de GITHUB_EVENT_PATH.
+
+    La descripción y las etiquetas se vuelven a pedir a la API (si hay GITHUB_TOKEN): el evento es una foto del
+    momento en que se disparó, y un «Re-run» la reutiliza. Así un relanzamiento ve la etiqueta y el texto actuales.
+    """
     evento = json.loads(Path(ruta_evento or os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     pr = evento["pull_request"]
+    repositorio = evento["repository"]["full_name"]
+    if refrescar if refrescar is not None else bool(os.environ.get("GITHUB_TOKEN")):
+        pr = {**pr, **api_github(f"/repos/{repositorio}/pulls/{pr['number']}")}
     return ContextoPr(
         numero=pr["number"],
         rama=pr["head"]["ref"],
         autor=pr["user"]["login"],
         cuerpo=pr.get("body") or "",
         etiquetas=[e["name"] for e in pr.get("labels", [])],
-        base_sha=pr["base"]["sha"],
-        cabeza_sha=pr["head"]["sha"],
-        repositorio=evento["repository"]["full_name"],
+        base_sha=evento["pull_request"]["base"]["sha"],
+        cabeza_sha=evento["pull_request"]["head"]["sha"],
+        repositorio=repositorio,
     )
 
 
