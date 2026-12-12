@@ -3,10 +3,10 @@
 | Campo | Valor |
 |---|---|
 | Estado | **Aceptado** |
-| Versión | 1.6 (2026-12-11). Excepción de aprobación en solitario para cuando solo trabaja un ingeniero (§5.3.1). v1.5 (2026-12-11): Definición de listo (DoR) en el sprint planning (§7.1). v1.4 (2026-12-11): Reparto de modelos y effort revisado y reglas de operación por ventana de 5 h (§6.4, §10.3, §10.4). v1.3 (2026-12-11): concilia la factory con ADR-008 (§8.5). v1.2 (2026-12-11): Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
+| Versión | 1.7 (2026-12-12). Resultado de las validaciones de S0-boot y alternativas adoptadas (§15.4): plan B de orquestación, un worker nuevo por historia, `safe-bash` por tipo de agente y sandbox de Bash para el gold set. Desviaciones del Sprint 0 decididas por el autor (§15.1 y §7.3). v1.6 (2026-12-11): Excepción de aprobación en solitario para cuando solo trabaja un ingeniero (§5.3.1). v1.5 (2026-12-11): Definición de listo (DoR) en el sprint planning (§7.1). v1.4 (2026-12-11): Reparto de modelos y effort revisado y reglas de operación por ventana de 5 h (§6.4, §10.3, §10.4). v1.3 (2026-12-11): concilia la factory con ADR-008 (§8.5). v1.2 (2026-12-11): Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
 | Decisores | Los dos ingenieros del equipo del TFM. Comparten los papeles de Product Owner y Tech Lead |
 | Alcance | Factory genérica y reutilizable. El MVP «gap analysis de pliegos» es su primera instancia (§14). |
-| Implementación | **Ninguna todavía.** La factory se construye en el **Sprint 0** del proyecto, siguiendo §15. Este ADR contiene lo necesario para construirla. |
+| Implementación | Construida en el **Sprint 0** (§15): perfil, agentes, skills, hooks y CI en `master`. Validaciones de arranque en §15.4. |
 | Evolución | Es una v1 mínima. Cambia sprint a sprint mediante `/sprint-close` (§7.3), y cada cambio relevante se registra como versión nueva de este ADR o como ADR nuevo. |
 
 ---
@@ -158,7 +158,7 @@ El loop **escala al humano** cuando se agotan los reintentos (§10.3), aparece u
 
 ### 6.1 Jerarquía y modo de orquestación
 
-Hay dos modos. **El Sprint 0 decide cuál se usa** (§15, validación V1).
+Hay dos modos. **El Sprint 0 decide cuál se usa** (§15, validación V1). **Decidido en v1.7: plan B** (`orchestration_mode: B`). Un subagente no tiene las herramientas `Agent` ni `SendMessage`, así que no puede lanzar ni reanudar subagentes (§15.4). El plan A queda como referencia por si una versión futura de Claude Code lo permite.
 
 **Plan A: orquestador en segundo plano** (referencia de diseño)
 
@@ -190,7 +190,7 @@ Hace lo mismo con un nivel menos. Se usa si el Sprint 0 demuestra que en el plan
 ### 6.2 Lotes de trabajo y workers
 
 - En `/sprint-planning` las historias se agrupan en **lotes**: conjuntos ordenados de historias que conviene hacer juntas porque dependen unas de otras, tocan los mismos archivos o contratos, o comparten contexto.
-- **Cada lote tiene su propio `worker<k>-dev`**, que recorre las historias en orden y conserva el contexto de una a otra.
+- **Cada lote tiene su propio `worker<k>-dev`**, que recorre las historias en orden. *v1.7 (V4):* como un worker no se puede reanudar, cada historia lleva un agente `dev` **nuevo**, y el contexto del lote pasa en un **resumen del lote** que el orquestador guarda en `S<n>-status.md`: por cada historia, sus commits, las decisiones que tomó y los hallazgos que afectan a las siguientes.
 - Los lotes corren en paralelo, hasta `max_parallel_devs`. Si hay más lotes que ese máximo, los demás esperan.
 - **Un lote nuevo siempre lleva un worker nuevo**, para no mezclar contextos.
 - En la v1 los workers son **genéricos**: una sola definición `dev.md`. Lo que limita dónde escribe cada uno es el *Contact set* de cada historia (§8.4). La especialización se decide en `/sprint-close` (§6.5).
@@ -304,14 +304,14 @@ En la v1 los workers son genéricos. En cada `/sprint-close` (paso 7) se revisa,
 
 1. **Preparar.** Actualizar el worktree con el `master` más reciente, crear la rama `<LINEAR-ID>/<change-id>` y mover el issue a *In Progress*.
 2. **Rojo.** El `tester` escribe las pruebas de aceptación y las ejecuta. Al menos una prueba nueva debe fallar por una **aserción**, no por un error de importación. Las que ya pasan (escenarios MODIFIED) se justifican. Hace commit con `Role: tester` y `Red-Evidence:` (salida resumida de pytest).
-3. **Verde.** El worker del lote, reanudado con `SendMessage` para que conserve el contexto del lote, implementa tarea a tarea de `tasks.md` con TDD hasta que pasan las pruebas de aceptación y las unitarias (`/opsx:apply`). Ante fallos inesperados usa `superpowers:systematic-debugging`.
+3. **Verde.** Un agente `dev` nuevo, con el resumen del lote en el prompt (§6.2, v1.7), implementa tarea a tarea de `tasks.md` con TDD hasta que pasan las pruebas de aceptación y las unitarias (`/opsx:apply`). Ante fallos inesperados usa `superpowers:systematic-debugging`.
 4. **Compuertas locales.** `make test` (G0 + G1 + G4), más `superpowers:verification-before-completion`. El worker termina con un mensaje final que incluye sus **hallazgos y lecciones** en formato fijo (Anexo B).
 5. **PR.** El orquestador hace push, abre el PR (copia el `Red-Evidence` en la descripción) y registra los hallazgos: los escribe en `S<n>-findings.md` y `S<n>-lessons.md` y crea los issues `agent-proposed` en *Triage*.
 6. **Compuertas.** `gate-review`: Gate 1 y, si está en verde, Gate 2 (§9).
 7. **Merge.** Si todo está en verde y la rama no está al día con `master`: `gh pr update-branch` (incorpora `master` con un commit de merge, sin reescribir historia ni forzar push) y Gate 1 se repite. Gate 2 se repite solo si la actualización cambió archivos del *Contact set*. Después merge (squash), issue a *Done* con enlaces de evidencia y siguiente historia del lote.
 8. **Rojo.** Si algo falla, la historia vuelve al `tester` (fallo en las pruebas) o al worker (fallo en el código) según §10.3.
 
-**Historias de IA** (las que tocan `ai_sensitive_paths`): el worker trabaja con `ClienteSimulado` y con las grabaciones que ya existan. Si una prueba necesita una grabación que falta (un prompt, esquema o parámetro nuevo invalida las anteriores, ADR-008 §3.11), el worker termina con estado `needs-recording` y no intenta fabricarla: las grabaciones son ruta protegida. El orquestador marca la historia `awaiting-human` y **su lote espera**; los demás lotes siguen. La persona completa HITL-4 en el worktree del lote y avisa con `SendMessage`; entonces la historia continúa en el paso 4.
+**Historias de IA** (las que tocan `ai_sensitive_paths`): el worker trabaja con `ClienteSimulado` y con las grabaciones que ya existan. Si una prueba necesita una grabación que falta (un prompt, esquema o parámetro nuevo invalida las anteriores, ADR-008 §3.11), el worker termina con estado `needs-recording` y no intenta fabricarla: las grabaciones son ruta protegida. El orquestador marca la historia `awaiting-human` y **su lote espera**; los demás lotes siguen. La persona completa HITL-4 en el worktree del lote y avisa en la sesión principal; entonces la historia continúa en el paso 4.
 
 Al terminar un lote, el orquestador elimina su worktree. Cuando todos los lotes acaban (historias fusionadas o bloqueadas), propone `/sprint-close`.
 
@@ -328,7 +328,7 @@ Al terminar un lote, el orquestador elimina su worktree. Cuando todos los lotes 
 
 | Paso | Acción | Skills / comandos |
 |---|---|---|
-| 1 | **Review:** ¿se cumple el objetivo del milestone? Se demuestra con E2E y con el gold set completo, no contando issues. La persona ejecuta en local la evaluación con la partición `test` (HITL-4); al repositorio solo llegan métricas agregadas. | `run-ai-eval --split test` (prepara la corrida y lee el informe agregado), E2E |
+| 1 | **Review:** ¿se cumple el objetivo del milestone? Se demuestra con E2E y con el gold set completo, no contando issues. La persona ejecuta en local la evaluación (HITL-4); al repositorio solo llegan métricas agregadas. *v1.7, decisión del autor:* cada close evalúa con la partición `dev`; la partición `test` se usa solo en la ejecución final, para no ajustar el sistema a ella. | `run-ai-eval --split dev` (prepara la corrida y lee el informe agregado; `--split test` solo en la ejecución final), E2E |
 | 2 | **Feedback** del humano sobre el incremento real | `S<n>-review.md` |
 | 3 | **Backlog:** proponer issues nuevos o modificados, divisiones y replanificaciones, cada uno con su razón → **HITL-2** | Linear MCP |
 | 4 | **Detallar el sprint siguiente** con lo aprendido, si estaba sin detallar | `grill-me` |
@@ -532,8 +532,8 @@ Todos los hooks normalizan cada ruta **relativa a la raíz del worktree que la c
 |---|---|---|
 | `protect-paths` | `PreToolUse` (Edit/Write) | Bloquea (exit 2) las escrituras en `protected_paths` **dentro de `.worktrees/`**, que es donde escriben todos los agentes del run. No bloquea el checkout principal, donde la sesión principal trabaja con el humano en planning y close: esos cambios llegan a `master` solo por un PR con `hitl-approved`. |
 | `enforce-contact-set` | `PreToolUse` (Edit/Write) | Para rutas dentro de `.worktrees/`: ruta → worktree → rama → change → `## Contact set`. Bloquea si la rama no corresponde a un change presente en `master` o si la ruta está fuera del *Contact set* (más `backend/tests/unitarias/**` y `backend/tests/aceptacion/**`). Si el hook recibe el tipo de agente (validar en S0), también restringe al tester a `backend/tests/aceptacion/**`. |
-| `safe-bash` | `PreToolUse` (Bash) | Bloquea cualquier push forzado (`--force`, `--force-with-lease`, `+refspec`; no hace falta porque se usa `gh pr update-branch`), `--no-verify`, push a `master`, añadir la etiqueta `hitl-approved`, y escrituras por redirección o `sed -i` sobre `protected_paths` dentro de `.worktrees/`. |
-| `protect-gold` | `PreToolUse` (todas las herramientas) | Bloquea cualquier llamada cuya entrada mencione la carpeta del gold set (la lee de la variable `golden_set.path_env` del perfil) o sus patrones de nombre. Se completa con reglas `deny` de `Read`/`Grep`/`Glob` sobre esa carpeta en `.claude/settings.local.json`, que no se versiona. Ningún agente lee el gold set: solo reciben métricas agregadas. |
+| `safe-bash` | `PreToolUse` (Bash) | Bloquea cualquier push forzado (`--force`, `--force-with-lease`, `+refspec`; no hace falta porque se usa `gh pr update-branch`), `--no-verify`, push a `master`, añadir la etiqueta `hitl-approved`, y escrituras por redirección o `sed -i` sobre `protected_paths` dentro de `.worktrees/`. *v1.7 (V5):* en un subagente de la factory (`agent_type` con definición en `.claude/agents/`), bloquea todo comando que no empiece por un prefijo `Bash(<prefijo>:*)` de su campo `tools`, porque ese campo no restringe Bash por sí solo. Comprueba cada comando de una cadena y rechaza sustituciones, subshells y `..`. |
+| `protect-gold` | `PreToolUse` (todas las herramientas) | Bloquea cualquier llamada cuya entrada mencione la carpeta del gold set (la lee de la variable `golden_set.path_env` del perfil) o sus patrones de nombre. Se completa con reglas `deny` de `Read`/`Grep`/`Glob`/`Edit`/`Write` sobre esa carpeta en `.claude/settings.local.json`, que no se versiona. *v1.7 (V8):* el hook no ve rutas construidas en tiempo de ejecución; la garantía para Bash es el **sandbox de Bash** de Claude Code con `filesystem.denyRead` sobre la carpeta, `failIfUnavailable` y `allowUnsandboxedCommands: false`, que escribe `make proteger-gold`. Ningún agente lee el gold set: solo reciben métricas agregadas. |
 | `protect-linear` | `PreToolUse` (herramientas MCP de Linear) | Bloquea sacar issues de *Triage*, borrar issues y modificar criterios de aceptación. |
 | `wait-for-ci` | `PostToolUse` (Bash con `git push`) | Recuerda esperar a la CI (`gh pr checks --watch`) antes de declarar nada. |
 | `inject-sprint-state` | `SessionStart` | Inyecta el status del sprint en curso (lo localiza `backlog/sprints/current`) y los bloqueos abiertos. |
@@ -551,7 +551,7 @@ Los valores están en el perfil (`retries_per_story`, por defecto 2).
 | **Último reintento** | Fallo de código: un agente `dev-escalated` (misma definición que `dev`, con `opus` y effort `high`) toma **solo esa historia**. Fallo de pruebas: el tester, con su modelo. | `opus` · high / `sonnet` |
 | Agotados | La historia pasa a `blocked` con un informe: qué se intentó, evidencia y una pregunta concreta | Humano |
 
-**Después de una escalada:** el worker `sonnet` original del lote se reanuda para la historia siguiente, y el orquestador le pasa un resumen de lo que hizo `dev-escalated` (commits y decisiones). El agente escalado no continúa con el resto del lote.
+**Después de una escalada:** la historia siguiente la toma un `dev` nuevo en `sonnet`, y lo que hizo `dev-escalated` (commits y decisiones) entra en el resumen del lote (§6.2, v1.7). El agente escalado no continúa con el resto del lote.
 
 Reglas adicionales:
 
@@ -567,10 +567,10 @@ El plan de Claude limita el uso por ventanas de 5 horas. Trabajar en paralelo no
 
 1. **Ventanas separadas por tipo de trabajo.** Planning y close (con los ingenieros) en una ventana; el run en otras, con **una sesión nueva** que no arrastre el contexto del planning.
 2. **Hasta tres workers en paralelo** (`max_parallel_devs: 3`). Más paralelismo agota antes la ventana, así que las reglas 3 a 6 son las que evitan historias cortadas a medias. Si las métricas de §13 muestran historias interrumpidas por el límite de la ventana, se baja a 2.
-3. **No empezar una historia por encima del ~80 % de la ventana** (`window_stop_ratio` del perfil). Una historia cortada a medias obliga a releer su contexto en la ventana siguiente.
+3. **No empezar una historia por encima del ~80 % de la ventana** (`window_stop_ratio` del perfil). *v1.7 (V10):* ninguna herramienta expone el uso de la ventana, así que lo decide el ingeniero que lanzó el run. Una historia cortada a medias obliga a releer su contexto en la ventana siguiente.
 4. **Historias del tamaño de la ventana.** El DoR (§7.1, punto 7) exige que una historia quepa en menos de un tercio de la ventana; si no, se divide en el planning.
 5. **Orquestador con el contexto corto:** no lee diffs ni logs de CI (los leen el worker o `gate-review`), espera a la CI en segundo plano (`gh pr checks --watch` con notificación) y se apoya en `S<n>-status.md`, no en su memoria. Si su contexto crece demasiado, se relanza y reconstruye su estado desde el status.
-6. **Worker con el contexto acotado:** tras 3 historias del lote, o si su contexto supera el umbral del perfil, se lanza un worker nuevo con un resumen del lote (validación V4).
+6. **Worker con el contexto acotado:** *v1.7 (V4):* cada historia lleva un worker nuevo con el resumen del lote, así que el contexto no se acumula entre historias. `worker_context_reset_stories` queda sin efecto.
 7. **`make test` en local antes de cada push**, para no gastar una vuelta por la CI en lo que se ve en local.
 8. **Gate 2 solo con Gate 1 en verde**, y no se repite si `gh pr update-branch` no cambió el *Contact set* (§7.2).
 
@@ -756,7 +756,7 @@ La configuración de calidad y de pruebas vive en archivos propios dentro de `ba
 1. **Manual, sin hooks.** El humano, con la sesión principal, crea lo de §15.2. Los cambios van a `master` mediante PR del humano.
 2. **Activar** la CI, branch protection y los hooks.
 3. **Validar** con una historia trivial (p. ej. un endpoint `health`) como sprint de arranque **`S0-boot`** (archivos `S0-boot-*.md`): planning → PR de planning con `hitl-approved` → run → Gate 1 y Gate 2 → merge → close abreviado (solo pasos 8 a 10: archive, trazabilidad y PR de cierre). Ejecutar además las validaciones de §15.3.
-4. **Resto del Sprint 0** como sprint `S0` normal, con la factory ya operativa. Su planning y su close son los completos.
+4. **Resto del Sprint 0** como sprint `S0` normal, con la factory ya operativa. Su planning y su close son los completos. *v1.7, desviación decidida por el autor:* en el Sprint 0 solo `S0-boot` pasa por la factory. El resto del Sprint 0 (spikes, mediciones y decisiones) sale de la sesión principal en PRs revisados por los ingenieros, porque no son historias con escenarios ni código de producto. El primer sprint completo por la factory es el Sprint 1.
 
 ### 15.2 Qué se construye
 
@@ -788,6 +788,27 @@ Son comportamientos de Claude Code que este ADR asume y que no se han comprobado
 | V8 | `protect-gold` y las reglas `deny` impiden que un agente lea la carpeta del gold set por cualquier vía (Read, Grep, Glob, Bash) | Ejecutar los agentes en una cuenta o contenedor sin acceso a esa carpeta |
 | V9 | `protected-diff` puede leer quién puso una etiqueta (eventos `labeled` del PR) con el `GITHUB_TOKEN` del workflow | Exigir una revisión aprobada del otro ingeniero con `CODEOWNERS` sobre las rutas protegidas |
 | V10 | El orquestador puede conocer el uso de la ventana de 5 h para aplicar `window_stop_ratio` | El ingeniero que lanzó el run decide cuándo dejar de empezar historias |
+
+### 15.4 Resultado de las validaciones (S0-boot, v1.7)
+
+Primera pasada el 2026-12-11 en una sesión de Claude Code en la nube. Segunda pasada el 2026-12-12 en el Mac del equipo, con Claude Code 2.1.345 (`versions.claude_code` del perfil). En V8 se usó una carpeta señuelo sintética, nunca el gold set. Evidencia: `backlog/sprints/S0-boot-validaciones.md`.
+
+| ID | Resultado | Lo que se adopta |
+|---|---|---|
+| V1 | **Falla.** Un subagente no tiene `Agent` ni `SendMessage` | `orchestration_mode: B`: la sesión principal orquesta con `sprint-run` (§6.1). `sprint-orchestrator.md` queda sin uso |
+| V2 | **Pasa** (Mac). Las llamadas de un subagente traen `agent_type` y `agent_id`; las de la sesión principal, no | `enforce-contact-set` restringe al tester y `safe-bash` filtra por tipo de agente |
+| V3 | **Pasa.** `Agent` acepta `model` y `effort` en cada llamada | Se relanza con otro modelo o effort por parámetro. `dev-escalated.md` se mantiene por claridad; `dev-retry.md` no hace falta |
+| V4 | **Falla.** Sin `SendMessage`, cada llamada a `Agent` empieza de cero | Un `dev` nuevo por historia, con el resumen del lote en el prompt (§6.2, §7.2 y §10.4) |
+| V5 | **Falla** (nube y Mac). Los patrones `Bash(...:*)` del campo `tools` no restringen: el tester ejecutó `git log`, `ls /` y `curl` | `safe-bash` hace cumplir la lista de cada agente con `agent_type` (§10.2). Lo que va detrás de `git -C .worktrees/<lote>` y `uv run --directory .worktrees/<lote>` también debe estar en la lista |
+| V6 | **Pasa, con matiz.** `git -C` y `uv run --directory` funcionan en el worktree; `uv run` crea un `.venv` por worktree | Sin wrappers en `tools/`. Con V5 resuelto, el matiz desaparece |
+| V7 | **Pasa.** Un subagente tiene `Skill` y puede invocar `/code-review` | En el plan B lo lanza `gate-review` desde la sesión principal |
+| V8 | **Falla en parte.** El hook y las reglas `deny` paran las rutas literales, pero no una ruta construida en Bash (`cat $(ls -d …)`, `find -exec`, un `glob` de Python): solo la pararon los permisos interactivos | El **sandbox de Bash** con `filesystem.denyRead` sobre la carpeta y `failIfUnavailable` bloqueó los tres casos con «Operation not permitted». Se añade `allowUnsandboxedCommands: false`, para que Claude no repita el comando fuera del sandbox; falta repetir la prueba en el Mac con ese ajuste. `make proteger-gold` lo escribe en `.claude/settings.local.json`. El hook queda como primera línea |
+| V9 | **Pasa** en el PR #21: `protected-diff` distingue quién puso la etiqueta | Se mantiene. Con un solo ingeniero rige la excepción de §5.3.1 |
+| V10 | **Falla.** Ninguna herramienta expone el uso de la ventana de 5 h | El ingeniero que lanzó el run decide cuándo dejar de empezar historias (§10.4, regla 3) |
+
+**Alternativas descartadas en V8.** Una cuenta de usuario o un contenedor sin la carpeta montada: aíslan más, pero obligan a cada ingeniero a mantener un segundo entorno y no aportan nada frente al sandbox en este equipo. Bloquear `Bash` por completo para los agentes: los deja sin `make test`. Activar el sandbox en `.claude/settings.json`, que sí se versiona: la ruta del gold set cambia en cada máquina, y el sandbox afecta a `docker compose` y a `.env.example`. Se revisa en el close de S0-boot.
+
+**Alternativas descartadas en V5.** Una lista estática dentro del hook, porque duplicaría el campo `tools`. Confiar solo en la CI, porque un agente podría ejecutar cualquier comando en la máquina del ingeniero antes de que la CI lo viera.
 
 ---
 
@@ -919,10 +940,10 @@ argument-hint: "<n>"
    (PR de planning con hitl-approved). Si no, detente.
 2. Escribe $ARGUMENTS en backlog/sprints/current.
 3. Según orchestration_mode del perfil:
-   A) Lanza el agente sprint-orchestrator con el plan; él crea o reconstruye S$ARGUMENTS-status.md.
-      Tras cada notificación, reanúdalo con SendMessage. Si ya no existe, lanza uno nuevo que
-      reconstruya el status desde S$ARGUMENTS-plan.md, Linear y GitHub.
-   B) Crea o reconstruye tú el status y ejecuta la orquestación de §7.2 del ADR-007
-      con la skill implement-story.
+   B) (en uso desde v1.7) Crea o reconstruye tú el status y ejecuta la orquestación de §7.2 del
+      ADR-007 con la skill implement-story: un agente dev nuevo por historia, con el resumen del lote.
+   A) Solo si un subagente puede lanzar subagentes (V1): lanza el agente sprint-orchestrator con el plan;
+      él crea o reconstruye S$ARGUMENTS-status.md. Si ya no existe, lanza uno nuevo que reconstruya el
+      status desde S$ARGUMENTS-plan.md, Linear y GitHub.
 4. Cuando todos los lotes terminen (historias merged o blocked), resume el estado y propone /sprint-close.
 ```

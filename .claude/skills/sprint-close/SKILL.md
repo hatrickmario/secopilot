@@ -9,8 +9,8 @@ Cierre del sprint `S$ARGUMENTS`, en el checkout principal y en la rama `close/S$
 Entrada: `S$ARGUMENTS-status.md`, `-findings.md`, `-lessons.md` y la CI de `master`.
 
 1. **Review:** ¿se cumple el objetivo del milestone? Se demuestra con E2E y con el gold set completo, no contando
-   issues. Pide a la persona la evaluación local con la partición `test` (`run-ai-eval --split test`); al
-   repositorio solo llegan métricas agregadas.
+   issues. Pide a la persona la evaluación local con la partición `dev` (`run-ai-eval --split dev`); la partición
+   `test` solo se usa en la ejecución final (ADR-007 v1.7, §7.3). Al repositorio solo llegan métricas agregadas.
 2. **Feedback** del ingeniero sobre el incremento real → `S$ARGUMENTS-review.md`.
 3. **Backlog:** propone issues nuevos o modificados, divisiones y replanificaciones, cada uno con su razón. Los
    ingenieros los aceptan sacándolos de *Triage* (HITL-2); tú no.

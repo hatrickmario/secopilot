@@ -38,12 +38,16 @@ Modelo `claude-haiku-5-5`, esfuerzo `medium`, `max_tokens` 16000, salida con `ou
 
 Las 5 citas sin verificar (3 en la página 18 y 2 en la 19) son filas de la tabla de indicadores financieros y organizacionales. pdfplumber extrae esa tabla intercalando las columnas por línea (la fórmula del oferente plural aparece en medio de la definición del indicador), así que la cita que devuelve el modelo, que reconstruye la celda, no es una subcadena contigua del texto extraído. No se observó ninguna cita inventada. Antes de repetir con otro modelo conviene probar la verificación con la lectura de tablas de pdfplumber (`extract_tables`) o por celda. Revisión hecha el 2026-12-11 en el Mac M5 Pro de 48 GB.
 
+## Decisión
+
+MJ acepta el diagnóstico de la tabla (2026-12-12). El 94,7 % de citas verificadas queda por debajo del 95 %, pero los 5 fallos se deben a cómo pdfplumber lee la tabla de indicadores, no al modelo. No se repite con Sonnet: Haiku 5.5 sigue como modelo de extracción. La lectura de tablas queda como riesgo para la ingesta. Con la precisión humana de 20/20, S0-06 se da por cumplido.
+
 ## Parte humana (nivel B)
 
 `docs/spikes/extraccion-muestra.csv` tiene 20 requisitos elegidos con semilla 20261213. No abrir hasta terminar la anotación a ciegas del piloto (S0-08). Cada ingeniero marca `correcto_ing1` o `correcto_ing2` con sí o no: «correcto» es una exigencia real al proponente, con texto fiel y tipo y categoría acertados.
 
-- Precisión: *(pendiente)*
-- Discrepancias entre los dos ingenieros: *(pendiente)*
+- Precisión: **20/20 (100 %)**, revisada por MJ el 2026-12-12. El CSV no se versiona (contiene texto del pliego) y queda en el Mac de MJ.
+- Discrepancias entre los dos ingenieros: no aplica. La revisión la hizo un solo ingeniero (revisión en solitario); no hay segunda anotación.
 
 ## Esquema JSON usado
 

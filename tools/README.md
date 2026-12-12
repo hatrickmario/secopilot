@@ -8,5 +8,6 @@ Scripts de las compuertas de CI (ADR-007 §9.1 y Anexo A). Son rutas protegidas 
 | `trace_check.py` | `trace`: cada escenario ADDED/MODIFIED del change con una prueba que pasa |
 | `comun.py` | Perfil (`.factory/profile.yaml`), git, evento del PR y API de GitHub |
 | `humo.py` | G6, parte de servicios (`make humo`) |
+| `proteger_gold.py` | `make proteger-gold`: deny y sandbox de Bash sobre `SECOPILOT_GOLD_DIR` en `.claude/settings.local.json` (S0-14, V8) |
 
 Pruebas: `make herramientas`.
