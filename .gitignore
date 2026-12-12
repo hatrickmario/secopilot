@@ -35,5 +35,7 @@ node_modules/
 # Sistema
 .DS_Store
 
+# Texto reconocido por el spike de OCR (S0-05): contenido del gold set, no se versiona.
+spikes/ocr/salidas/
 # Salidas crudas del spike S0-06: contienen texto del pliego
 spikes/extraccion/salidas/
