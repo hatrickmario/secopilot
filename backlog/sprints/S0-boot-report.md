@@ -1,6 +1,6 @@
-# S0-boot · Informe (borrador)
+# S0-boot · Informe
 
-> El run de `S0-boot` corrió (EBI-122, #37) y el close abreviado está en #40. Faltan las horas-persona de MJ.
+> El run de `S0-boot` corrió (EBI-122, #37) y el close abreviado está en #40. Las horas son una estimación a posteriori (14-dic).
 
 Criterio de S0-03 (EBI-40): qué controles detuvieron lo que dicen detener y cuáles no, y las horas-persona reales
 del ciclo de sprint. Las validaciones V1 a V10 están en `S0-boot-validaciones.md` y su resultado, en ADR-007 §15.4.
@@ -37,13 +37,16 @@ del ciclo de sprint. Las validaciones V1 a V10 están en `S0-boot-validaciones.m
 | Agentes de la factory en una sesión de Remote Control | **No cargaban.** Se lanzaron con `claude -p --agent` | Run de #37; queda como paso documentado |
 | Close abreviado (archivo de OpenSpec, trazabilidad, PR de cierre) | Sí | #40 |
 
-## Horas-persona reales
+## Horas-persona (estimación a posteriori)
+
+No se midieron durante el arranque. MJ aprobó el 14 de diciembre registrar una estimación por fase, que se ajusta con el cycle time real de los issues de los sprints siguientes (la DoR/DoD v1 mide las horas en cada close).
 
 | Fase | Horas | Nota |
 |---|---|---|
-| Planning de `S0-boot` | Pendiente de MJ | Lo preparó Claude; cuenta el tiempo de MJ al revisar #31 |
-| Run | Pendiente de MJ | Unos 7 minutos de reloj (9:40 a 9:47, hora de Colombia, 12-dic) desde el lanzamiento hasta el PR #37 |
-| Close abreviado | Pendiente de MJ | Lo preparó Claude a mano (#40); cuenta el tiempo de MJ al revisarlo |
+| Planning de `S0-boot` | 2 | Lo preparó Claude; cuenta el tiempo de MJ al revisar y aprobar #31 (ventana en GitHub: 9 h 21 min de reloj) |
+| Run | 8 | El run en sí duró unos 7 minutos de reloj (9:40 a 9:47, hora de Colombia, 12-dic). Las horas cuentan el trabajo de MJ alrededor del run: lanzarlo, Gate 1, las aprobaciones de rutas protegidas y los arreglos de la factory que destapó (#29, #30 y #38) |
+| Close abreviado | 1 | Lo preparó Claude a mano (#40); cuenta el tiempo de MJ al revisarlo, Gate 2 a posteriori y `make humo` |
+| **Total** | **11** | Estimación, no medida |
 
 ## Issues abiertos por controles que fallan
 
