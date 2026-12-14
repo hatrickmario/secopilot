@@ -70,8 +70,11 @@ Python 3.12.14 (arm64): paddlepaddle 3.3.1, paddleocr 3.8.0, paddlex 3.8.0, pypd
 - **Comprobación 1** (FIJACION DE INDICADORES.pdf, página 1): confirmada. El texto está en `paddle-bloques-imagen-FIJACION_DE_INDICADORES-p01.md`. La primera comparación se hizo, por error, con la página 1 de ESTUDIOS PREVIOS.
 - **Comprobación 7** (asociación en tabla, página 2): PaddleOCR-VL devuelve la tabla en HTML, con 3 filas de 8 celdas, con y sin OCR de bloques de imagen. Los cinco indicadores de la fila del proceso quedan bajo el encabezado de su columna: liquidez, endeudamiento, cobertura de intereses, rentabilidad sobre patrimonio y rentabilidad sobre el activo. Único error: una tilde de más en «INTERESÉS». Tesseract no devuelve estructura de tabla y pierde valores.
 - **Lo débil es la comprobación, no el OCR.** El tipo «asociación» solo exige que el valor esté a menos de 300 caracteres del ancla y no mira la columna. Un valor de otra columna también pasaría.
+- **Comprobación 14** (identificador, ESTUDIOS PREVIOS.pdf, página 20): el NIT aparece justo después del nombre de la entidad que identifica («Asegurado / Beneficiario: EL MUNICIPIO DE CHÍA NIT …») en los tres motores. Pero la comprobación solo pedía el número. **Regla del autor:** un identificador se comprueba y se extrae junto con el nombre que identifica, cuando el documento lo trae.
+- **Tildes de más.** PaddleOCR-VL añadió una tilde que no está en el PDF en dos de las comprobaciones revisadas: «INTERESÉS» y «MUNICÍPIO». Tesseract no lo hizo. Las comparaciones de texto deben normalizar las tildes, y el error se cuenta aparte.
 - **Decisión del autor.** Las mejoras de tablas se estandarizan en el Sprint 2, donde se implementa el OCR, y no se resuelven caso a caso en el Sprint 0:
   - comprobaciones de tipo celda (valor, fila y encabezado) para todas las celdas de las filas elegidas;
+  - comprobaciones de tipo identificador (número y nombre de lo que identifica);
   - cada fila pasa a la extracción como pares «encabezado: valor»;
   - una tabla que sigue en otra página hereda el encabezado;
   - si la estructura no se recupera, la página lleva la marca «lectura deficiente».
