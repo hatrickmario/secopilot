@@ -73,13 +73,17 @@ Proyección con los minutos **estimados** de `eval/piloto/resultado.md` (4 min p
 | Tamaño | Requisitos | Pares | Horas | Con doble anotación | ¿Cabe en 28 + 5 h? |
 |---|---|---|---|---|---|
 | Ampliado | 350 | 600 | 53,3 | 63,8 | No |
-| Mínimo del PRD | 300 | 500 | 45,0 | 53,8 | No |
+| **Mínimo del PRD (elegido)** | 300 | 500 | 45,0 | 53,8 | No: faltan unas 20 h |
 | Reducido | 200 | 300 | 28,3 | 33,6 | Sí, justo |
 | Piloto | 120 | 180 | 17,0 | 20,1 | Sí |
 
-**Propuesta: Reducido** (unos 200 requisitos y 300 pares), el mayor que cabe. Está por debajo del mínimo del PRD, así que **necesita la aprobación del autor**. Se reevalúa en el close del Sprint 2 con el cycle time real de S2-11: la preanotación con la salida del producto puede bajar los minutos lo bastante para llegar al mínimo.
+**Decisión del autor (14-dic): Mínimo del PRD**, unos 300 requisitos y 500 pares. Es más de lo que cabe con los minutos estimados: faltan unas 17 h de anotación, más 3 h de doble anotación. El riesgo es explícito y se gestiona así:
 
-- **Anotación por tramos.** Ningún proceso se anota completo: de cada uno se anotan todos los habilitantes, documentos obligatorios y ponderables, y las especificaciones técnicas por muestreo (hasta 30 por proceso, regla 7). Las especificaciones se recortan primero si faltan horas.
+- **Preanotación.** La salida del producto debería bajar los minutos por requisito, pero no está medido.
+- **Punto de control en el close del Sprint 2**, con el cycle time real de S2-11. Si la proyección sigue sin caber, el close decide de dónde salen las horas o propone bajar a Reducido; nada se recorta en silencio.
+- **Orden de recorte si faltan horas:** primero las especificaciones técnicas muestreadas (regla 7), después los pares de las variantes con más casos por estado. Nunca los habilitantes de los procesos de prueba.
+
+- **Anotación por tramos.** Ningún proceso se anota completo: de cada uno se anotan todos los habilitantes, documentos obligatorios y ponderables, y las especificaciones técnicas por muestreo (hasta 30 por proceso, regla 7). Las especificaciones se recortan primero si faltan horas (ver arriba).
 - **Congelación de `test`:** 3 de enero de 2027, al cerrar S7-07.
 
 ## 7. Preanotación y doble anotación
@@ -111,6 +115,6 @@ No se usan hasta que un sprint planning lo habilite. Entonces son referencia al 
 
 - La pérdida esperada de 9085292: un `.xls` dentro de un ZIP que FR-02 rechaza.
 - Que el MVP no se mide con adendas.
-- El tamaño elegido frente al mínimo del PRD.
+- El tamaño alcanzado frente al mínimo del PRD que fijó el autor.
 - Que los minutos del piloto fueron estimados.
 - Las limitaciones del PRD §7.1: perfiles sintéticos más limpios que los reales, pocos procesos de desarrollo y solo dos anotadores.
