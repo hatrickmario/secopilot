@@ -9,6 +9,11 @@
 
 # Datos locales: el gold set completo y cualquier documento real viven fuera del repositorio (ADR-007 §12.3)
 gold/
+# Excepción: el plan y los scripts del gold set (S0-11) sí se versionan; nada más dentro de eval/gold/.
+!eval/gold/
+eval/gold/*
+!eval/gold/plan.md
+!eval/gold/*.py
 datos/
 data/
 *.local/
