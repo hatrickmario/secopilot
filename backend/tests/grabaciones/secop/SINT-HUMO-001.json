@@ -1,0 +1,30 @@
+[
+  {
+    "entidad": "ENTIDAD SINTETICA DE PRUEBA",
+    "nit_entidad": "000000000",
+    "departamento_entidad": "Cundinamarca",
+    "ciudad_entidad": "Bogotá",
+    "ordenentidad": "Territorial",
+    "entidad_centralizada": "Centralizada",
+    "id_del_proceso": "SINT-REQ-001",
+    "referencia_del_proceso": "SINT-HUMO-001 (Presentación de oferta)",
+    "id_del_portafolio": "SINT-BDOS-001",
+    "nombre_del_procedimiento": "PROCESO SINTÉTICO DE HUMO PARA EL HARNESS",
+    "descripci_n_del_procedimiento": "Proceso sintético usado solo por la prueba de humo del harness (S1-14). No existe en SECOP II.",
+    "fase": "Presentación de oferta",
+    "fecha_de_publicacion_del": "2026-12-01T09:00:00.000",
+    "precio_base": "100000000",
+    "modalidad_de_contratacion": "Selección Abreviada de Menor Cuantía",
+    "duracion": "3",
+    "unidad_de_duracion": "Mes(es)",
+    "fecha_de_recepcion_de": "2027-01-15T10:00:00.000",
+    "estado_del_procedimiento": "Publicado",
+    "adjudicado": "No",
+    "estado_de_apertura_del_proceso": "Abierto",
+    "tipo_de_contrato": "Prestación de servicios",
+    "urlproceso": {
+      "url": "https://community.secop.gov.co/Public/Tendering/OpportunityDetail/Index?noticeUID=SINT-HUMO-001"
+    },
+    "estado_resumen": "Presentación de oferta"
+  }
+]

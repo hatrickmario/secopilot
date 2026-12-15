@@ -195,6 +195,35 @@ def test_trace_check_exige_una_prueba_que_pase_por_escenario(repo: Path, tmp_pat
     assert any("skip o xfail" in e for e in errores)
 
 
+def test_trace_check_lee_el_escenario_del_nombre_en_el_junit_de_vitest(repo: Path, tmp_path: Path) -> None:
+    _commit(
+        repo,
+        {
+            "openspec/changes/interfaz/specs/interfaz/spec.md": (
+                "## ADDED Requirements\n### Requirement: Acceso\n#### Scenario: Ruta sin sesión\n"
+                "#### Scenario: Aviso al adjuntar\n"
+            )
+        },
+        "spec",
+    )
+    junit = tmp_path / "vitest.xml"
+    junit.write_text(
+        '<testsuites><testsuite name="src/Acceso.test.tsx">'
+        '<testcase classname="src/Acceso.test.tsx" name="[interfaz:ruta-sin-sesion] lleva al inicio"/>'
+        '<testcase classname="src/Aviso.test.tsx" name="[interfaz:aviso-al-adjuntar] muestra el aviso">'
+        "<skipped/></testcase></testsuite></testsuites>"
+    )
+    esperados = trace_check.escenarios(repo, "interfaz")
+    lista = trace_check.casos([junit])
+    errores = trace_check.revisar(esperados, lista, ["frontend/src/Aviso.test.tsx"], aprobado=False)
+
+    assert lista[0].escenarios == ["interfaz:ruta-sin-sesion"]
+    assert lista[0].archivo == "src/Acceso.test.tsx"
+    assert len(errores) == 2
+    assert any("aviso-al-adjuntar" in e and "sin ninguna prueba" in e for e in errores)
+    assert any("src/Aviso.test.tsx" in e and "skip o xfail" in e for e in errores)
+
+
 def test_trailers() -> None:
     c = comun.Commit(sha="a" * 40, mensaje="Título\n\nCuerpo.\n\nLinear: EBI-1\nRole: dev\n")
 

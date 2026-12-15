@@ -1,0 +1,42 @@
+## 1. Tareas
+
+- [ ] 1.1 `estado_tras_validacion` en `dominio` (100 % de ramas)
+- [ ] 1.2 Prompt y esquema en `prompts/validacion/v1/`
+- [ ] 1.3 Etapa `validacion` encolada por requisito al terminar la `extraccion`
+- [ ] 1.4 Campos de revisión, filtro y detalle; recuento en el registro; regenerar `backend/openapi.json`
+- [ ] 1.5 Detenerse y pedir `make grabar`; seguir con la grabación subida
+- [ ] 1.6 PR con `## Evaluación local` (HITL-4)
+
+## 2. Lista de pruebas
+
+Aceptación en `backend/tests/aceptacion/test_validar_requisitos.py`, con `@pytest.mark.fr("FR-30")` y
+`@pytest.mark.scenario`:
+
+- `validar-requisitos:propuesta-respaldada` → `ClienteReproductor`, `usa_modelo`
+- `validar-requisitos:propuesta-no-respaldada` → `ClienteSimulado` (`respalda: false` para `REQUISITO_SEMBRADO_S1_07`); con la grabación, solo la forma
+- `validar-requisitos:fallo-del-modelo` → `ClienteSimulado`
+- `validar-requisitos:detalle-de-la-propuesta`
+- `validar-requisitos:filtro-de-pendientes`
+- `validar-requisitos:recuento-por-estado`
+
+Integración (G2, del dev): la etapa `validacion` en la cola real.
+
+## Contact set
+
+- `prompts/validacion/**`
+- `backend/src/secopilot/ia/**`
+- `backend/src/secopilot/trabajos/**`
+- `backend/src/secopilot/servicios/**`
+- `backend/src/secopilot/persistencia/**`
+- `backend/src/secopilot/dominio/**`
+- `backend/src/secopilot/api/**`
+- `backend/src/secopilot/contrato/**`
+- `backend/alembic/versions/**`
+- `backend/openapi.json`
+
+## Contracts changed
+
+- GET /api/v1/licitaciones/{licitacion_id}/requisitos: filtro `estado_revision`
+- GET /api/v1/licitaciones/{licitacion_id}/requisitos/{requisito_id}
+- `Requisito`: campos `motivo_revision`, `fragmento_citado` y `documento_nombre`
+- GET /api/v1/licitaciones/{licitacion_id}/ejecuciones/{ejecucion_id}: `etapas[].por_estado`

@@ -215,6 +215,14 @@ jobs:
       - name: JUnit de G1 del PR (para trace)
         if: matrix.check == 'trace'
         run: make -C pr unitarias PYTEST_EXTRA="--junitxml=$RUNNER_TEMP/g1.xml"
+      # Pruebas de la interfaz (S1-13a en adelante): Vitest deja su JUnit para trace. Sin frontend/, nada.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.check == 'trace' && hashFiles('pr/frontend/package-lock.json') != ''
+        with:
+          node-version: "24"
+      - name: JUnit de la interfaz del PR (para trace)
+        if: matrix.check == 'trace' && hashFiles('pr/frontend/package-lock.json') != ''
+        run: make -C pr frontend-test FRONTEND_JUNIT="$RUNNER_TEMP/frontend.xml"
       - name: ${{ matrix.check }}
         env:
           CHECK: ${{ matrix.check }}
@@ -225,5 +233,8 @@ jobs:
             ai-evidence)    py pr_metadata.py --repo pr --check ai-evidence ;;
             protected-diff) py protected_diff.py --repo pr ;;
             data-guard)     py data_guard.py --repo pr --base "$BASE_SHA" --cabeza "$HEAD_SHA" ;;
-            trace)          py trace_check.py --repo pr --junit "$RUNNER_TEMP/g1.xml" ;;
+            trace)
+              junits=(--junit "$RUNNER_TEMP/g1.xml")
+              [ -f "$RUNNER_TEMP/frontend.xml" ] && junits+=(--junit "$RUNNER_TEMP/frontend.xml")
+              py trace_check.py --repo pr "${junits[@]}" ;;
           esac

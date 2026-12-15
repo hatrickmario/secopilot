@@ -2,6 +2,8 @@
 # make test = G0 + G1 + G4: no necesita servicios ni red.
 # make up / down / humo levantan y comprueban los servicios de compose.yml (S0-02).
 # make gate = G0 a G5 (S0-03). G6 completo (API, worker y harness) llega con S1-12 y S1-14.
+# Los objetivos del bloque «Sprint 1» los deja el PR de planning (S1-01, P2): fallan con un aviso claro hasta que
+# se fusiona la historia que trae su módulo.
 
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
@@ -28,7 +30,7 @@ define pytest_tolerante
 	cd $(BACKEND) && { $(1) || { rc=$$?; if [ $$rc -eq 5 ]; then echo "AVISO: el nivel no tiene pruebas todavía"; else exit $$rc; fi; }; }
 endef
 
-.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia up-observabilidad humo-observabilidad proteger-gold spike-extraccion spike-secop spike-memoria spike-ocr
+.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia up-observabilidad humo-observabilidad proteger-gold cuentas grabar comprobar-local eval frontend-test e2e-navegador spike-extraccion spike-secop spike-memoria spike-ocr
 
 setup:
 	cd $(BACKEND) && uv sync --locked
@@ -92,7 +94,8 @@ up-observabilidad:
 down:
 	$(COMPOSE) --profile observabilidad down
 
-# G6, parte de servicios: S3, MariaDB y Qdrant. La API, el worker y el harness llegan con S1-12 y S1-14.
+# G6: S3, MariaDB y Qdrant; la API y el worker cuando existe secopilot.trabajos.worker (S1-12a) y el harness
+# cuando existe secopilot.harness.eval (S1-14). tools/humo.py decide qué partes corre.
 humo:
 	cd $(BACKEND) && $(UV) python ../tools/humo.py
 
@@ -103,6 +106,67 @@ humo-observabilidad:
 # Tras `make down && make up`: exige que los datos de la corrida anterior de `make humo` sigan ahí.
 humo-persistencia:
 	cd $(BACKEND) && $(UV) python ../tools/humo.py --verificar-persistencia $(if $(OBSERVABILIDAD),--observabilidad)
+
+# --- Sprint 1 (S1-01, P2). Ninguno corre en la CI salvo frontend-test (dentro del check trace). ---
+
+# Comprueba que existe el módulo de la historia que trae el objetivo: $(1) módulo, $(2) historia.
+define requiere_modulo
+	cd $(BACKEND) && $(UV) python -c "import importlib.util as u, sys; sys.exit(u.find_spec('$(1)') is None)" \
+		|| { echo "ERROR: $(1) aún no existe; llega con $(2)"; exit 1; }
+endef
+
+# Cuentas de desarrollo admin, SINT-A y SINT-B con las claves de SECOPILOT_CLAVE_* (S1-02). Necesita `make up`.
+cuentas:
+	$(call requiere_modulo,secopilot.api.crear_cuenta,S1-02)
+	cd $(BACKEND) && $(UV) python -m secopilot.api.crear_cuenta --desarrollo
+
+# Graba las respuestas del modelo real para las pruebas `usa_modelo` (ADR-008 §5.3, HITL-4). Lo lanza una persona
+# con ANTHROPIC_API_KEY en .env; nunca un agente ni la CI. PRUEBA=<expresión -k> limita las pruebas.
+PRUEBA ?=
+grabar:
+	$(call requiere_modulo,secopilot.ia.modelo,S1-16)
+	cd $(BACKEND) && SECOPILOT_CLIENTE_MODELO=grabar $(UV) pytest -m usa_modelo tests/aceptacion $(if $(PRUEBA),-k "$(PRUEBA)")
+
+# Comprobaciones locales de eval/comprobaciones-locales.md contra la API en local (S1-04). Necesita `make up`,
+# la API, el worker y `make cuentas`. Lo lanza un ingeniero; la salida va a eval/corridas/.
+# RAIZ=<ruta> es la carpeta local del gold set: la da el ingeniero; make no la construye.
+RAIZ ?=
+comprobar-local:
+	@test -n "$(RAIZ)" || { echo "ERROR: falta RAIZ=<carpeta local del gold set>"; exit 1; }
+	$(call requiere_modulo,secopilot.harness.comprobaciones_locales,S1-04)
+	cd $(BACKEND) && $(UV) python -m secopilot.harness.comprobaciones_locales --raiz "$(RAIZ)" \
+		--tabla ../eval/comprobaciones-locales.md --salida ../eval/corridas
+
+# Harness v0 (S1-14): mide extracción y validación de PROCESO con el modelo real, en un entorno propio que crea y
+# borra. Lo lanza un ingeniero en su máquina con `make up`; nunca en la CI. PLIEGO es la ruta del PDF; el gold (P3,
+# opcional) va con GOLD=<ruta> y TRAMO=<desde>-<hasta>. make no construye rutas al gold set.
+PROCESO ?=
+PLIEGO ?=
+GOLD ?=
+TRAMO ?=
+REPETICIONES ?= 2
+eval:
+	@test -n "$(PROCESO)" -a -n "$(PLIEGO)" || { echo "ERROR: faltan PROCESO=<código> y PLIEGO=<ruta del PDF>"; exit 1; }
+	$(call requiere_modulo,secopilot.harness.eval,S1-14)
+	cd $(BACKEND) && $(UV) python -m secopilot.harness.eval --proceso "$(PROCESO)" --pliego "$(PLIEGO)" \
+		$(if $(GOLD),--gold "$(GOLD)") $(if $(TRAMO),--tramo "$(TRAMO)") --repeticiones $(REPETICIONES) \
+		--salida ../eval/corridas
+
+# Pruebas de la interfaz con Vitest (S1-13a, P5). FRONTEND_JUNIT=<ruta> deja el JUnit para el check trace.
+FRONTEND_JUNIT ?=
+frontend-test:
+	@test -f frontend/package-lock.json || { echo "ERROR: frontend/ aún no tiene proyecto; llega con S1-13a"; exit 1; }
+	cd frontend && npm ci --no-audit --no-fund
+	cd frontend && npx vitest run $(if $(FRONTEND_JUNIT),--reporter=default --reporter=junit --outputFile.junit=$(FRONTEND_JUNIT))
+
+# e2e de navegador con Playwright (S1-13a y S1-13b) contra la API y el worker en local. Fuera de la CI (P5).
+# Necesita `make up`, la API y el worker con SECOPILOT_CLIENTE_MODELO=reproducir y SECOPILOT_CLIENTE_SECOP=reproducir,
+# y `make cuentas`. El PDF SINT- sale de la fábrica a un directorio temporal (SINT_PLIEGO).
+e2e-navegador:
+	@test -f frontend/package-lock.json || { echo "ERROR: frontend/ aún no tiene proyecto; llega con S1-13a"; exit 1; }
+	tmp=$$(mktemp -d) && cd $(BACKEND) && $(UV) python -c \
+		"import sys; from tests.fabricas.pdf import pliego_sint_s1; open(sys.argv[1], 'wb').write(pliego_sint_s1())" \
+		"$$tmp/SINT-pliego.pdf" && cd ../frontend && npm ci --no-audit --no-fund && SINT_PLIEGO="$$tmp/SINT-pliego.pdf" npx playwright test
 
 # Spike S0-06: Claude Haiku 5.5 sobre las páginas 10-19 del pliego de CO1.NTC.10633812 (SECOPILOT_GOLD_DIR).
 # Necesita ANTHROPIC_API_KEY en .env y lo lanza un ingeniero. pdfplumber (ADR-005) solo para el spike.

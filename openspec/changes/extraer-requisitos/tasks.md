@@ -1,0 +1,42 @@
+## 1. Tareas
+
+- [ ] 1.1 Fábrica `pliego_sint_s1()` con el texto literal de los dos requisitos de S1-11b
+- [ ] 1.2 Prompt y esquema en `prompts/extraccion/v1/`
+- [ ] 1.3 Migración de `requisitos`; etapa `extraccion` encolada al terminar la `lectura` del documento
+- [ ] 1.4 Verificación de la cita y registro del descarte
+- [ ] 1.5 Ruta de requisitos; regenerar `backend/openapi.json`
+- [ ] 1.6 Detenerse y pedir `make grabar` a un ingeniero; seguir con la grabación subida
+- [ ] 1.7 PR con `## Evaluación local` (HITL-4): `make eval` aún no existe, así que la evaluación es la extracción
+  del pliego de la demo lanzada por un ingeniero, con recuentos agregados
+
+## 2. Lista de pruebas
+
+Aceptación en `backend/tests/aceptacion/test_extraer_requisitos.py`, con `@pytest.mark.fr("FR-07")` (los de
+extracción) o `@pytest.mark.fr("FR-08")` (los de cita) y `@pytest.mark.scenario`:
+
+- `extraer-requisitos:pliego-sintetico-extraido` → FR-08; `ClienteReproductor`, `usa_modelo`
+- `extraer-requisitos:requisitos-de-s1-11-presentes` → FR-07; `ClienteReproductor`, `usa_modelo`
+- `extraer-requisitos:cita-no-verificada` → FR-08; `ClienteSimulado`
+- `extraer-requisitos:salida-mal-formada-persistente` → FR-07; `ClienteSimulado`
+- `extraer-requisitos:tipo-o-categoria-fuera-del-esquema` → FR-07; `ClienteSimulado`
+
+Integración (G2, del dev): la etapa `extraccion` en la cola real con `ClienteReproductor`.
+
+## Contact set
+
+- `prompts/extraccion/**`
+- `backend/src/secopilot/ia/**`
+- `backend/src/secopilot/trabajos/**`
+- `backend/src/secopilot/servicios/**`
+- `backend/src/secopilot/persistencia/**`
+- `backend/src/secopilot/dominio/**`
+- `backend/src/secopilot/api/**`
+- `backend/src/secopilot/contrato/**`
+- `backend/alembic/versions/**`
+- `backend/openapi.json`
+- `backend/tests/fabricas/**`
+
+## Contracts changed
+
+- GET /api/v1/licitaciones/{licitacion_id}/requisitos
+- `Documento`: campo opcional `requisitos_descartados`
