@@ -7,7 +7,8 @@ argument-hint: "<LINEAR-ID> <change-id> <lote>"
 Historia `$ARGUMENTS`.
 
 1. **Preparar.** `git -C .worktrees/lote-<k> fetch origin master` y crea la rama `<LINEAR-ID>/<change-id>` desde
-   `origin/master`. Mueve el issue a *In Progress*. Fila en `S<n>-status.md`: `in-progress`, intento 1.
+   `origin/master`. Mueve el issue a *In Progress*. Fila en `S<n>-status.md`: `in-progress`, intento 1. Los cambios
+   del status llegan a `master` en el PR de estado del run (ADR-007 §8.3), nunca en el PR de la historia.
 2. **Rojo.** Lanza el agente `tester` con el worktree, el issue y el change. Comprueba en su mensaje final que al
    menos una prueba nueva falla por una aserción y que su commit lleva `Role: tester` y `Red-Evidence:`.
 3. **Verde.** Lanza un agente `dev` **nuevo** para esta historia (V4: no se puede reanudar un worker). Pásale el

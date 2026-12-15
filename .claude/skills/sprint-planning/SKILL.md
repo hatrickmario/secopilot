@@ -27,5 +27,9 @@ Planning del sprint `S$ARGUMENTS`. Trabajas con el ingeniero, en el checkout pri
    `docs/proceso/dor-dod.md`), incluida la **lectura en frío**: lanza un subagente
    nuevo, sin este contexto, que lea el issue y su change y devuelva sus preguntas. Escribe las respuestas en el
    issue (como comentario) y el resultado por issue en el plan. Ningún issue sin DoR entra al run.
-10. **HITL-1:** commit con `Linear:` de cada issue, push de `planning/S$ARGUMENTS` y PR. Dile al ingeniero que el
+10. **Estado inicial** (ADR-007 §8.3, v1.8): escribe `$ARGUMENTS` en `backlog/sprints/current` y crea
+    `backlog/sprints/S$ARGUMENTS-status.md` con la cabecera (objetivo, fechas, `Actualizado: <fecha>, por
+    <ingeniero>`, `Próxima acción: HITL-1 del PR de planning`) y la tabla de historias del plan de lotes, todas en
+    `todo`. Así, en cuanto se fusiona el planning, cualquiera de los dos ingenieros ve en qué punto está el sprint.
+11. **HITL-1:** commit con `Linear:` de cada issue, push de `planning/S$ARGUMENTS` y PR. Dile al ingeniero que el
     **otro** ingeniero lo revisa, pone `hitl-approved` y lo fusiona. Tú nunca pones la etiqueta.
