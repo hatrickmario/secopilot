@@ -1,0 +1,88 @@
+# S1 · Estado del sprint
+
+Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
+Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
+Actualizado: 2026-12-15, noche, por MJ (sesión de Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+no coincide con ellos, mandan ellos y se corrige aquí.
+Próxima acción: aprobar #60 (HITL-3, `hitl-approved`) para que G0 vuelva a verde en #59 (S1-04); después revisar y
+fusionar #59.
+
+## Historias
+
+Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (ver «Por qué se detuvo»).
+
+| Lote | Orden | Historia | Estado | PR | Bloqueo o paso humano |
+|---|---|---|---|---|---|
+| 1 | 1 | S1-16 · EBI-116 · Cliente del modelo | merged | #54 | — |
+| 1 | 2 | S1-02 · EBI-41 · Sesión y dos perfiles | merged | #55 | — |
+| 1 | 3 | S1-12a · EBI-100 · Cola, worker y avance | merged | #56 | — |
+| 1 | 4 | S1-03 · EBI-43 · Borrador desde SECOP II | merged | #57 | — |
+| 1 | 5 | S1-12b · EBI-133 · Registro y trazas | merged | #58 | G6 pendiente: `make humo` y `make humo-observabilidad` en la máquina del ingeniero |
+| 1 | 6 | S1-04 · EBI-44 · Adjuntar PDF | blocked | #59 | G0 en rojo hasta que se fusione #60 (HITL-3). Después, fila S1-04 de `make comprobar-local` |
+| 1 | 7 | S1-05 · EBI-66 · Leer PDF | todo | — | HITL-4 |
+| 1 | 8 | S1-06 · EBI-69 · Extraer requisitos | todo | — | HITL-4 y `make grabar` |
+| 1 | 9 | S1-07 · EBI-72 · Validación por agente | todo | — | HITL-4 y `make grabar` |
+| 1 | 10 | S1-08 · EBI-75 · Pendientes y publicar | todo | — | — |
+| 1 | 11 | S1-09a · EBI-94 · Repositorio de empresa | todo | — | Depende de S1-05 |
+| 1 | 12 | S1-09b · EBI-131 · Indexar el repositorio | todo | — | HITL-4 |
+| 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | todo | — | — |
+| 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | todo | — | — |
+| 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | todo | — | HITL-4 y `make grabar` |
+| 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | todo | — | Empieza con S1-08 fusionada |
+| 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | todo | — | Empieza con S1-11b fusionada |
+| 3 | 1 | S1-14 · EBI-114 · Harness v0 | todo | — | Empieza con S1-04, S1-07 y S1-12b fusionadas |
+
+Otros PR abiertos del sprint:
+
+| PR | Qué es | Qué necesita de una persona |
+|---|---|---|
+| #60 | `factory/humo-import-pliego`: `tools/humo.py` importa la fábrica de PDF sin `type: ignore` | HITL-3: revisión y `hitl-approved` (falla `protected-diff` hasta entonces) |
+
+## Por qué se detuvo el lote 1 en S1-04
+
+1. **`tools/humo.py:260` (ruta protegida).** Importaba `tests.fabricas.pdf.pliego_sint_s1` con
+   `# type: ignore[import-not-found]`. En cuanto S1-04 crea `backend/tests/fabricas/pdf.py` (lo pide el plan §4),
+   `mypy ../tools` da `unused-ignore` y `attr-defined`, y G0 queda en rojo en S1-04 y en todo lo que venga detrás.
+   El arreglo está en #60. El objetivo `e2e-navegador` del `Makefile` también importa `pliego_sint_s1`.
+2. **S1-05, S1-06, S1-07 y S1-11b son HITL-4** y S1-06, S1-07 y S1-11b necesitan `make grabar`. S1-09a depende de S1-05.
+3. **Lotes 2 y 3** empiezan cuando S1-08 y S1-07 estén fusionadas.
+
+## Decisiones tomadas en Gate 2 que afectan al resto del sprint
+
+- **Sin SQLite en G1** (ADR-008 §3.14). Cada almacén es un `Protocol` en `servicios/puertos.py`, con implementación en
+  memoria en `servicios/memoria.py` y la SQL en `persistencia/`. Lo pidió el revisor de diseño en S1-02.
+- **G2 real en la CI.** Las historias traen pruebas en `backend/tests/integracion/` y la CI las corre contra MariaDB y
+  Versity. Destaparon dos fallos reales (bajada de la migración 0001 por el error 1553 y `Result.tuples()` deprecado).
+- **Propietario obligatorio** en toda lectura de tabla de producto (ADR-008 §3.4), incluida la cola.
+- **El registro de la ejecución se calcula al leer** (S1-12b), no al cerrar cada trabajo, para evitar carreras.
+
+## Decisiones de los ingenieros
+
+- **Escritura del resultado de una etapa (MJ, 15-dic):** la etapa devuelve el resultado y `cerrar` lo escribe en la
+  transacción que comprueba `token_reclamo` (ADR-008 §3.7). Criterio de aceptación de S1-05 (EBI-66).
+- **Unidad de trabajo por petición (MJ, 15-dic):** una transacción por operación del almacén. Anotarlo en ADR-008
+  §3.2 en el close.
+- **PR #57 (MJ, 15-dic):** se aprueba la excepción `SINT-` para la grabación real `CO1.NTC.10633812.json`;
+  `en_memoria()` siempre con el reproductor; `POST` con código existente devuelve 200 con la existente.
+- **PR #58 (MJ, 15-dic):** ejecuciones de administración con `OWNER_ADMINISTRACION`; definiciones del resumen
+  confirmadas (duración en reloj de pared). `reintentos_http` = 0 con el cliente real se deja y se documenta como
+  «no medido».
+- **Estado del sprint en el repo (MJ, 15-dic):** este archivo, `current`, `S<n>-findings.md` y `S<n>-lessons.md` se
+  versionan durante el run, no solo en el close, para que los dos ingenieros vean el mismo estado (ADR-007 v1.8,
+  §8.3).
+
+## Pendiente para el close
+
+- Valorar si el script de grabación de SECOP recorta campos con nombres de personas que el código no usa (#57).
+- El commit del docstring de #58 (`dc427f6`) llegó tarde y no entró en el merge: va en el PR del close.
+- **`design.md` desactualizados** (ruta protegida): varias historias cambiaron detalles de la `## Public interface`
+  (columnas de `ejecuciones`, `DocumentoAvance.causa`, códigos de error).
+- **G4 y respuestas binarias**: `tests/contrato/test_openapi.py` exige JSON en toda 2xx; la descarga de PDF se declara
+  también como `application/json` para pasar.
+- Anotar en ADR-008 §3.2 la unidad de trabajo por operación del almacén.
+- Linear va por detrás de GitHub: EBI-43 y EBI-133 siguen en *In Progress* con su PR fusionado. Pasarlas a *Done*.
+
+## Resumen del lote 1
+
+Para el `dev` de la siguiente historia (V4). Las decisiones que afectan a las siguientes están arriba, en «Decisiones
+tomadas en Gate 2». Los commits de cada historia están en su PR.

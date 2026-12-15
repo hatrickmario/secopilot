@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Estado | **Aceptado** |
-| Versión | 1.7 (2026-12-12). Resultado de las validaciones de S0-boot y alternativas adoptadas (§15.4): plan B de orquestación, un worker nuevo por historia, `safe-bash` por tipo de agente y sandbox de Bash para el gold set. Desviaciones del Sprint 0 decididas por el autor (§15.1 y §7.3). v1.6 (2026-12-11): Excepción de aprobación en solitario para cuando solo trabaja un ingeniero (§5.3.1). v1.5 (2026-12-11): Definición de listo (DoR) en el sprint planning (§7.1). v1.4 (2026-12-11): Reparto de modelos y effort revisado y reglas de operación por ventana de 5 h (§6.4, §10.3, §10.4). v1.3 (2026-12-11): concilia la factory con ADR-008 (§8.5). v1.2 (2026-12-11): Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
+| Versión | 1.8 (2026-12-15). El estado del sprint se versiona durante el run, no solo en el close, para que los dos ingenieros lo vean igual al empezar a trabajar (§8.3). v1.7 (2026-12-12). Resultado de las validaciones de S0-boot y alternativas adoptadas (§15.4): plan B de orquestación, un worker nuevo por historia, `safe-bash` por tipo de agente y sandbox de Bash para el gold set. Desviaciones del Sprint 0 decididas por el autor (§15.1 y §7.3). v1.6 (2026-12-11): Excepción de aprobación en solitario para cuando solo trabaja un ingeniero (§5.3.1). v1.5 (2026-12-11): Definición de listo (DoR) en el sprint planning (§7.1). v1.4 (2026-12-11): Reparto de modelos y effort revisado y reglas de operación por ventana de 5 h (§6.4, §10.3, §10.4). v1.3 (2026-12-11): concilia la factory con ADR-008 (§8.5). v1.2 (2026-12-11): Se alinea con ADR-008 y el PRD 1.6: sin modelo real en la CI, gold set solo en local y equipo de dos ingenieros. La v1.1 (2026-12-10) incorporó la revisión adversarial y una segunda verificación. |
 | Decisores | Los dos ingenieros del equipo del TFM. Comparten los papeles de Product Owner y Tech Lead |
 | Alcance | Factory genérica y reutilizable. El MVP «gap analysis de pliegos» es su primera instancia (§14). |
 | Implementación | Construida en el **Sprint 0** (§15): perfil, agentes, skills, hooks y CI en `master`. Validaciones de arranque en §15.4. |
@@ -300,7 +300,7 @@ En la v1 los workers son genéricos. En cada `/sprint-close` (paso 7) se revisa,
 **Entrada:** plan de lotes aprobado (en `master`).
 **Salida:** historias fusionadas con evidencia; hallazgos y lecciones registrados.
 
-**El orquestador ejecuta el plan aprobado y no lo modifica.** Si hace falta cambiar un lote, lo escala al humano. Al arrancar crea (o reconstruye) `S<n>-status.md` y un worktree por lote (`.worktrees/lote-<k>`). Después lanza un worker por lote. Dentro de cada lote, las historias van **en orden y de una en una** (skill `implement-story`):
+**El orquestador ejecuta el plan aprobado y no lo modifica.** Si hace falta cambiar un lote, lo escala al humano. Al arrancar crea (o reconstruye) `S<n>-status.md`, lo publica con `current` en un PR de estado (§8.3) y crea un worktree por lote (`.worktrees/lote-<k>`). Después lanza un worker por lote. Dentro de cada lote, las historias van **en orden y de una en una** (skill `implement-story`):
 
 1. **Preparar.** Actualizar el worktree con el `master` más reciente, crear la rama `<LINEAR-ID>/<change-id>` y mover el issue a *In Progress*.
 2. **Rojo.** El `tester` escribe las pruebas de aceptación y las ejecuta. Al menos una prueba nueva debe fallar por una **aserción**, no por un error de importación. Las que ya pasan (escenarios MODIFIED) se justifican. Hace commit con `Role: tester` y `Red-Evidence:` (salida resumida de pytest).
@@ -313,7 +313,7 @@ En la v1 los workers son genéricos. En cada `/sprint-close` (paso 7) se revisa,
 
 **Historias de IA** (las que tocan `ai_sensitive_paths`): el worker trabaja con `ClienteSimulado` y con las grabaciones que ya existan. Si una prueba necesita una grabación que falta (un prompt, esquema o parámetro nuevo invalida las anteriores, ADR-008 §3.11), el worker termina con estado `needs-recording` y no intenta fabricarla: las grabaciones son ruta protegida. El orquestador marca la historia `awaiting-human` y **su lote espera**; los demás lotes siguen. La persona completa HITL-4 en el worktree del lote y avisa en la sesión principal; entonces la historia continúa en el paso 4.
 
-Al terminar un lote, el orquestador elimina su worktree. Cuando todos los lotes acaban (historias fusionadas o bloqueadas), propone `/sprint-close`.
+Al terminar un lote, el orquestador elimina su worktree. Cuando todos los lotes acaban (historias fusionadas o bloqueadas), publica el status final en un PR de estado y propone `/sprint-close`.
 
 **Durante el run:**
 
@@ -323,7 +323,7 @@ Al terminar un lote, el orquestador elimina su worktree. Cuando todos los lotes 
 ### 7.3 `/sprint-close <n>`
 
 **Ejecuta:** el humano con la sesión principal.
-**Entrada:** `S<n>-status.md`, findings, lessons, CI de `master`.
+**Entrada:** `S<n>-status.md`, findings, lessons (ya en `master` desde el run, v1.8), CI de `master`.
 **Salida:** PR de cierre fusionado con `hitl-approved`, informe publicado y backlog actualizado.
 
 | Paso | Acción | Skills / comandos |
@@ -388,16 +388,25 @@ Las que comparten algo van **en el mismo lote**, donde se serializan de forma na
 | Archivo | Lo crea | Se commitea |
 |---|---|---|
 | `S<n>-plan.md` | Planning | En el PR de planning |
-| `S<n>-status.md`, `-findings.md`, `-lessons.md` | Orquestador (agente en el plan A, sesión principal en el plan B), durante el run | En el PR de cierre |
+| `current` | Planning (apunta al sprint que se planifica); el close no lo toca | En el PR de planning (v1.8) |
+| `S<n>-status.md`, `-findings.md`, `-lessons.md` | El planning crea el status inicial (historias en `todo`); el orquestador (agente en el plan A, sesión principal en el plan B) lo mantiene durante el run; el close lo cierra; cualquiera de los dos ingenieros cuando decide algo fuera del run | **Durante el run**, en PR de estado (v1.8). El PR de cierre lleva su versión final |
 | `S<n>-review.md`, `-traceability.md`, `-report.md` | Close | En el PR de cierre |
 
-**Fuente de verdad:** el estado de los issues en Linear y los PRs en GitHub. `S<n>-status.md` es una **caché** en el checkout principal. Si se pierde, el orquestador la reconstruye desde Linear, GitHub y `S<n>-plan.md`.
+**Fuente de verdad:** el estado de los issues en Linear y los PRs en GitHub. `S<n>-status.md` es su **resumen compartido**, en `master`: lo que un ingeniero (o su sesión de Claude Code) necesita para saber en qué punto está el sprint al empezar a trabajar, más lo que Linear y GitHub no guardan en un sitio (el orden de aprobación, las decisiones de los ingenieros y lo pendiente para el close). Si no coincide con Linear o GitHub, mandan ellos y se corrige el status. Si se pierde, el orquestador lo reconstruye desde Linear, GitHub y `S<n>-plan.md`.
 
-El hook `inject-sprint-state` la carga al iniciar sesión. Formato:
+*v1.8:* hasta v1.7 el status era una caché local que solo llegaba al repo en el PR de cierre. Con dos ingenieros, cada uno con su cuenta de Claude Code, el otro no veía el estado ni las decisiones hasta el close. Desde v1.8:
+
+- **Qué lo dispara.** Se actualiza al arrancar el run, cuando una historia cambia de estado (PR abierto, fusionado, `blocked`, `awaiting-human`), cuando un ingeniero toma una decisión que afecta al sprint y, como mínimo, **antes de terminar cada sesión de trabajo**. Varias actualizaciones de una sesión pueden ir en un solo PR.
+- **Cómo llega a `master`.** En un **PR de estado**: rama `factory/estado-s<n>-<desc>` desde el `master` más reciente, commits `docs(S<n>): …` con `Linear: <ID del issue «Ciclo del sprint» del milestone>` y `Role: main`, y solo archivos de `backlog/sprints/` (`current`, `S<n>-status.md`, `-findings.md`, `-lessons.md`). No toca rutas protegidas, así que no necesita `hitl-approved`: lo fusiona quien lo abre cuando la CI está en verde. Los PR de historia no tocan estos archivos, para no chocar entre lotes.
+- **Quién lo lee.** Cada ingeniero, al empezar: `git switch master && git pull`, y el hook `inject-sprint-state` carga `current` y el status en la sesión. Antes de escribir en él, se parte del `master` más reciente; si otro PR de estado se fusionó entretanto, se integra (`git merge origin/master`) y se conservan las dos versiones.
+- **Cabecera obligatoria:** objetivo, fechas, `Actualizado: <fecha>, por <ingeniero>` y `Próxima acción`, para que quien llega sepa qué hacer primero.
+
+El hook `inject-sprint-state` lo carga al iniciar sesión. Formato mínimo (se pueden añadir secciones de decisiones y pendientes):
 
 ```markdown
 # S3 — status
 Objetivo: <una frase>
+Actualizado: 2026-12-20, por <ingeniero>
 | Lote | Worker | Orden | Historia | Change | Estado | Intentos | Modelo | PR | Bloqueo |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | worker1-dev | 1 | ENG-41 | add-gap-classifier | merged | 1 | sonnet | #52 | — |
@@ -938,12 +947,14 @@ argument-hint: "<n>"
 ---
 1. Comprueba que el plan de lotes y los changes del sprint $ARGUMENTS están en master
    (PR de planning con hitl-approved). Si no, detente.
-2. Escribe $ARGUMENTS en backlog/sprints/current.
+2. Comprueba que backlog/sprints/current dice $ARGUMENTS y que el status está en master (v1.8).
 3. Según orchestration_mode del perfil:
    B) (en uso desde v1.7) Crea o reconstruye tú el status y ejecuta la orquestación de §7.2 del
       ADR-007 con la skill implement-story: un agente dev nuevo por historia, con el resumen del lote.
    A) Solo si un subagente puede lanzar subagentes (V1): lanza el agente sprint-orchestrator con el plan;
       él crea o reconstruye S$ARGUMENTS-status.md. Si ya no existe, lanza uno nuevo que reconstruya el
       status desde S$ARGUMENTS-plan.md, Linear y GitHub.
-4. Cuando todos los lotes terminen (historias merged o blocked), resume el estado y propone /sprint-close.
+4. Publica el status en master con un PR de estado (§8.3): al arrancar, en cada cambio de estado o
+   decisión y antes de terminar la sesión.
+5. Cuando todos los lotes terminen (historias merged o blocked), resume el estado y propone /sprint-close.
 ```
