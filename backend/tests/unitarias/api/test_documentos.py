@@ -1,11 +1,14 @@
 """Rutas de documentos: orden de las comprobaciones, límites de la petición y 404 (change `adjuntar-pdf`)."""
 
+import asyncio
 import warnings
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
+
+import pytest
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
@@ -143,3 +146,27 @@ def test_adjuntar_deja_un_trabajo_de_lectura_pendiente_y_abre_la_ejecucion() -> 
     )
     assert ejecucion is not None
     assert ejecucion.version_ambito == 3
+
+
+def test_adjuntar_no_ejecuta_la_e_s_sincrona_en_el_bucle_de_eventos(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor = _contenedor()
+    licitacion_id = _licitacion(contenedor)
+    cliente = _cliente(contenedor)
+    from secopilot.servicios.documentos import adjuntar as original
+
+    en_el_bucle: list[bool] = []
+
+    def espiar(*args: Any, **kwargs: Any) -> Any:
+        try:
+            asyncio.get_running_loop()
+            en_el_bucle.append(True)
+        except RuntimeError:
+            en_el_bucle.append(False)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr("secopilot.api.documentos.adjuntar", espiar)
+
+    respuesta = cliente.post(_ruta(licitacion_id), files=_archivo())
+
+    assert respuesta.status_code == 201
+    assert en_el_bucle == [False]

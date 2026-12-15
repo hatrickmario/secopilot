@@ -11,6 +11,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.types import Message
 
@@ -114,7 +115,8 @@ async def adjuntar_documentos(
         if not archivos:
             raise archivos_ausentes()
         try:
-            resultado = adjuntar(contenedor, licitacion_id, archivos, owner_id=owner_id)
+            # SHA-256, S3 y MariaDB son síncronos y pueden tardar: fuera del bucle de eventos.
+            resultado = await run_in_threadpool(adjuntar, contenedor, licitacion_id, archivos, owner_id=owner_id)
         except LicitacionInexistente:
             raise licitacion_no_encontrada() from None
     finally:
