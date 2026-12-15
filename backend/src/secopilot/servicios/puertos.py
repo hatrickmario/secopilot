@@ -8,8 +8,8 @@ from collections.abc import Collection, Sequence
 from typing import Protocol
 from uuid import UUID
 
-from secopilot.dominio.cuentas import RegistroCuenta, RegistroSesion
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, Trabajo
+from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
+from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
 
 class AlmacenCuentas(Protocol):
@@ -40,22 +40,37 @@ class AlmacenCuentas(Protocol):
 
 
 class AlmacenTrabajos(Protocol):
-    """Cola de trabajos (ADR-008 §3.7). Cada método es atómico y nunca deja una transacción abierta entre llamadas.
+    """Cola de trabajos (ADR-008 §3.4 y §3.7). Cada método es atómico y nunca deja una transacción abierta entre llamadas.
 
-    La hora sale del reloj que se inyecta al construir la implementación. Opera sobre todos los propietarios; solo
-    `listar_ambito` filtra por `owner_id`, y solo si el llamador lo pide.
+    La hora sale del reloj que se inyecta al construir la implementación. Las lecturas por ámbito reciben el
+    propietario (`tipo_propietario` y `owner_id`, de palabra clave y obligatorios). Solo `reclamar` y
+    `reencolar_vencidos` operan sobre todos los propietarios (`@acceso_global` en `trabajos.cola`); `obtener` y
+    `listar_ambito_global` son lecturas sin propietario que solo usan las pruebas (ver su docstring).
     """
 
     def encolar(self, nuevo: NuevoTrabajo) -> UUID:
-        """Encola el trabajo `pendiente`; si ya hay uno con la misma `huella_trabajo`, devuelve el existente."""
+        """Encola el trabajo `pendiente`; si ya hay uno con la misma `huella_trabajo`, devuelve el existente.
+
+        Es idempotente también cuando dos procesos encolan lo mismo a la vez: ambos reciben el mismo identificador.
+        """
         ...
 
     def obtener(self, trabajo_id: UUID) -> Trabajo | None:
-        """El trabajo con ese identificador, o `None`."""
+        """El trabajo con ese identificador (un UUID v4 opaco), o `None`. Sin propietario: solo para pruebas."""
         ...
 
-    def listar_ambito(self, ambito: Ambito, ambito_id: UUID, *, owner_id: UUID | None = None) -> list[Trabajo]:
-        """Los trabajos de un ámbito por orden de creación; con `owner_id`, solo los de ese propietario."""
+    def listar_ambito(
+        self, ambito: Ambito, ambito_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
+    ) -> list[Trabajo]:
+        """Los trabajos de un ámbito que son de ese propietario, por orden de creación."""
+        ...
+
+    def listar_ambito_global(self, ambito: Ambito, ambito_id: UUID) -> list[Trabajo]:
+        """Los trabajos de un ámbito de cualquier propietario.
+
+        Solo para pruebas y herramientas internas: ninguna ruta de la API ni función de producto lo llama (una prueba
+        de arquitectura lo comprueba).
+        """
         ...
 
     def reclamar(self, etapas: Collection[Etapa]) -> Trabajo | None:

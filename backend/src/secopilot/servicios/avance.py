@@ -6,11 +6,13 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from secopilot.contrato.avance import Avance, DocumentoAvance, EtapaAvance, FalloAvance
+from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import (
     ETAPAS_DE_DOCUMENTO,
     Ambito,
     EstadoTrabajo,
     Etapa,
+    TipoPropietario,
     Trabajo,
     estado_documento,
 )
@@ -102,19 +104,7 @@ def _coincide(si_no_coincide: str | None, etag: str) -> bool:
     return etag in candidatos or "*" in candidatos
 
 
-def obtener_avance(
-    contenedor: Contenedor,
-    ambito: Ambito,
-    ambito_id: UUID,
-    *,
-    si_no_coincide: str | None,
-    owner_id: UUID | None = None,
-) -> ResultadoAvance:
-    """Avance del ámbito y su ETag. Con `owner_id`, solo cuenta los trabajos de ese propietario.
-
-    Lanza `AmbitoNoEncontrado` si no hay trabajos.
-    """
-    trabajos = contenedor.trabajos.listar_ambito(ambito, ambito_id, owner_id=owner_id)
+def _resultado(ambito: Ambito, ambito_id: UUID, trabajos: list[Trabajo], si_no_coincide: str | None) -> ResultadoAvance:
     if not trabajos:
         raise AmbitoNoEncontrado(f"{ambito.value}:{ambito_id}")
     avance = construir_avance(ambito, ambito_id, trabajos)
@@ -122,3 +112,34 @@ def obtener_avance(
     if _coincide(si_no_coincide, etag):
         return ResultadoAvance(avance=None, etag=etag, no_modificado=True)
     return ResultadoAvance(avance=avance, etag=etag, no_modificado=False)
+
+
+def obtener_avance_de(
+    contenedor: Contenedor,
+    ambito: Ambito,
+    ambito_id: UUID,
+    *,
+    tipo_propietario: TipoPropietario,
+    owner_id: OwnerId,
+    si_no_coincide: str | None,
+) -> ResultadoAvance:
+    """Avance del ámbito y su ETag, contando solo los trabajos de ese propietario (ADR-008 §3.4). Es el que usan las rutas.
+
+    Lanza `AmbitoNoEncontrado` si el propietario no tiene trabajos en el ámbito: no existe, o es de otro.
+    """
+    trabajos = contenedor.trabajos.listar_ambito(
+        ambito, ambito_id, tipo_propietario=tipo_propietario, owner_id=owner_id
+    )
+    return _resultado(ambito, ambito_id, trabajos, si_no_coincide)
+
+
+def obtener_avance(
+    contenedor: Contenedor, ambito: Ambito, ambito_id: UUID, *, si_no_coincide: str | None
+) -> ResultadoAvance:
+    """Avance del ámbito con la firma del `design.md`, sin propietario: solo para pruebas y herramientas internas.
+
+    Ninguna ruta lo llama (una prueba lo comprueba): las rutas usan `obtener_avance_de`.
+    Lanza `AmbitoNoEncontrado` si no hay trabajos.
+    """
+    trabajos = contenedor.trabajos.listar_ambito_global(ambito, ambito_id)
+    return _resultado(ambito, ambito_id, trabajos, si_no_coincide)

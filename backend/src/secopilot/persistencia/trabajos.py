@@ -9,10 +9,11 @@ from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Index, Integer, String, Uuid, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import DateTime, Index, Integer, Select, String, Uuid, select, update
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
+from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -22,11 +23,13 @@ from secopilot.dominio.trabajos import (
     Trabajo,
     crear_trabajo,
     hora_utc_sin_zona,
-    huella_trabajo,
 )
 from secopilot.persistencia.base import Base
 
 Reloj = Callable[[], datetime]
+
+# MariaDB redondea `DATETIME` a segundos si no se pide precisión: el orden de reclamo y el latido necesitan microsegundos.
+HORA = DateTime().with_variant(mysql.DATETIME(fsp=6), "mariadb")
 
 
 class TrabajoFila(Base):
@@ -51,12 +54,12 @@ class TrabajoFila(Base):
     estado: Mapped[str] = mapped_column(String(20))
     intentos: Mapped[int] = mapped_column(Integer)
     token_reclamo: Mapped[UUID | None] = mapped_column(Uuid(native_uuid=True))
-    latido: Mapped[datetime | None] = mapped_column(DateTime)
+    latido: Mapped[datetime | None] = mapped_column(HORA)
     huella_trabajo: Mapped[str] = mapped_column(String(64), unique=True)
     causa_fallo: Mapped[str | None] = mapped_column(String(255))
     traceparent: Mapped[str | None] = mapped_column(String(64))
-    creado_en: Mapped[datetime] = mapped_column(DateTime)
-    actualizado_en: Mapped[datetime] = mapped_column(DateTime)
+    creado_en: Mapped[datetime] = mapped_column(HORA)
+    actualizado_en: Mapped[datetime] = mapped_column(HORA)
 
 
 def a_trabajo(fila: TrabajoFila) -> Trabajo:
@@ -117,18 +120,20 @@ class AlmacenTrabajosSql:
         return hora_utc_sin_zona(self._reloj())
 
     def _insertar(self, sesion: Session, nuevo: NuevoTrabajo) -> UUID:
-        """Inserta el trabajo o devuelve el que ya tiene su huella."""
-        huella = huella_trabajo(nuevo)
-        existente = sesion.execute(select(TrabajoFila.id).where(TrabajoFila.huella_trabajo == huella)).scalar()
-        if existente is not None:
-            return existente
-        fila = a_fila_trabajo(crear_trabajo(nuevo, uuid4(), self._ahora()))
-        try:
-            with sesion.begin_nested():
-                sesion.add(fila)
-        except IntegrityError:  # otro proceso encoló lo mismo entre la consulta y la inserción
-            return sesion.execute(select(TrabajoFila.id).where(TrabajoFila.huella_trabajo == huella)).scalar_one()
-        return fila.id
+        """Inserta el trabajo o devuelve el que ya tiene su huella, también si otro proceso encola lo mismo a la vez.
+
+        `INSERT ... ON DUPLICATE KEY UPDATE id = id` espera a la otra transacción si la huella está en juego y no
+        falla ni cambia nada cuando ya existe. La relectura lleva `FOR UPDATE`: con REPEATABLE READ una lectura
+        normal ve la instantánea de la transacción y no la fila que la otra acaba de confirmar. No se usa
+        `VALUES(id)`: reescribiría el identificador del trabajo existente.
+        """
+        trabajo = crear_trabajo(nuevo, uuid4(), self._ahora())
+        fila = a_fila_trabajo(trabajo)
+        valores = {columna.key: getattr(fila, columna.key) for columna in TrabajoFila.__table__.columns}
+        sesion.execute(mysql.insert(TrabajoFila).values(valores).on_duplicate_key_update(id=TrabajoFila.__table__.c.id))
+        return sesion.execute(
+            select(TrabajoFila.id).where(TrabajoFila.huella_trabajo == trabajo.huella_trabajo).with_for_update()
+        ).scalar_one()
 
     def encolar(self, nuevo: NuevoTrabajo) -> UUID:
         """Encola el trabajo; si ya existe uno con la misma huella, devuelve el existente."""
@@ -136,15 +141,30 @@ class AlmacenTrabajosSql:
             return self._insertar(sesion, nuevo)
 
     def obtener(self, trabajo_id: UUID) -> Trabajo | None:
+        """Lectura por identificador, sin propietario: solo para pruebas (ver `AlmacenTrabajos`)."""
         with self._fabrica() as sesion:
             fila = sesion.get(TrabajoFila, trabajo_id)
             return a_trabajo(fila) if fila is not None else None
 
-    def listar_ambito(self, ambito: Ambito, ambito_id: UUID, *, owner_id: UUID | None = None) -> list[Trabajo]:
-        """Los trabajos de un ámbito; con `owner_id`, solo los de ese propietario."""
-        consulta = select(TrabajoFila).where(TrabajoFila.ambito == ambito.value, TrabajoFila.ambito_id == ambito_id)
-        if owner_id is not None:
-            consulta = consulta.where(TrabajoFila.owner_id == owner_id)
+    def listar_ambito(
+        self, ambito: Ambito, ambito_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
+    ) -> list[Trabajo]:
+        """Los trabajos de un ámbito que son de ese propietario (tipo y `owner_id`), por orden de creación."""
+        consulta = select(TrabajoFila).where(
+            TrabajoFila.ambito == ambito.value,
+            TrabajoFila.ambito_id == ambito_id,
+            TrabajoFila.tipo_propietario == tipo_propietario.value,
+            TrabajoFila.owner_id == owner_id,
+        )
+        return self._leer(consulta)
+
+    def listar_ambito_global(self, ambito: Ambito, ambito_id: UUID) -> list[Trabajo]:
+        """Los trabajos de un ámbito de cualquier propietario: solo para pruebas (ver `AlmacenTrabajos`)."""
+        return self._leer(
+            select(TrabajoFila).where(TrabajoFila.ambito == ambito.value, TrabajoFila.ambito_id == ambito_id)
+        )
+
+    def _leer(self, consulta: Select[TrabajoFila]) -> list[Trabajo]:
         with self._fabrica() as sesion:
             filas = sesion.execute(consulta.order_by(TrabajoFila.creado_en, TrabajoFila.id)).scalars()
             return [a_trabajo(fila) for fila in filas]

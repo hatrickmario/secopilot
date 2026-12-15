@@ -93,3 +93,10 @@ def test_bajar_la_migracion_de_trabajos_no_toca_las_cuentas() -> None:
     assert "DROP TABLE trabajos" in ddl
     assert "cuentas" not in ddl
     assert "sesiones" not in ddl
+
+
+def test_las_horas_de_trabajos_son_datetime_6() -> None:
+    ddl = _ddl("0001:0002")
+
+    for columna in ("latido DATETIME(6)", "creado_en DATETIME(6) NOT NULL", "actualizado_en DATETIME(6) NOT NULL"):
+        assert columna in ddl

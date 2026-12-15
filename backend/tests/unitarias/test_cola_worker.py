@@ -1,19 +1,25 @@
 """Cola y worker: causas de fallo, reintentos, descarte por token, latido y encadenado (ADR-008 §3.7)."""
 
+import importlib
+import inspect
+import pkgutil
 import threading
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import UUID
 
 import pytest
 
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, Trabajo
+import secopilot
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario, Trabajo
 from secopilot.ia.modelo import FalloModelo
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.trabajos import cola
 from secopilot.trabajos.etapas import Contexto, registrar_etapa
 from secopilot.trabajos.worker import EnCurso, drenar, ejecutar, procesar_siguiente
 
-OWNER = UUID("00000000-0000-4000-8000-0000000000f0")
+OWNER = OwnerId(UUID("00000000-0000-4000-8000-0000000000f0"))
 LICITACION = UUID("00000000-0000-4000-8000-0000000000c1")
 DOC = UUID("00000000-0000-4000-8000-0000000000d1")
 
@@ -37,6 +43,12 @@ def _encolar(
         ambito_id=LICITACION,
         etapa=etapa,
         unidad_id=unidad,
+    )
+
+
+def _del_ambito(contenedor: Contenedor) -> list[Trabajo]:
+    return contenedor.trabajos.listar_ambito(
+        Ambito.licitacion, LICITACION, tipo_propietario=TipoPropietario.administracion, owner_id=OWNER
     )
 
 
@@ -115,7 +127,27 @@ def test_al_cerrar_hecho_encola_la_siguiente_etapa_registrada_y_se_ejecuta() -> 
 
     assert drenar(contenedor) == 2
     assert orden == ["lectura", "extraccion"]
-    assert len(contenedor.trabajos.listar_ambito(Ambito.licitacion, LICITACION)) == 2
+    assert len(_del_ambito(contenedor)) == 2
+
+
+def test_el_trabajo_encadenado_no_hereda_la_version_del_prompt_de_la_etapa_anterior() -> None:
+    contenedor = Contenedor.en_memoria()
+    registrar_etapa(contenedor.etapas, "lectura", lambda contexto, trabajo: None)
+    registrar_etapa(contenedor.etapas, "extraccion", lambda contexto, trabajo: None)
+    cola.encolar(
+        contenedor,
+        tipo_propietario="administracion",
+        owner_id=OWNER,
+        ambito=Ambito.licitacion,
+        ambito_id=LICITACION,
+        etapa="lectura",
+        unidad_id=DOC,
+        version_prompt="lectura-v7",
+    )
+
+    assert drenar(contenedor) == 2
+    versiones = {t.etapa: t.version_prompt for t in _del_ambito(contenedor)}
+    assert versiones == {Etapa.lectura: "lectura-v7", Etapa.extraccion: "-"}
 
 
 def test_un_resultado_con_el_token_vencido_se_descarta() -> None:
@@ -135,7 +167,7 @@ def test_un_resultado_con_el_token_vencido_se_descarta() -> None:
     trabajo = _trabajo(contenedor, identificador)
     assert (trabajo.estado, trabajo.intentos) == (EstadoTrabajo.pendiente, 1)
     # El resultado descartado no encoló la siguiente etapa.
-    assert len(contenedor.trabajos.listar_ambito(Ambito.licitacion, LICITACION)) == 1
+    assert len(_del_ambito(contenedor)) == 1
 
 
 def test_reencolar_vencidos_respeta_el_latido_y_los_intentos() -> None:
@@ -196,11 +228,48 @@ def test_encolar_rechaza_un_tipo_de_propietario_desconocido() -> None:
         )
 
 
+# Lista cerrada de ADR-008 §3.4, escrita a mano: añadir una función global obliga a cambiar esta prueba (y el ADR).
+FUNCIONES_DE_ACCESO_GLOBAL = {
+    "secopilot.trabajos.cola.reclamar",
+    "secopilot.trabajos.cola.reencolar_vencidos",
+}
+
+
+def _funciones_marcadas_en_todos_los_modulos() -> set[str]:
+    """Recorre e importa todos los módulos de `secopilot` y reúne las funciones con la marca `acceso_global`."""
+    marcadas: set[str] = set()
+    for info in pkgutil.walk_packages(secopilot.__path__, "secopilot."):
+        modulo = importlib.import_module(info.name)
+        for nombre, objeto in vars(modulo).items():
+            if (
+                inspect.isfunction(objeto)
+                and objeto.__module__ == info.name
+                and getattr(objeto, "acceso_global", False)
+            ):
+                marcadas.add(f"{info.name}.{nombre}")
+    return marcadas
+
+
 def test_solo_reclamar_y_reencolar_vencidos_son_acceso_global() -> None:
-    assert {
-        "secopilot.trabajos.cola.reclamar",
-        "secopilot.trabajos.cola.reencolar_vencidos",
-    } == cola.ACCESO_GLOBAL
+    assert _funciones_marcadas_en_todos_los_modulos() == FUNCIONES_DE_ACCESO_GLOBAL
+    assert FUNCIONES_DE_ACCESO_GLOBAL == cola.ACCESO_GLOBAL
+
+
+def test_ni_la_api_ni_los_servicios_leen_trabajos_sin_propietario() -> None:
+    """`obtener` y `listar_ambito_global` existen para las pruebas: el código de producto no los llama."""
+    raiz = Path(secopilot.__path__[0])
+    permitidos = {
+        raiz / "servicios" / "puertos.py",
+        raiz / "servicios" / "memoria.py",
+        raiz / "persistencia" / "trabajos.py",
+        raiz / "servicios" / "avance.py",  # `obtener_avance` (sin propietario, como fija el design.md)
+    }
+    for ruta in raiz.rglob("*.py"):
+        texto = ruta.read_text()
+        if ruta not in permitidos:
+            assert "listar_ambito_global" not in texto, ruta
+            assert "trabajos.obtener(" not in texto, ruta
+    assert "obtener_avance(" not in (raiz / "api" / "avance.py").read_text()
 
 
 def test_en_curso_lleva_los_tokens_del_latido() -> None:

@@ -15,8 +15,8 @@ from secopilot.api.dependencias import (
 from secopilot.api.errores import ambito_no_encontrado
 from secopilot.contrato.avance import Avance
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.trabajos import Ambito
-from secopilot.servicios.avance import AmbitoNoEncontrado, obtener_avance
+from secopilot.dominio.trabajos import Ambito, TipoPropietario
+from secopilot.servicios.avance import AmbitoNoEncontrado, obtener_avance_de
 from secopilot.servicios.contenedor import Contenedor
 
 router = APIRouter()
@@ -38,10 +38,22 @@ def _declarar(perfil: str) -> dict[str, Any]:
 
 
 def _responder(
-    contenedor: Contenedor, ambito: Ambito, ambito_id: UUID, si_no_coincide: str | None, owner_id: OwnerId | None
+    contenedor: Contenedor,
+    ambito: Ambito,
+    ambito_id: UUID,
+    si_no_coincide: str | None,
+    tipo_propietario: TipoPropietario,
+    owner_id: OwnerId,
 ) -> Response:
     try:
-        resultado = obtener_avance(contenedor, ambito, ambito_id, si_no_coincide=si_no_coincide, owner_id=owner_id)
+        resultado = obtener_avance_de(
+            contenedor,
+            ambito,
+            ambito_id,
+            tipo_propietario=tipo_propietario,
+            owner_id=owner_id,
+            si_no_coincide=si_no_coincide,
+        )
     except AmbitoNoEncontrado:
         raise ambito_no_encontrado() from None
     if resultado.no_modificado or resultado.avance is None:
@@ -58,11 +70,13 @@ def _responder(
 def avance_licitacion(
     licitacion_id: UUID,
     si_no_coincide: str | None = Header(default=None, alias="If-None-Match"),
-    _: OwnerId = Depends(administracion_actual),  # noqa: B008
+    owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
     contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
 ) -> Response:
     """Etapa en curso, trabajos por estado y estado de cada documento. Con `If-None-Match` igual, 304."""
-    return _responder(contenedor, Ambito.licitacion, licitacion_id, si_no_coincide, None)
+    return _responder(
+        contenedor, Ambito.licitacion, licitacion_id, si_no_coincide, TipoPropietario.administracion, owner_id
+    )
 
 
 @router.get(
@@ -78,4 +92,4 @@ def avance_postulacion(
     contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
 ) -> Response:
     """Etapa en curso y trabajos por estado de la postulación de la empresa de la sesión. Con `If-None-Match`, 304."""
-    return _responder(contenedor, Ambito.postulacion, postulacion_id, si_no_coincide, owner_id)
+    return _responder(contenedor, Ambito.postulacion, postulacion_id, si_no_coincide, TipoPropietario.empresa, owner_id)
