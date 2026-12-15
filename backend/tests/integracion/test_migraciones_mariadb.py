@@ -41,16 +41,15 @@ def test_subir_bajar_y_volver_a_subir_deja_el_esquema_de_los_modelos(recrear_bas
             assert compare_metadata(contexto, Base.metadata) == []
 
         with motor.connect() as conexion:
-            precision: dict[str, int] = dict(
-                conexion.execute(
-                    text(
-                        "SELECT COLUMN_NAME, DATETIME_PRECISION FROM information_schema.COLUMNS "
-                        "WHERE TABLE_SCHEMA = :base AND TABLE_NAME = 'trabajos' "
-                        "AND COLUMN_NAME IN ('latido', 'creado_en', 'actualizado_en')"
-                    ),
-                    {"base": BASE_MIGRACIONES},
-                )
-            )
+            filas = conexion.execute(
+                text(
+                    "SELECT COLUMN_NAME, DATETIME_PRECISION FROM information_schema.COLUMNS "
+                    "WHERE TABLE_SCHEMA = :base AND TABLE_NAME = 'trabajos' "
+                    "AND COLUMN_NAME IN ('latido', 'creado_en', 'actualizado_en')"
+                ),
+                {"base": BASE_MIGRACIONES},
+            ).all()
+            precision = {str(fila[0]): int(fila[1]) for fila in filas}
         assert precision == {"latido": 6, "creado_en": 6, "actualizado_en": 6}
     finally:
         motor.dispose()
