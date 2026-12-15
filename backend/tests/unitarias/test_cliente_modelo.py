@@ -12,6 +12,7 @@ from secopilot.ia.modelo import (
     ClienteReproductor,
     ClienteSimulado,
     ClienteValidado,
+    Cruda,
     FalloModelo,
     PeticionModelo,
     crear_cliente_modelo,
@@ -175,3 +176,66 @@ def test_crear_cliente_usa_modelo_concurrencia_max_de_umbrales(tmp_path: Path, m
     with ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(lambda _: cliente.completar_json(_peticion()), range(6)))
     assert maximo == 2
+
+
+class _CrudoConReintentosHttp:
+    """Devuelve textos en orden; cada respuesta declara los reintentos HTTP del SDK."""
+
+    def __init__(self, textos: list[str], reintentos_http: int) -> None:
+        self._textos = list(textos)
+        self._reintentos_http = reintentos_http
+
+    def completar(self, peticion: PeticionModelo, intento: int = 0) -> Cruda:
+        return Cruda(
+            texto=self._textos.pop(0),
+            modelo="claude-haiku-5-5",
+            tokens_entrada=1,
+            tokens_salida=1,
+            duracion_s=0.0,
+            reintentos_http=self._reintentos_http,
+        )
+
+
+def test_precios_fecha_iso_entre_comillas_sin_comillas_y_ausente(tmp_path: Path) -> None:
+    cuerpo = "modelos:\n  claude-haiku-5-5:\n    entrada_mtok: 1.0\n"
+    for nombre, cabecera, esperada in (
+        ("comillas", 'fecha: "2026-12-15"\n', "2026-12-15"),
+        ("sin_comillas", "fecha: 2026-12-15\n", "2026-12-15"),
+        ("ausente", "", None),
+    ):
+        ruta = tmp_path / f"{nombre}.yaml"
+        ruta.write_text(cabecera + cuerpo, encoding="utf-8")
+        cliente = ClienteValidado(ClienteSimulado([{"valor": 1}]), concurrencia_max=1, precios=ruta)
+        assert cliente.precios_fecha == esperada
+        assert cliente.completar_json(_peticion()).precios_fecha == esperada
+
+
+def test_precios_fecha_vacio_si_el_archivo_esta_vacio(tmp_path: Path) -> None:
+    ruta = tmp_path / "vacio.yaml"
+    ruta.write_text("", encoding="utf-8")
+    assert ClienteValidado(ClienteSimulado([]), concurrencia_max=1, precios=ruta).precios_fecha is None
+
+
+def test_reintentos_http_se_suman_en_respuesta(tmp_path: Path) -> None:
+    cliente = ClienteValidado(
+        _CrudoConReintentosHttp(["no json", '{"valor": 1}'], 2), concurrencia_max=1, precios=_precios(tmp_path)
+    )
+    respuesta = cliente.completar_json(_peticion())
+    assert respuesta.reintentos == 1
+    assert respuesta.reintentos_http == 4
+
+
+def test_reintentos_http_se_suman_en_fallo(tmp_path: Path) -> None:
+    cliente = ClienteValidado(
+        _CrudoConReintentosHttp(["no json", "tampoco"], 1), concurrencia_max=1, precios=_precios(tmp_path)
+    )
+    with pytest.raises(FalloModelo) as info:
+        cliente.completar_json(_peticion())
+    assert info.value.reintentos == 1
+    assert info.value.reintentos_http == 2
+
+
+def test_reintentos_http_por_defecto_cero(tmp_path: Path) -> None:
+    cliente = ClienteValidado(ClienteSimulado([{"valor": 1}]), concurrencia_max=1, precios=_precios(tmp_path))
+    assert cliente.completar_json(_peticion()).reintentos_http == 0
+    assert FalloModelo("x", prompt_id="p", huella="h").reintentos_http == 0
