@@ -1,0 +1,232 @@
+"""Tabla `trabajos` y su almacén (ADR-008 §3.7).
+
+Cada método abre su propia transacción corta: nunca hay una abierta mientras un trabajo se procesa. El almacén se llama
+`AlmacenTrabajos` y no `...Repositorio` porque la cola opera sobre todos los propietarios (`@acceso_global`, §3.4) y
+los filtra por ellos solo cuando el llamador lo pide.
+"""
+
+from collections.abc import Callable, Collection, Sequence
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+from sqlalchemy import DateTime, Index, Integer, String, Uuid, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
+
+from secopilot.dominio.trabajos import (
+    Ambito,
+    EstadoTrabajo,
+    Etapa,
+    NuevoTrabajo,
+    TipoPropietario,
+    Trabajo,
+    huella_trabajo,
+)
+from secopilot.persistencia.cuentas import Base
+
+Reloj = Callable[[], datetime]
+
+
+class TrabajoFila(Base):
+    """Fila de `trabajos`."""
+
+    __tablename__ = "trabajos"
+    __table_args__ = (
+        Index("ix_trabajos_estado_creado_en", "estado", "creado_en"),
+        Index("ix_trabajos_ambito", "ambito", "ambito_id"),
+        Index("ix_trabajos_propietario", "tipo_propietario", "owner_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True), primary_key=True)
+    tipo_propietario: Mapped[str] = mapped_column(String(20))
+    owner_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    ambito: Mapped[str] = mapped_column(String(20))
+    ambito_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    version_ambito: Mapped[int] = mapped_column(Integer)
+    etapa: Mapped[str] = mapped_column(String(20))
+    unidad_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    version_prompt: Mapped[str] = mapped_column(String(64))
+    estado: Mapped[str] = mapped_column(String(20))
+    intentos: Mapped[int] = mapped_column(Integer)
+    token_reclamo: Mapped[UUID | None] = mapped_column(Uuid(native_uuid=True))
+    latido: Mapped[datetime | None] = mapped_column(DateTime)
+    huella_trabajo: Mapped[str] = mapped_column(String(64), unique=True)
+    causa_fallo: Mapped[str | None] = mapped_column(String(255))
+    traceparent: Mapped[str | None] = mapped_column(String(64))
+    creado_en: Mapped[datetime] = mapped_column(DateTime)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime)
+
+
+def _a_trabajo(fila: TrabajoFila) -> Trabajo:
+    return Trabajo(
+        id=fila.id,
+        tipo_propietario=TipoPropietario(fila.tipo_propietario),
+        owner_id=fila.owner_id,
+        ambito=Ambito(fila.ambito),
+        ambito_id=fila.ambito_id,
+        version_ambito=fila.version_ambito,
+        etapa=Etapa(fila.etapa),
+        unidad_id=fila.unidad_id,
+        version_prompt=fila.version_prompt,
+        estado=EstadoTrabajo(fila.estado),
+        intentos=fila.intentos,
+        token_reclamo=fila.token_reclamo,
+        latido=fila.latido,
+        huella_trabajo=fila.huella_trabajo,
+        causa_fallo=fila.causa_fallo,
+        traceparent=fila.traceparent,
+        creado_en=fila.creado_en,
+        actualizado_en=fila.actualizado_en,
+    )
+
+
+class AlmacenTrabajos:
+    """Cola de trabajos sobre la tabla `trabajos`."""
+
+    def __init__(self, fabrica: sessionmaker[Session], reloj: Reloj) -> None:
+        self._fabrica = fabrica
+        self._reloj = reloj
+
+    def _ahora(self) -> datetime:
+        """Hora UTC sin zona: así se guarda y se compara, igual en MariaDB y en SQLite."""
+        ahora = self._reloj()
+        return ahora.astimezone(UTC).replace(tzinfo=None) if ahora.tzinfo else ahora
+
+    def _insertar(self, sesion: Session, nuevo: NuevoTrabajo) -> UUID:
+        """Inserta el trabajo o devuelve el que ya tiene su huella."""
+        huella = huella_trabajo(nuevo)
+        existente = sesion.execute(select(TrabajoFila.id).where(TrabajoFila.huella_trabajo == huella)).scalar()
+        if existente is not None:
+            return existente
+        ahora = self._ahora()
+        fila = TrabajoFila(
+            id=uuid4(),
+            tipo_propietario=nuevo.tipo_propietario.value,
+            owner_id=nuevo.owner_id,
+            ambito=nuevo.ambito.value,
+            ambito_id=nuevo.ambito_id,
+            version_ambito=nuevo.version_ambito,
+            etapa=nuevo.etapa.value,
+            unidad_id=nuevo.unidad_id,
+            version_prompt=nuevo.version_prompt,
+            estado=EstadoTrabajo.pendiente.value,
+            intentos=0,
+            huella_trabajo=huella,
+            traceparent=nuevo.traceparent,
+            creado_en=ahora,
+            actualizado_en=ahora,
+        )
+        try:
+            with sesion.begin_nested():
+                sesion.add(fila)
+        except IntegrityError:  # otro proceso encoló lo mismo entre la consulta y la inserción
+            return sesion.execute(select(TrabajoFila.id).where(TrabajoFila.huella_trabajo == huella)).scalar_one()
+        return fila.id
+
+    def encolar(self, nuevo: NuevoTrabajo) -> UUID:
+        """Encola el trabajo; si ya existe uno con la misma huella, devuelve el existente."""
+        with self._fabrica.begin() as sesion:
+            return self._insertar(sesion, nuevo)
+
+    def obtener(self, trabajo_id: UUID) -> Trabajo | None:
+        with self._fabrica() as sesion:
+            fila = sesion.get(TrabajoFila, trabajo_id)
+            return _a_trabajo(fila) if fila is not None else None
+
+    def listar_ambito(self, ambito: Ambito, ambito_id: UUID, *, owner_id: UUID | None = None) -> list[Trabajo]:
+        """Los trabajos de un ámbito; con `owner_id`, solo los de ese propietario."""
+        consulta = select(TrabajoFila).where(TrabajoFila.ambito == ambito.value, TrabajoFila.ambito_id == ambito_id)
+        if owner_id is not None:
+            consulta = consulta.where(TrabajoFila.owner_id == owner_id)
+        with self._fabrica() as sesion:
+            filas = sesion.execute(consulta.order_by(TrabajoFila.creado_en, TrabajoFila.id)).scalars()
+            return [_a_trabajo(fila) for fila in filas]
+
+    def reclamar(self, etapas: Collection[Etapa]) -> Trabajo | None:
+        """Toma el trabajo pendiente más antiguo de esas etapas: pasa a `en_curso`, suma un intento y recibe un token."""
+        if not etapas:
+            return None
+        consulta = (
+            select(TrabajoFila)
+            .where(
+                TrabajoFila.estado == EstadoTrabajo.pendiente.value, TrabajoFila.etapa.in_([e.value for e in etapas])
+            )
+            .order_by(TrabajoFila.creado_en, TrabajoFila.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        with self._fabrica.begin() as sesion:
+            fila = sesion.execute(consulta).scalars().first()
+            if fila is None:
+                return None
+            ahora = self._ahora()
+            fila.estado = EstadoTrabajo.en_curso.value
+            fila.intentos += 1
+            fila.token_reclamo = uuid4()
+            fila.latido = ahora
+            fila.actualizado_en = ahora
+            sesion.flush()
+            return _a_trabajo(fila)
+
+    def cerrar(
+        self,
+        trabajo_id: UUID,
+        token_reclamo: UUID,
+        estado: EstadoTrabajo,
+        causa: str | None = None,
+        siguientes: Sequence[NuevoTrabajo] = (),
+    ) -> bool:
+        """Cierra el trabajo y encola los siguientes en la misma transacción, solo si el token sigue siendo suyo.
+
+        `False` si el trabajo se reencoló mientras tanto: no se escribe nada.
+        """
+        ahora = self._ahora()
+        with self._fabrica.begin() as sesion:
+            resultado = sesion.execute(
+                update(TrabajoFila)
+                .where(
+                    TrabajoFila.id == trabajo_id,
+                    TrabajoFila.token_reclamo == token_reclamo,
+                    TrabajoFila.estado == EstadoTrabajo.en_curso.value,
+                )
+                .values(estado=estado.value, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=ahora)
+            )
+            if resultado.rowcount == 0:  # type: ignore[attr-defined]
+                return False
+            for nuevo in siguientes:
+                self._insertar(sesion, nuevo)
+            return True
+
+    def latir(self, tokens: Collection[UUID]) -> int:
+        """Actualiza el latido de los trabajos `en_curso` con esos tokens."""
+        if not tokens:
+            return 0
+        with self._fabrica.begin() as sesion:
+            resultado = sesion.execute(
+                update(TrabajoFila)
+                .where(TrabajoFila.token_reclamo.in_(list(tokens)), TrabajoFila.estado == EstadoTrabajo.en_curso.value)
+                .values(latido=self._ahora())
+            )
+            return int(resultado.rowcount)  # type: ignore[attr-defined]
+
+    def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
+        """Devuelve a `pendiente` los `en_curso` sin latido desde hace `vencimiento_s`; sin intentos, `fallido`."""
+        ahora = self._ahora()
+        limite = ahora - timedelta(seconds=vencimiento_s)
+        consulta = (
+            select(TrabajoFila)
+            .where(TrabajoFila.estado == EstadoTrabajo.en_curso.value, TrabajoFila.latido < limite)
+            .with_for_update(skip_locked=True)
+        )
+        with self._fabrica.begin() as sesion:
+            filas = sesion.execute(consulta).scalars().all()
+            for fila in filas:
+                fila.token_reclamo = None
+                fila.latido = None
+                fila.actualizado_en = ahora
+                if fila.intentos >= intentos_max:
+                    fila.estado = EstadoTrabajo.fallido.value
+                    fila.causa_fallo = "infraestructura:LatidoVencido"
+                else:
+                    fila.estado = EstadoTrabajo.pendiente.value
+            return len(filas)

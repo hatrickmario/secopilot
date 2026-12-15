@@ -15,6 +15,8 @@ from secopilot.contrato.sesion import Cuenta
 from secopilot.dominio.cuentas import Perfil
 from secopilot.ia.umbrales import Umbrales, cargar_umbrales
 from secopilot.persistencia.cuentas import Base
+from secopilot.persistencia.trabajos import AlmacenTrabajos
+from secopilot.servicios.etapas import RegistroEtapas
 from secopilot.servicios.sesiones import Reloj, ServicioSesiones
 
 
@@ -25,7 +27,9 @@ def _ahora_utc() -> datetime:
 class Contenedor:
     """Reúne los servicios que usa la API."""
 
-    def __init__(self, motor: Engine, umbrales: Umbrales, reloj: Reloj = _ahora_utc) -> None:
+    def __init__(
+        self, motor: Engine, umbrales: Umbrales, reloj: Reloj = _ahora_utc, etapas: set[str] | None = None
+    ) -> None:
         self.motor = motor
         self.umbrales = umbrales
         self.reloj = reloj
@@ -35,13 +39,17 @@ class Contenedor:
             umbrales.sesion_inactividad_h,
             umbrales.sesion_maxima_h,
         )
+        self.trabajos = AlmacenTrabajos(sessionmaker(motor, expire_on_commit=False), reloj)
+        self.etapas = RegistroEtapas(etapas)
 
     @classmethod
-    def en_memoria(cls, *, reloj: Reloj | None = None, umbrales: Umbrales | None = None) -> "Contenedor":
-        """SQLite en memoria con el esquema creado; sin red ni servicios."""
+    def en_memoria(
+        cls, *, reloj: Reloj | None = None, umbrales: Umbrales | None = None, etapas: set[str] | None = None
+    ) -> "Contenedor":
+        """SQLite en memoria con el esquema creado; sin red ni servicios. `etapas` limita las etapas activas."""
         motor = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool, future=True)
         Base.metadata.create_all(motor)
-        return cls(motor, umbrales or cargar_umbrales(), reloj or _ahora_utc)
+        return cls(motor, umbrales or cargar_umbrales(), reloj or _ahora_utc, etapas)
 
     @classmethod
     def desde_config(cls, config: Config | None = None) -> "Contenedor":

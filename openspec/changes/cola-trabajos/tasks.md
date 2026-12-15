@@ -1,10 +1,10 @@
 ## 1. Tareas
 
-- [ ] 1.1 Enumeraciones y `estado_documento` en `dominio` (100 % de ramas)
-- [ ] 1.2 Migración de `trabajos` con `huella_trabajo` única
-- [ ] 1.3 `encolar`, `reclamar`, `reencolar_vencidos` (`@acceso_global`) y cierre por `token_reclamo`
-- [ ] 1.4 `registrar_etapa`, `drenar` y el worker con latido
-- [ ] 1.5 Servicio y rutas de avance con ETag; regenerar `backend/openapi.json`
+- [x] 1.1 Enumeraciones y `estado_documento` en `dominio` (100 % de ramas)
+- [x] 1.2 Migración de `trabajos` con `huella_trabajo` única
+- [x] 1.3 `encolar`, `reclamar`, `reencolar_vencidos` (`@acceso_global`) y cierre por `token_reclamo`
+- [x] 1.4 `registrar_etapa`, `drenar` y el worker con latido
+- [x] 1.5 Servicio y rutas de avance con ETag; regenerar `backend/openapi.json`
 - [ ] 1.6 Integración (G2): dos workers sin doble escritura y latido vencido que se reencola
 
 ## 2. Lista de pruebas

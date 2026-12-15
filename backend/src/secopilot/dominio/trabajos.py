@@ -1,0 +1,155 @@
+"""Trabajos, etapas y estado de los documentos (ADR-008 §3.7). Reglas puras, sin E/S."""
+
+import hashlib
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from uuid import UUID
+
+
+class Ambito(StrEnum):
+    """Conjunto de trabajos que se sigue junto: un proceso, el repositorio de una empresa o una postulación."""
+
+    licitacion = "licitacion"
+    repositorio = "repositorio"
+    postulacion = "postulacion"
+
+
+class Etapa(StrEnum):
+    """Etapas de trabajo, en el orden global de ADR-008 §3.7."""
+
+    lectura = "lectura"
+    clasificacion = "clasificacion"
+    extraccion = "extraccion"
+    validacion = "validacion"
+    indexacion = "indexacion"
+    valoracion = "valoracion"
+    resumen = "resumen"
+
+
+class EstadoTrabajo(StrEnum):
+    """Estado de un trabajo."""
+
+    pendiente = "pendiente"
+    en_curso = "en_curso"
+    hecho = "hecho"
+    fallido = "fallido"
+
+
+class TipoPropietario(StrEnum):
+    """Quién es dueño de un trabajo."""
+
+    administracion = "administracion"
+    empresa = "empresa"
+
+
+class EstadoDocumento(StrEnum):
+    """Estado de procesamiento de un documento, derivado de sus trabajos."""
+
+    en_cola = "en_cola"
+    en_procesamiento = "en_procesamiento"
+    procesado = "procesado"
+    error_lectura = "error_lectura"
+    sin_clasificar = "sin_clasificar"
+    extraccion_fallida = "extraccion_fallida"
+    indexacion_fallida = "indexacion_fallida"
+
+
+ETAPAS_POR_AMBITO: dict[Ambito, tuple[Etapa, ...]] = {
+    Ambito.licitacion: (Etapa.lectura, Etapa.clasificacion, Etapa.extraccion, Etapa.validacion),
+    Ambito.repositorio: (Etapa.lectura, Etapa.clasificacion, Etapa.indexacion),
+    Ambito.postulacion: (Etapa.valoracion, Etapa.resumen),
+}
+
+# Etapas cuya unidad es el documento; las demás trabajan sobre requisitos o postulaciones.
+ETAPAS_DE_DOCUMENTO: tuple[Etapa, ...] = (Etapa.lectura, Etapa.clasificacion, Etapa.extraccion, Etapa.indexacion)
+
+_ESTADO_POR_ETAPA_FALLIDA: dict[Etapa, EstadoDocumento] = {
+    Etapa.lectura: EstadoDocumento.error_lectura,
+    Etapa.clasificacion: EstadoDocumento.sin_clasificar,
+    Etapa.extraccion: EstadoDocumento.extraccion_fallida,
+    Etapa.indexacion: EstadoDocumento.indexacion_fallida,
+}
+
+
+@dataclass(frozen=True)
+class NuevoTrabajo:
+    """Lo necesario para encolar un trabajo."""
+
+    tipo_propietario: TipoPropietario
+    owner_id: UUID
+    ambito: Ambito
+    ambito_id: UUID
+    etapa: Etapa
+    unidad_id: UUID
+    version_prompt: str = "-"
+    version_ambito: int = 1
+    traceparent: str | None = None
+
+
+@dataclass(frozen=True)
+class Trabajo:
+    """Fila de `trabajos` (ADR-008 §3.7)."""
+
+    id: UUID
+    tipo_propietario: TipoPropietario
+    owner_id: UUID
+    ambito: Ambito
+    ambito_id: UUID
+    version_ambito: int
+    etapa: Etapa
+    unidad_id: UUID
+    version_prompt: str
+    estado: EstadoTrabajo
+    intentos: int
+    token_reclamo: UUID | None
+    latido: datetime | None
+    huella_trabajo: str
+    causa_fallo: str | None
+    traceparent: str | None
+    creado_en: datetime
+    actualizado_en: datetime
+
+
+def huella_trabajo(nuevo: NuevoTrabajo) -> str:
+    """SHA-256 de (ámbito, etapa, unidad, versión del prompt, versión del ámbito)."""
+    partes = (
+        nuevo.ambito.value,
+        str(nuevo.ambito_id),
+        nuevo.etapa.value,
+        str(nuevo.unidad_id),
+        nuevo.version_prompt,
+        str(nuevo.version_ambito),
+    )
+    return hashlib.sha256("|".join(partes).encode()).hexdigest()
+
+
+def etapa_siguiente(ambito: Ambito, etapa: Etapa, registradas: Collection[Etapa]) -> Etapa | None:
+    """Siguiente etapa registrada para la misma unidad (el documento); `None` si no hay o cambia la unidad."""
+    orden = ETAPAS_POR_AMBITO[ambito]
+    if etapa not in orden or etapa not in ETAPAS_DE_DOCUMENTO:
+        return None
+    for candidata in orden[orden.index(etapa) + 1 :]:
+        if candidata not in ETAPAS_DE_DOCUMENTO:
+            return None
+        if candidata in registradas:
+            return candidata
+    return None
+
+
+def estado_documento(trabajos: Iterable[Trabajo]) -> EstadoDocumento:
+    """Estado de un documento según sus trabajos de documento (los demás no cuentan), por precedencia."""
+    propios = [t for t in trabajos if t.etapa in ETAPAS_DE_DOCUMENTO]
+    fallidas = [t.etapa for t in propios if t.estado is EstadoTrabajo.fallido]
+    if fallidas:
+        primera = min(fallidas, key=ETAPAS_DE_DOCUMENTO.index)
+        return _ESTADO_POR_ETAPA_FALLIDA[primera]
+    estados = {t.estado for t in propios}
+    if EstadoTrabajo.en_curso in estados:
+        return EstadoDocumento.en_procesamiento
+    if EstadoTrabajo.pendiente in estados:
+        return EstadoDocumento.en_cola
+    if estados:
+        return EstadoDocumento.procesado
+    return EstadoDocumento.en_cola
