@@ -27,6 +27,7 @@ Integración (G2, del dev): Qdrant real con dos empresas.
 - `backend/src/secopilot/servicios/**`
 - `backend/src/secopilot/contrato/**`
 - `backend/src/secopilot/dominio/**`
+- `backend/alembic/versions/**`
 - `backend/pyproject.toml`
 - `backend/uv.lock`
 - `backend/openapi.json`

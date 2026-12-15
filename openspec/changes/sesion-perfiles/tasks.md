@@ -16,7 +16,7 @@ Aceptación en `backend/tests/aceptacion/test_sesion.py`, con `@pytest.mark.fr("
 
 - `sesion-perfiles:inicio-de-sesion-valido` → FR-33
 - `sesion-perfiles:credenciales-invalidas` → FR-33; compara los dos `detail`
-- `sesion-perfiles:sesion-cerrada` → FR-33
+- `sesion-perfiles:sesion-cerrada` → FR-33; recorre todas las operaciones no públicas con la cookie cerrada
 - `sesion-perfiles:rutas-sin-sesion` → FR-33; recorre el OpenAPI
 - `sesion-perfiles:salud-con-sesion-cerrada` → FR-33; en `test_salud.py`, sin tocar las pruebas que ya existen
 - `sesion-perfiles:empresa-contra-operacion-de-administracion` → FR-27; recorre el OpenAPI
@@ -34,6 +34,7 @@ Integración (G2, del dev): cuentas y sesiones en MariaDB; `crear_cuenta --desar
 - `backend/src/secopilot/dominio/**`
 - `backend/src/secopilot/persistencia/**`
 - `backend/src/secopilot/config.py`
+- `.env.example`
 - `backend/alembic/**`
 - `backend/alembic.ini`
 - `backend/openapi.json`

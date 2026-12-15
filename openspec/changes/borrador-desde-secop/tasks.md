@@ -31,6 +31,7 @@ Integración (G2, del dev): una sola licitación por código y listados por perf
 - `backend/src/secopilot/dominio/**`
 - `backend/src/secopilot/persistencia/**`
 - `backend/src/secopilot/config.py`
+- `.env.example`
 - `backend/alembic/versions/**`
 - `backend/openapi.json`
 - `docs/spikes/secop-ficha.md`
@@ -38,6 +39,6 @@ Integración (G2, del dev): una sola licitación por código y listados por perf
 ## Contracts changed
 
 - GET /api/v1/secop/procesos
-- POST /api/v1/licitaciones
+- POST /api/v1/licitaciones (cuerpo `{codigo, url_proceso}`; 422 `ficha-no-coincide`)
 - GET /api/v1/licitaciones
 - GET /api/v1/licitaciones/{licitacion_id}

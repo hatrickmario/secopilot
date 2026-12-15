@@ -14,12 +14,12 @@ Aceptación en `backend/tests/aceptacion/test_harness_v0.py`, con `@pytest.mark.
 - `harness-v0:otra-pagina` → FR-26
 - `harness-v0:solape-bajo` → FR-26
 - `harness-v0:dos-candidatos` → FR-26
-- `harness-v0:con-gold` → FR-26
-- `harness-v0:sin-gold` → FR-26
-- `harness-v0:procedencia-y-registro` → FR-26
-- `harness-v0:coincidencia-entre-ejecuciones` → FR-26
+- `harness-v0:con-gold` → FR-26, FR-27
+- `harness-v0:sin-gold` → FR-26, FR-27
+- `harness-v0:procedencia-y-registro` → FR-26, FR-27
+- `harness-v0:coincidencia-entre-ejecuciones` → FR-26, FR-27
 
-Manual (ingeniero, no CI): `make eval PROCESO=CO1.NTC.10633812`.
+Manual (ingeniero, no CI): `make eval PROCESO=CO1.NTC.10633812 PLIEGO=<ruta> GOLD=<ruta> TRAMO=<desde>-<hasta>`.
 
 ## Contact set
 

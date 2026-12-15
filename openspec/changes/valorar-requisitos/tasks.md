@@ -27,11 +27,10 @@ Aceptación en `backend/tests/aceptacion/test_valorar_requisitos.py`, con `@pyte
 - `backend/src/secopilot/persistencia/**`
 - `backend/src/secopilot/trabajos/**`
 - `backend/src/secopilot/contrato/**`
-- `backend/tests/e2e/**`
 - `backend/pyproject.toml`
 - `backend/uv.lock`
 - `backend/openapi.json`
 
 ## Contracts changed
 
-- `Resultado`: campos `confianza` y `subcondiciones`
+none (rellena `confianza` y `subcondiciones`, que publica `confirmar-analisis`)

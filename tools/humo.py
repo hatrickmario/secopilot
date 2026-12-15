@@ -9,7 +9,8 @@ Comprueba los servicios de compose.yml con datos fijos y sin contenido real:
    cabecera `x-mlflow-experiment-id: 0` y la recupera por su id con la API REST.
 5. API y worker, cuando existe `secopilot.trabajos.worker` (S1-12a): aplica las migraciones, arranca los dos con
    `SECOPILOT_CLIENTE_MODELO=reproducir`, exige `GET /api/v1/salud` y que el worker siga vivo, y los para.
-6. Harness, cuando existe `secopilot.harness.eval` (S1-14): `--humo` sobre un proceso `SINT-` contra esa API.
+6. Harness, cuando existe `secopilot.harness.eval` (S1-14): `--humo` sobre `SINT-HUMO-001` y el PDF de la fábrica
+   `pliego_sint_s1()` contra esa API, con la ficha y las respuestas del modelo grabadas.
 
 Las partes 5 y 6 las preparó el PR de planning del Sprint 1 (S1-01, P2): se saltan con un aviso hasta que se
 fusiona la historia que trae su módulo.
@@ -253,6 +254,14 @@ def _esperar_salud(url: str, proceso: subprocess.Popen[bytes]) -> None:
     raise AssertionError(f"{url}/api/v1/salud no respondió en 30 s")
 
 
+def _pliego_sint() -> bytes:
+    """PDF SINT- de la fábrica de pruebas (S1-06); humo.py se ejecuta desde backend/."""
+    sys.path.insert(0, str(Path.cwd()))
+    from tests.fabricas.pdf import pliego_sint_s1  # type: ignore[import-not-found]
+
+    return bytes(pliego_sint_s1())
+
+
 def humo_aplicacion() -> None:
     """API y worker (S1-12a) y, si existe, una corrida del harness (S1-14)."""
     if not _existe("secopilot.trabajos.worker"):
@@ -261,7 +270,10 @@ def humo_aplicacion() -> None:
     if Path("alembic.ini").exists():
         subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
         _ok("Migraciones aplicadas (alembic upgrade head)")
-    entorno = {**os.environ, "SECOPILOT_CLIENTE_MODELO": "reproducir"}
+    entorno = {**os.environ, "SECOPILOT_CLIENTE_MODELO": "reproducir", "SECOPILOT_CLIENTE_SECOP": "reproducir"}
+    if _existe("secopilot.api.crear_cuenta"):
+        subprocess.run([sys.executable, "-m", "secopilot.api.crear_cuenta", "--desarrollo"], env=entorno, check=True)
+        _ok("Cuentas de desarrollo creadas (crear_cuenta --desarrollo)")
     url = f"http://{HOST}:{_puerto_libre()}"
     api = subprocess.Popen(  # noqa: S603
         [
@@ -288,8 +300,11 @@ def humo_aplicacion() -> None:
             print("  AVISO  Harness: secopilot.harness.eval aún no existe (llega con S1-14)")  # noqa: T201
             return
         with tempfile.TemporaryDirectory() as salida:
+            pliego = Path(salida) / "SINT-pliego.pdf"
+            pliego.write_bytes(_pliego_sint())
+            orden = ["--humo", "--api", url, "--pliego", str(pliego), "--salida", salida]
             subprocess.run(  # noqa: S603
-                [sys.executable, "-m", "secopilot.harness.eval", "--humo", "--api", url, "--salida", salida],
+                [sys.executable, "-m", "secopilot.harness.eval", *orden],
                 env=entorno,
                 check=True,
             )

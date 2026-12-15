@@ -16,6 +16,7 @@ Aceptación en `backend/tests/aceptacion/test_confirmar_analisis.py`, con `@pyte
 - `confirmar-analisis:requisito-sin-evidencias` → FR-14
 - `confirmar-analisis:valoracion-fallida` → FR-14
 - `confirmar-analisis:resultado-en-otra-sesion` → FR-32
+- `confirmar-analisis:evidencias-en-proceso` → FR-32
 
 ## Contact set
 
@@ -32,3 +33,4 @@ Aceptación en `backend/tests/aceptacion/test_confirmar_analisis.py`, con `@pyte
 
 - POST /api/v1/postulaciones/{postulacion_id}/confirmar
 - GET /api/v1/postulaciones/{postulacion_id}/resultados
+- `Resultado` completo, con `motivo`, `confianza` y `subcondiciones` (design, respuesta 4)

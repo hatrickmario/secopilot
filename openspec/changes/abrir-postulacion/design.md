@@ -26,3 +26,29 @@ ADR-008 §3.4 (postulación, aislamiento, `CatalogoPublicado`) y §3.5 (rutas de
 - Un vínculo une `requisito_id` y `documento_id` dentro de una postulación, con `owner_id` de la empresa.
 - `PUT` reemplaza la lista del requisito; quitar un vínculo existente desde la API queda para S5-04, así que en este
   sprint `PUT` solo admite añadir (si falta alguno de los ya vinculados: 409 `quitar-no-disponible`).
+
+## Respuestas de la lectura en frío (DoR, 15-dic)
+
+1. **Qué se puede vincular.**
+   - Solo un documento `procesado` de la empresa, con `indexacion` hecha. Si no lo está: 409
+     `documento-no-vinculable`, con su `estado`.
+   - `POST …/evidencias` guarda el archivo en el repositorio y encola `lectura` → `indexacion`, como `POST
+     /repositorio/documentos`.
+   - Vincula el documento al momento, aunque todavía no esté procesado. Confirmar lo exige procesado
+     (`confirmar-analisis`, respuesta 7).
+2. **Respuesta de `POST …/evidencias`.**
+   - Es 201 `{guardados: [Documento & {existente: bool}], rechazados: [{nombre, causa}]}`.
+   - Si llega un duplicado por huella de un documento del repositorio, se vincula el existente, con
+     `existente: true`.
+3. **Errores.**
+   - 404 `postulacion-no-encontrada`: la postulación no existe o es de otra empresa.
+   - 404 `licitacion-no-encontrada`: la licitación está en borrador o no existe.
+   - 404 `requisito-no-encontrado`: el requisito no es de esa licitación.
+   - Administración recibe 403 `perfil-no-autorizado` en todas las rutas `/postulaciones/**`.
+4. **Catálogo.** Lo implementa S1-08 (`publicar-licitacion`, respuesta 5); aquí solo se prueba. Se quita de «What
+   Changes».
+5. **Datos.**
+   - El tester de S1-08 crea el helper `licitacion_con_requisitos` y este usa `licitacion_publicada_s1(…)` encima de
+     él.
+   - La evidencia nueva es `certificado_experiencia_sint_a()`.
+6. **Linear.** EBI-96 queda bloqueada también por EBI-131.

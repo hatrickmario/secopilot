@@ -25,3 +25,32 @@ ADR-003 §2.2 (troceado, bge-m3, Qdrant con denso y BM25 en español, filtro `ow
 - Las pruebas de G1 y G2 usan `EmbebedorDeterminista`; el modelo real solo se usa en producción y en la evaluación.
 - La búsqueda del escenario «otra empresa» se hace por la API interna del servicio, porque no hay ruta pública de
   búsqueda en este sprint.
+
+## Respuestas de la lectura en frío (DoR, 15-dic)
+
+1. **Búsqueda en S1-09b.**
+   - `buscar` devuelve las dos ramas de ADR-003 por separado, sin fusionar: `ResultadoBusqueda(densa: list[Hit],
+     lexica: list[Hit])`.
+   - La rama léxica usa un vector disperso que calcula el cliente: tokens en minúsculas sin tildes, con el id de
+     cada término sacado de un hash. En Qdrant va con `modifier: idf`.
+   - En memoria, la rama léxica es un BM25 propio de unas 30 líneas, sin dependencias.
+   - El escenario «el primer resultado es el fragmento que lo contiene» se comprueba sobre la rama léxica. La fusión
+     es de S1-11b.
+2. **Troceado.**
+   - El padre es la página. Los hijos son grupos de líneas consecutivas de hasta 800 caracteres, sin solape, y cada
+     fila de tabla es un hijo.
+   - Solo se indexan los hijos, con este payload: `{owner_id, owner_type: "empresa", documento_id, pagina, level:
+     "hijo", padre_id: "<documento_id>:<pagina>", texto}`.
+   - El id de cada hijo es `uuid5(documento_id, f"{pagina}:{orden}")`.
+3. **Encadenado.** Lo hace la cola (`cola-trabajos`, respuesta 4). En el ámbito `repositorio`, `ambito_id` es el
+   `owner_id` de la empresa y la unidad es el `documento_id`.
+4. **Nombres y migración.**
+   - Se usa un solo nombre: `secopilot.persistencia.indice.IndiceFragmentos` (`Protocol`), con `indexar(fragmentos)`,
+     `borrar(documento_id)` y `buscar(texto, *, owner_id, doc_ids=None, limite=30) -> ResultadoBusqueda`.
+   - No hay función de servicio en S1-09b.
+   - `Documento.fragmentos` se guarda en una columna, así que `backend/alembic/versions/**` entra en el Contact set.
+   - La colección es `Config.qdrant_coleccion` (`fragmentos`). La dimensión la da `Embebedor.dimension` (1.024 en el
+     determinista y en bge-m3).
+5. **FR.** Las pruebas llevan FR-11 y FR-27. La etiqueta FR-03 sale de EBI-131.
+6. **Evaluación local (HITL-4).** Es la fila `S1-09b-indexacion` de `eval/comprobaciones-locales.md`, con fragmentos
+   por documento, páginas sin fragmentos, segundos por página y memoria máxima del embebedor real.

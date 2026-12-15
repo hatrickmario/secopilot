@@ -40,3 +40,12 @@ La empresa SHALL poder consultar el resultado de cada requisito con su fuente, t
 
 - **WHEN** `SINT-A` cierra sesión, la inicia de nuevo y consulta los resultados de su postulación
 - **THEN** recibe un resultado por requisito con su estado, su origen y la cita del requisito
+
+### Requirement: Evidencias procesadas antes de confirmar
+
+Confirmar SHALL exigir que todas las evidencias vinculadas estén procesadas (FR-32).
+
+#### Scenario: Evidencias en proceso
+
+- **WHEN** la empresa confirma con una evidencia vinculada que aún no está `procesado`
+- **THEN** la respuesta es 409 `evidencias-en-proceso` y la postulación sigue en borrador

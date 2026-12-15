@@ -28,3 +28,41 @@ común en `backlog/sprints/S1-plan.md` §4.
 - El rechazo de RAR se prueba por extensión y por firma; la prueba no afirma nada sobre DOCX (lo añade S2-03).
 - `make comprobar-local` nunca corre en la CI ni lo lanzan los agentes: lo ejecuta un ingeniero y pega la salida en
   el close.
+
+## Respuestas de la lectura en frío (DoR, 15-dic)
+
+1. **Cómo se ejecuta una fila de `eval/comprobaciones-locales.md`.**
+   - `comprobaciones_locales` tiene un diccionario `RUTINAS = {"S1-04-sha": …}`, del `Id` de la fila a una función.
+   - Una fila sin rutina sale como «sin rutina, se salta». Cada historia añade la suya.
+   - Las claves salen de `SECOPILOT_CLAVE_ADMIN` y `SECOPILOT_CLAVE_SINT_A`.
+   - El código del proceso es el primer segmento de la ruta del archivo (`CO1.NTC.10633812`). El borrador se crea con
+     el cliente de SECOP II que tenga la API levantada.
+2. **Gold set.** El módulo recibe la carpeta raíz por argumento: `--raiz <ruta>`, y `make comprobar-local
+   RAIZ=<ruta>`.
+   - La da el ingeniero, que es quien lo ejecuta. El código no lee ninguna variable de entorno del gold set.
+   - Las pruebas usan `tmp_path` con un PDF `SINT-`.
+   - El agente escribe el código, pero no lo ejecuta contra la carpeta real ni nombra la variable. Así se cumple la
+     regla de CLAUDE.md, que prohíbe que un agente llegue a esos archivos.
+   - El revisor del PR de planning confirma esta lectura.
+3. **Trabajo que se encola.**
+   - `encolar(ambito="licitacion", ambito_id=licitacion_id, etapa="lectura", unidad_id=documento_id,
+     version_ambito=licitacion.version_extraccion)`. La migración añade `version_extraccion INT NOT NULL DEFAULT 1`
+     a `licitaciones`.
+   - La ejecución de S1-12b se abre al encolar.
+   - Mientras `lectura` no esté registrada, el trabajo se queda `pendiente` (`cola-trabajos`, respuesta 4).
+4. **Límites.**
+   - Más de `subida_max_peticion_mb` en la petición da 413 `peticion-demasiado-grande` a la petición entera. Se
+     comprueba por `Content-Length` y mientras se lee.
+   - Por archivo: causa `tamano_excedido`.
+   - `formatos_admitidos` vive en `umbrales.yaml`.
+5. **Objeto y nombre.**
+   - Clave del objeto: `administracion/licitaciones/{licitacion_id}/documentos/{documento_id}`.
+   - La extensión no distingue mayúsculas.
+   - `nombre` es el nombre base del archivo (sin carpetas), cortado a 255 caracteres.
+6. **Ya hecho por el planning.**
+   - reportlab y Pillow ya están en el grupo `dev`: la tarea 1.1 queda en comprobarlo.
+   - La fila S1-04 y `make comprobar-local` ya existen.
+   - En Linear, S1-04 queda bloqueada también por S1-12b.
+7. **Fábricas.** Las escribe el dev, no el tester: un commit `Role: tester` solo toca `backend/tests/aceptacion/`.
+   Las pruebas del tester importan `tests.fabricas.pdf.pliego_sint` con la firma de arriba y están en rojo hasta
+   que exista.

@@ -118,6 +118,18 @@ Lo que comparten varias historias. Cada change lo cita en su `design.md` y no lo
   añade los certificados de `SINT-A`. reportlab 5.1.3 y Pillow 13.0.0 entran como dependencias de desarrollo en
   S1-04 (ADR-008 §3.13).
 
+- **Fábricas y tester.** Un commit `Role: tester` solo toca `backend/tests/aceptacion/`. Por eso las fábricas las
+  escribe el dev de cada historia, con la firma y el texto que fija su `design.md`. Las pruebas del tester las
+  importan y están en rojo hasta que existen.
+- **Etapas activas.** `Contenedor.en_memoria(etapas=…)` activa solo las etapas que cada prueba necesita. Al cerrar un
+  trabajo, la cola encola la siguiente etapa registrada (`cola-trabajos`, respuestas 4 y 5). Así la llegada de una
+  etapa nueva no cambia el resultado de las pruebas de historias anteriores.
+- **Umbrales y precios.** Las claves de `prompts/umbrales.yaml` y el formato de `prompts/precios.yaml` están en
+  `cliente-modelo` (respuestas 5 y 6). Este punto sustituye lo que decía antes sobre los precios en
+  `secopilot.config`.
+- **Lectura en frío.** Cada `design.md` termina con «Respuestas de la lectura en frío (DoR, 15-dic)», que manda sobre
+  lo anterior del mismo archivo.
+
 ## 5. Lotes (paso 8)
 
 Reglas de ADR-007 §8.2: van en el mismo lote las historias que comparten archivos, contratos, migraciones, rutas de
@@ -190,4 +202,48 @@ Los Sprints 2 a 8 no se mueven en este PR: el close de S1-15 los replanifica con
 
 ## 6. DoR por issue (paso 9)
 
-Pendiente.
+La lectura en frío la hicieron seis subagentes nuevos, sin el contexto del planning. Cada uno leyó tres issues y sus
+changes. Hicieron unas cien preguntas, más de la mitad bloqueantes, y todas tienen respuesta:
+
+- en la sección «Respuestas de la lectura en frío» del `design.md` de cada change;
+- en un comentario en cada issue de Linear, que enlaza esa sección.
+
+Los puntos de la DoR (ADR-007 §7.1) son:
+
+1. Feature padre.
+2. Criterios observables.
+3. Dependencias.
+4. Change validado.
+5. Datos de prueba.
+6. Spike.
+7. Tipo y estimación.
+8. Paralelismo.
+9. Lectura en frío.
+
+El punto 4 se cumple cuando el otro ingeniero aprueba este PR.
+
+| Issue | Change | Pts | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | Resultado |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| S1-16 · EBI-116 | cliente-modelo | 5 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #1 | ✓ | Listo tras HITL-1 |
+| S1-02 · EBI-41 | sesion-perfiles | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #2 | ✓ | Listo tras HITL-1 |
+| S1-12a · EBI-100 | cola-trabajos | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #3 | ✓ | Listo tras HITL-1 |
+| S1-03 · EBI-43 | borrador-desde-secop | 8 | ✓ | ✓ | ✓ | PR | **✗** | — | ✓ | Lote 1, #4 | ✓ | **No listo:** falta la grabación de SECOP II (punto 5) |
+| S1-12b · EBI-133 | registro-ejecuciones | 5 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #5 | ✓ | Listo tras HITL-1 |
+| S1-04 · EBI-44 | adjuntar-pdf | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #6 | ✓ | Listo tras HITL-1; el revisor confirma la lectura del gold set (respuesta 2) |
+| S1-05 · EBI-66 | leer-pdf | 8 | ✓ | ✓ | ✓ | PR | ✓ | S0-05 hecho | ✓ | Lote 1, #7 | ✓ | Listo tras HITL-1 |
+| S1-06 · EBI-69 | extraer-requisitos | 8 | ✓ | ✓ | ✓ | PR | ✓ | S0-06 hecho | ✓ | Lote 1, #8 | ✓ | Listo tras HITL-1 |
+| S1-07 · EBI-72 | validar-requisitos | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #9 | ✓ | Listo tras HITL-1 |
+| S1-08 · EBI-75 | publicar-licitacion | 5 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #10 | ✓ | Listo tras HITL-1 |
+| S1-09a · EBI-94 | repositorio-empresa | 5 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #11 | ✓ | Listo tras HITL-1 |
+| S1-09b · EBI-131 | indexar-repositorio | 8 | ✓ | ✓ | ✓ | PR | ✓ | S0-04 hecho | ✓ | Lote 1, #12 | ✓ | Listo tras HITL-1 |
+| S1-10 · EBI-96 | abrir-postulacion | 5 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #13 | ✓ | Listo tras HITL-1 |
+| S1-11a · EBI-98 | confirmar-analisis | 5 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #14 | ✓ | Listo tras HITL-1 |
+| S1-11b · EBI-132 | valorar-requisitos | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #15 | ✓ | Listo tras HITL-1 |
+| S1-13a · EBI-113 | interfaz-administracion | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 2, #1 | ✓ | Listo tras HITL-1; el agente necesita llegar a `registry.npmjs.org` |
+| S1-13b · EBI-134 | interfaz-empresa | 5 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 2, #2 | ✓ | Listo tras HITL-1 |
+| S1-14 · EBI-114 | harness-v0 | 8 | ✓ | ✓ | ✓ | PR | **✗** | — | ✓ | Lote 3 | ✓ | **No listo:** faltan las grabaciones de SECOP II (la de la demo y `SINT-HUMO-001`) |
+
+Las dos historias que no están listas dependen del
+mismo dato: dónde están las respuestas del spike S0-07. Cuando lleguen a `backend/tests/grabaciones/secop/` en este
+PR, pasan a «Listo». Hasta entonces, el lote 1 puede empezar con S1-16, S1-02 y S1-12a, porque no dependen de
+S1-03.

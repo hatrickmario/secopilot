@@ -19,11 +19,14 @@ al principio del nombre (`[interfaz-administracion:<slug>]`):
 - `interfaz-administracion:resolver-y-publicar`
 - `interfaz-administracion:aviso-al-adjuntar`
 
+G3 (ingeniero o CI, `make e2e`): `backend/tests/e2e/test_flujo_administracion.py`, con el `conftest.py` de e2e que crea esta historia.
+
 e2e de navegador (ingeniero, `make e2e-navegador`): el flujo de administración contra la API real.
 
 ## Contact set
 
 - `frontend/**`
+- `backend/tests/e2e/**`
 
 ## Contracts changed
 

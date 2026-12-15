@@ -41,6 +41,11 @@ El estado de procesamiento de un documento SHALL derivarse de sus trabajos con l
 - **WHEN** un documento tiene un trabajo `pendiente`, uno `en_curso` o todos `hecho`
 - **THEN** su estado es `en_cola`, `en_procesamiento` o `procesado`, respectivamente
 
+#### Scenario: Documento con un trabajo fallido
+
+- **WHEN** el trabajo de `lectura` de un documento queda `fallido` y otro trabajo suyo sigue `pendiente`
+- **THEN** el documento queda `error_lectura` con la causa del trabajo, nunca en un estado por defecto
+
 ### Requirement: Avance consultable
 
 El avance de un ámbito SHALL dar la etapa en curso, los trabajos hechos sobre el total de cada etapa y el estado de

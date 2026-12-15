@@ -1,5 +1,6 @@
 ## 1. Tareas
 
+- [ ] 1.0 Migración: `documentos` con `tipo_propietario`, `owner_id`, `licitacion_id` nulo y `ambito_id` generado (ver design, respuesta 1)
 - [ ] 1.1 Fábrica de los certificados `SINT-A`
 - [ ] 1.2 Ámbito `repositorio` en la cola con la etapa `lectura`
 - [ ] 1.3 Servicio y rutas de `/repositorio/documentos` con `owner_id` de la sesión
@@ -8,11 +9,11 @@
 ## 2. Lista de pruebas
 
 Aceptación en `backend/tests/aceptacion/test_repositorio_empresa.py`, con `@pytest.mark.scenario` y
-`@pytest.mark.fr("FR-03")` (carga) o `fr("FR-27")` (aislamiento):
+`@pytest.mark.fr("FR-02")` (carga), `fr("FR-03")` (guardado y lectura) o `fr("FR-27")` (aislamiento):
 
 - `repositorio-empresa:certificados-cargados-y-leidos` → FR-03
 - `repositorio-empresa:pagina-sin-texto-del-certificado` → FR-03
-- `repositorio-empresa:carga-en-segundo-plano` → FR-03
+- `repositorio-empresa:carga-en-segundo-plano` → FR-02
 - `repositorio-empresa:otra-empresa` → FR-27
 - `repositorio-empresa:administracion` → FR-27
 

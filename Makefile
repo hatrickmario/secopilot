@@ -129,19 +129,27 @@ grabar:
 
 # Comprobaciones locales de eval/comprobaciones-locales.md contra la API en local (S1-04). Necesita `make up`,
 # la API, el worker y `make cuentas`. Lo lanza un ingeniero; la salida va a eval/corridas/.
+# RAIZ=<ruta> es la carpeta local del gold set: la da el ingeniero; make no la construye.
+RAIZ ?=
 comprobar-local:
+	@test -n "$(RAIZ)" || { echo "ERROR: falta RAIZ=<carpeta local del gold set>"; exit 1; }
 	$(call requiere_modulo,secopilot.harness.comprobaciones_locales,S1-04)
-	cd $(BACKEND) && $(UV) python -m secopilot.harness.comprobaciones_locales \
+	cd $(BACKEND) && $(UV) python -m secopilot.harness.comprobaciones_locales --raiz "$(RAIZ)" \
 		--tabla ../eval/comprobaciones-locales.md --salida ../eval/corridas
 
-# Harness v0 (S1-14): mide extracción y validación de PROCESO con el modelo real. Lo lanza un ingeniero en su
-# máquina; nunca en la CI. El gold (P3, opcional) se pasa con GOLD=<ruta>; make no construye rutas al gold set.
+# Harness v0 (S1-14): mide extracción y validación de PROCESO con el modelo real, en un entorno propio que crea y
+# borra. Lo lanza un ingeniero en su máquina con `make up`; nunca en la CI. PLIEGO es la ruta del PDF; el gold (P3,
+# opcional) va con GOLD=<ruta> y TRAMO=<desde>-<hasta>. make no construye rutas al gold set.
 PROCESO ?=
+PLIEGO ?=
 GOLD ?=
+TRAMO ?=
+REPETICIONES ?= 2
 eval:
-	@test -n "$(PROCESO)" || { echo "ERROR: falta PROCESO=<código del proceso>"; exit 1; }
+	@test -n "$(PROCESO)" -a -n "$(PLIEGO)" || { echo "ERROR: faltan PROCESO=<código> y PLIEGO=<ruta del PDF>"; exit 1; }
 	$(call requiere_modulo,secopilot.harness.eval,S1-14)
-	cd $(BACKEND) && $(UV) python -m secopilot.harness.eval --proceso "$(PROCESO)" $(if $(GOLD),--gold "$(GOLD)") \
+	cd $(BACKEND) && $(UV) python -m secopilot.harness.eval --proceso "$(PROCESO)" --pliego "$(PLIEGO)" \
+		$(if $(GOLD),--gold "$(GOLD)") $(if $(TRAMO),--tramo "$(TRAMO)") --repeticiones $(REPETICIONES) \
 		--salida ../eval/corridas
 
 # Pruebas de la interfaz con Vitest (S1-13a, P5). FRONTEND_JUNIT=<ruta> deja el JUnit para el check trace.
@@ -152,9 +160,13 @@ frontend-test:
 	cd frontend && npx vitest run $(if $(FRONTEND_JUNIT),--reporter=default --reporter=junit --outputFile.junit=$(FRONTEND_JUNIT))
 
 # e2e de navegador con Playwright (S1-13a y S1-13b) contra la API y el worker en local. Fuera de la CI (P5).
+# Necesita `make up`, la API y el worker con SECOPILOT_CLIENTE_MODELO=reproducir y SECOPILOT_CLIENTE_SECOP=reproducir,
+# y `make cuentas`. El PDF SINT- sale de la fábrica a un directorio temporal (SINT_PLIEGO).
 e2e-navegador:
 	@test -f frontend/package-lock.json || { echo "ERROR: frontend/ aún no tiene proyecto; llega con S1-13a"; exit 1; }
-	cd frontend && npm ci --no-audit --no-fund && npx playwright test
+	tmp=$$(mktemp -d) && cd $(BACKEND) && $(UV) python -c \
+		"import sys; from tests.fabricas.pdf import pliego_sint_s1; open(sys.argv[1], 'wb').write(pliego_sint_s1())" \
+		"$$tmp/SINT-pliego.pdf" && cd ../frontend && npm ci --no-audit --no-fund && SINT_PLIEGO="$$tmp/SINT-pliego.pdf" npx playwright test
 
 # Spike S0-06: Claude Haiku 5.5 sobre las páginas 10-19 del pliego de CO1.NTC.10633812 (SECOPILOT_GOLD_DIR).
 # Necesita ANTHROPIC_API_KEY en .env y lo lanza un ingeniero. pdfplumber (ADR-005) solo para el spike.

@@ -17,6 +17,7 @@ Aceptación en `backend/tests/aceptacion/test_cola_trabajos.py`, con `@pytest.ma
 - `cola-trabajos:fallo-persistente`
 - `cola-trabajos:fallo-transitorio`
 - `cola-trabajos:estados-derivados`
+- `cola-trabajos:documento-con-un-trabajo-fallido`
 - `cola-trabajos:avance-por-etapa` → por el servicio de avance, no por HTTP (el ámbito aún no existe en la API)
 - `cola-trabajos:avance-sin-cambios` → ídem, con el ETag que calcula el servicio
 

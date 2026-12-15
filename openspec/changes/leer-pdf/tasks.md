@@ -40,3 +40,4 @@ S1-05.
 
 - GET /api/v1/licitaciones/{licitacion_id}/documentos/{documento_id}/bloques
 - `Documento`: campos opcionales `paginas`, `paginas_requieren_ocr` y `causa_fallo`
+- `Bloque`: `{id, documento_id, pagina, orden, tipo, texto, caja}`

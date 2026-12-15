@@ -13,7 +13,7 @@ Aceptación en `backend/tests/aceptacion/test_validar_requisitos.py`, con `@pyte
 `@pytest.mark.scenario`:
 
 - `validar-requisitos:propuesta-respaldada` → `ClienteReproductor`, `usa_modelo`
-- `validar-requisitos:propuesta-no-respaldada` → `ClienteReproductor`, `usa_modelo`
+- `validar-requisitos:propuesta-no-respaldada` → `ClienteSimulado` (`respalda: false` para `REQUISITO_SEMBRADO_S1_07`); con la grabación, solo la forma
 - `validar-requisitos:fallo-del-modelo` → `ClienteSimulado`
 - `validar-requisitos:detalle-de-la-propuesta`
 - `validar-requisitos:filtro-de-pendientes`
@@ -38,4 +38,5 @@ Integración (G2, del dev): la etapa `validacion` en la cola real.
 
 - GET /api/v1/licitaciones/{licitacion_id}/requisitos: filtro `estado_revision`
 - GET /api/v1/licitaciones/{licitacion_id}/requisitos/{requisito_id}
-- `Requisito`: campos `motivo_revision` y `fragmento_citado`
+- `Requisito`: campos `motivo_revision`, `fragmento_citado` y `documento_nombre`
+- GET /api/v1/licitaciones/{licitacion_id}/ejecuciones/{ejecucion_id}: `etapas[].por_estado`

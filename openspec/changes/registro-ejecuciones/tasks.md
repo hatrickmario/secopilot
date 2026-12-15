@@ -17,7 +17,7 @@ etapa de prueba se registra desde la prueba, como en `cola-trabajos`.
 - `registro-ejecuciones:span-del-trabajo-enlazado` → `InMemorySpanExporter`
 - `registro-ejecuciones:atributos-sin-texto-de-documentos`
 
-G6 (del ingeniero o la CI): `make humo-observabilidad` con la API y el worker.
+G6 (del ingeniero o la CI, nunca el agente): `make humo` y `make humo-observabilidad` con la API y el worker.
 
 ## Contact set
 
@@ -28,7 +28,6 @@ G6 (del ingeniero o la CI): `make humo-observabilidad` con la API y el worker.
 - `backend/src/secopilot/contrato/**`
 - `backend/src/secopilot/dominio/**`
 - `backend/alembic/versions/**`
-- `backend/src/secopilot/config.py`
 - `backend/openapi.json`
 
 ## Contracts changed
