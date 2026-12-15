@@ -53,9 +53,9 @@ Se proponen aquí y no se crean: en Linear no hay estado *Triage* ni etiqueta `a
 |---|---|---|
 | B1 | **S1-14 (EBI-114):** mientras no exista `piloto/gold.json`, el informe de `make eval` da los recuentos, la validación y la coincidencia entre dos ejecuciones, pero no la precisión ni el recall. Se miden cuando haya un tramo anotado (S2-11 o la anotación del tramo del piloto). Quitar S0-08 de sus bloqueantes, o dejarlo como «gold opcional» | El piloto no se anotó (hallazgo 1) |
 | B2 | Comprobar a mano en SECOP II que 10203660, 7850126, 8064830, 9085292 y 8647934 no son de telecomunicaciones, y anotarlo en `eval/gold/plan.md` §4 | Regla 8 del PRD §7.1; datos.gov.co no responde desde las sesiones de Claude (hallazgo 4) |
-| B3 | Crear el estado *Triage* y las etiquetas `agent-proposed` y `blocked` en Linear, y `needs-eval` en GitHub. Después, crear los issues de los 8 hallazgos de `S0-boot-findings.md` | Criterio de S0-03 sin cumplir (hallazgos 7 y 8) |
-| B4 | Fijar las nuevas fechas del Sprint 1 y, con ellas, las de los sprints siguientes. El plan cede los días perdidos del Sprint 3 | El Sprint 1 estaba previsto para el 14 y el 15 de diciembre (hallazgo 9) |
-| B5 | Activar «Parent auto-close» en el equipo Ebis | Hallazgo 6, lección L1 |
+| B3 | Crear el estado *Triage* y las etiquetas `agent-proposed` y `blocked` en Linear, y `needs-eval` en GitHub. Después, crear los issues de los 8 hallazgos de `S0-boot-findings.md`. **En parte (15-dic):** Claude creó las tres etiquetas a petición de MJ; activar *Triage* (Settings > Team > Triage) lo hace un ingeniero | Criterio de S0-03 sin cumplir (hallazgos 7 y 8) |
+| B4 | ~~Fijar las nuevas fechas del Sprint 1~~ **Resuelta (MJ, 15-dic): se mantienen las fechas del plan** | El Sprint 1 estaba previsto para el 14 y el 15 de diciembre (hallazgo 9) |
+| B5 | ~~Activar «Parent auto-close» en el equipo Ebis~~ **Hecho (MJ, 15-dic)** | Hallazgo 6, lección L1 |
 | B6 | Añadir la referencia a la sección de `docs/workflows/tender-management.md` en S1-04, S1-07, S1-09, S3-05 y S4-02 | Feedback de MJ; lección L6 |
 
 ## 4. Sprint 1 revisado con lo aprendido
