@@ -55,6 +55,7 @@ def test_inicio_de_sesion_valido(cliente_anonimo: Any) -> None:
     cookie = respuesta.headers["set-cookie"]
     assert cookie.startswith(f"{COOKIE}=")
     assert "httponly" in cookie.lower()
+    assert "path=/api" in cookie.lower()
     assert "samesite=strict" in cookie.lower()
     assert COOKIE in cliente_anonimo.cookies
 
@@ -76,6 +77,8 @@ def test_credenciales_invalidas(cliente_anonimo: Any) -> None:
     assert clave_erronea.status_code == 401
     detalle = inexistente.json()["detail"]
     assert detalle
+    assert inexistente.json()["type"].endswith("/credenciales-invalidas")
+    assert clave_erronea.json()["type"].endswith("/credenciales-invalidas")
     assert clave_erronea.json()["detail"] == detalle
     assert "SINT-nadie" not in detalle
     assert COOKIE not in cliente_anonimo.cookies
@@ -108,6 +111,8 @@ def test_rutas_sin_sesion(cliente_anonimo: Any) -> None:
     assert ("delete", RUTA_SESION, "cualquiera") in operaciones
     fallos = list(_recorrer(cliente_anonimo, operaciones, 401))
     assert not fallos, f"sin sesión deben responder 401: {fallos}"
+    for metodo, ruta, _ in operaciones:
+        assert _llamar(cliente_anonimo, metodo, ruta).json()["type"].endswith("/no-autenticado"), (metodo, ruta)
 
 
 @pytest.mark.fr("FR-27")
@@ -115,8 +120,11 @@ def test_rutas_sin_sesion(cliente_anonimo: Any) -> None:
 def test_empresa_contra_administracion(cliente_sint_a: Any) -> None:
     operaciones = _operaciones(cliente_sint_a, {"administracion"})
 
+    assert operaciones, "la app de prueba debe tener operaciones `administracion`"
     fallos = list(_recorrer(cliente_sint_a, operaciones, 403))
     assert not fallos, f"una sesión de empresa debe recibir 403: {fallos}"
+    for metodo, ruta, _ in operaciones:
+        assert _llamar(cliente_sint_a, metodo, ruta).json()["type"].endswith("/perfil-no-autorizado"), (metodo, ruta)
 
 
 @pytest.mark.fr("FR-27")
@@ -124,8 +132,11 @@ def test_empresa_contra_administracion(cliente_sint_a: Any) -> None:
 def test_administracion_contra_empresa(cliente_admin: Any) -> None:
     operaciones = _operaciones(cliente_admin, {"empresa"})
 
+    assert operaciones, "la app de prueba debe tener operaciones `empresa`"
     fallos = list(_recorrer(cliente_admin, operaciones, 403))
     assert not fallos, f"una sesión de administración debe recibir 403: {fallos}"
+    for metodo, ruta, _ in operaciones:
+        assert _llamar(cliente_admin, metodo, ruta).json()["type"].endswith("/perfil-no-autorizado"), (metodo, ruta)
 
 
 @pytest.mark.fr("FR-27")
@@ -150,5 +161,6 @@ def test_escritura_sin_cabecera_csrf(cliente_admin: Any) -> None:
     respuesta = cliente_admin.delete(RUTA_SESION)
 
     assert respuesta.status_code == 403
+    assert respuesta.json()["type"].endswith("/csrf")
     cliente_admin.headers.update(CABECERA_CSRF)
     assert cliente_admin.get(RUTA_SESION).status_code == 200

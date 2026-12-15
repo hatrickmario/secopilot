@@ -31,6 +31,30 @@ def _testclient() -> Any:
     return TestClient
 
 
+def _montar_rutas_de_perfil(app: Any) -> None:
+    """Añade a la app dos rutas de prueba, una `administracion` y otra `empresa`, con la dependencia de producción.
+
+    Mientras ninguna historia declare operaciones de esos perfiles, son las que hacen que las pruebas de 403
+    comprueben algo (`design.md`, respuesta 3 de la lectura en frío). Solo usan la interfaz pública de
+    `secopilot.api.dependencias`.
+    """
+    from fastapi import Depends
+
+    dependencias = importlib.import_module("secopilot.api.dependencias")
+
+    def ruta_administracion(_: Any = Depends(dependencias.administracion_actual)) -> dict[str, str]:  # noqa: B008
+        return {"ok": "administracion"}
+
+    def ruta_empresa(_: Any = Depends(dependencias.empresa_actual)) -> dict[str, str]:  # noqa: B008
+        return {"ok": "empresa"}
+
+    for perfil, funcion in (("administracion", ruta_administracion), ("empresa", ruta_empresa)):
+        for metodo in ("get", "post"):
+            app.add_api_route(
+                f"/api/v1/sint-prueba-{perfil}", funcion, methods=[metodo.upper()], **dependencias.declarar(perfil)
+            )
+
+
 @pytest.fixture
 def contenedor() -> Any:
     """`Contenedor.en_memoria()` con las cuentas sintéticas `admin`, `SINT-A` y `SINT-B`.
@@ -60,6 +84,7 @@ def nuevo_cliente(contenedor: Any) -> Callable[[], Any]:
         except ImportError as error:
             pytest.fail(f"no se puede importar `secopilot.api.app`: {error}")
         app = modulo.crear_app(contenedor) if contenedor is not None else modulo.crear_app()
+        _montar_rutas_de_perfil(app)
         return _testclient()(app, headers=dict(CABECERA_CSRF))
 
     return crear
