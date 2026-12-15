@@ -42,6 +42,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_sesiones_cuenta_id", table_name="sesiones")
     op.drop_table("sesiones")
     op.drop_table("cuentas")
