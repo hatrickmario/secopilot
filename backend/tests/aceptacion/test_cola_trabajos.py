@@ -39,7 +39,7 @@ def _registrar(contenedor: Any, etapa: str, funcion: Callable[[Any, Any], None])
 
 def _encolar(contenedor: Any, etapa: str, unidad_id: uuid.UUID, **extra: Any) -> uuid.UUID:
     ambito = _importar("secopilot.dominio.trabajos").Ambito.licitacion
-    return _importar("secopilot.trabajos.cola").encolar(
+    trabajo_id: uuid.UUID = _importar("secopilot.trabajos.cola").encolar(
         contenedor,
         tipo_propietario=PROPIETARIO,
         owner_id=OWNER_ID,
@@ -49,6 +49,7 @@ def _encolar(contenedor: Any, etapa: str, unidad_id: uuid.UUID, **extra: Any) ->
         unidad_id=unidad_id,
         **extra,
     )
+    return trabajo_id
 
 
 def _drenar(contenedor: Any) -> int:
