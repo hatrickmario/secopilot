@@ -29,7 +29,7 @@ def _ddl(rango: str, *, bajar: bool = False) -> str:
 def test_importar_modelos_registra_todas_las_tablas() -> None:
     importar_modelos()
 
-    assert {"cuentas", "sesiones", "trabajos"} <= set(Base.metadata.tables)
+    assert {"cuentas", "sesiones", "trabajos", "licitaciones"} <= set(Base.metadata.tables)
 
 
 def test_toda_tabla_de_los_modelos_se_crea_en_las_migraciones() -> None:
@@ -93,3 +93,19 @@ def test_bajar_la_migracion_de_trabajos_no_toca_las_cuentas() -> None:
     assert "DROP TABLE trabajos" in ddl
     assert "cuentas" not in ddl
     assert "sesiones" not in ddl
+
+
+def test_licitaciones_tiene_el_codigo_unico_y_el_indice_del_propietario() -> None:
+    ddl = _ddl("0002:0003")
+
+    assert re.search(r"CREATE TABLE licitaciones \(", ddl)
+    assert re.search(r"codigo VARCHAR\(64\) NOT NULL", ddl)
+    assert re.search(r"UNIQUE \(codigo\)", ddl)
+    assert "CREATE INDEX ix_licitaciones_propietario ON licitaciones (tipo_propietario, owner_id)" in ddl
+
+
+def test_bajar_la_migracion_de_licitaciones_no_toca_la_cola() -> None:
+    ddl = _ddl("0003:0002", bajar=True)
+
+    assert "DROP TABLE licitaciones" in ddl
+    assert "trabajos" not in ddl

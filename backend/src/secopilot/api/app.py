@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI
 
-from secopilot.api import avance, salud, sesion
+from secopilot.api import avance, licitaciones, salud, secop, sesion
 from secopilot.api.errores import registrar_errores
 from secopilot.servicios.contenedor import Contenedor
 
@@ -18,4 +18,6 @@ def crear_app(contenedor: Contenedor | None = None) -> FastAPI:
     app.include_router(salud.router, prefix=PREFIJO)
     app.include_router(sesion.router, prefix=PREFIJO)
     app.include_router(avance.router, prefix=PREFIJO)
+    app.include_router(secop.router, prefix=PREFIJO)
+    app.include_router(licitaciones.router, prefix=PREFIJO)
     return app

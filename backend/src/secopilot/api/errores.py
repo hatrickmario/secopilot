@@ -43,6 +43,28 @@ def ambito_no_encontrado() -> ProblemaError:
     return ProblemaError(404, "ambito-no-encontrado", "Ámbito no encontrado", "No hay trabajos para ese ámbito.")
 
 
+def proceso_no_encontrado() -> ProblemaError:
+    return ProblemaError(
+        404, "proceso-no-encontrado", "Proceso no encontrado", "SECOP II no tiene ningún proceso con ese código."
+    )
+
+
+def fuente_no_disponible() -> ProblemaError:
+    return ProblemaError(
+        502, "fuente-no-disponible", "Fuente no disponible", "SECOP II no respondió. Inténtalo de nuevo más tarde."
+    )
+
+
+def ficha_no_coincide() -> ProblemaError:
+    return ProblemaError(
+        422, "ficha-no-coincide", "La ficha no coincide", "SECOP II no devuelve esa ficha para ese código."
+    )
+
+
+def licitacion_no_encontrada() -> ProblemaError:
+    return ProblemaError(404, "licitacion-no-encontrada", "Licitación no encontrada", "No existe esa licitación.")
+
+
 def _respuesta(problema: Problema, headers: Mapping[str, str] | None = None) -> JSONResponse:
     return JSONResponse(problema.model_dump(), status_code=problema.status, headers=headers, media_type=MEDIA_TYPE)
 

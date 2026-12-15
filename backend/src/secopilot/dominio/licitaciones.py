@@ -1,0 +1,141 @@
+"""Licitaciones y la ficha de SECOP II (FR-01, FR-28). Reglas puras, sin E/S.
+
+La fuente es una fila de la API SODA (`docs/spikes/secop-ficha.md`); aquí se decide qué fila es del código y cómo se
+leen sus datos sin suponer los que no informa.
+"""
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from enum import StrEnum
+from typing import Any
+from uuid import UUID
+
+# Colombia no tiene horario de verano: la fuente da la hora local sin zona y siempre es UTC-5.
+ZONA_BOGOTA = timezone(timedelta(hours=-5), "America/Bogota")
+
+NO_DEFINIDO = "no definido"
+_CODIGO_VALIDO = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]{0,63}")
+
+
+class EstadoLicitacion(StrEnum):
+    """Estado de una licitación: solo el borrador puede editarse y las empresas solo ven las publicadas."""
+
+    borrador = "borrador"
+    publicada = "publicada"
+
+
+@dataclass(frozen=True)
+class FichaSecop:
+    """Los datos de FR-28 de un proceso. Lo que la fuente no informa es `None`, nunca un valor supuesto."""
+
+    codigo: str
+    nombre: str | None
+    descripcion: str | None
+    referencia: str | None
+    entidad: str | None
+    fase: str | None
+    fecha_cierre: datetime | None
+    presupuesto_oficial: Decimal | None
+    url: str
+
+
+@dataclass(frozen=True)
+class Licitacion:
+    """Una licitación tal como la guarda el repositorio. Las horas son UTC con zona."""
+
+    id: UUID
+    codigo: str
+    estado: EstadoLicitacion
+    ficha: FichaSecop
+    creada_en: datetime
+    publicada_en: datetime | None
+
+
+class LicitacionExistente(Exception):
+    """Ya hay una licitación con ese código."""
+
+
+def codigo_valido(codigo: str) -> bool:
+    """Un código de proceso: letras, cifras, puntos y guiones, sin espacios ni comillas ni comodines."""
+    return _CODIGO_VALIDO.fullmatch(codigo) is not None
+
+
+def coincide_codigo(url: str, codigo: str) -> bool:
+    """El código aparece en la URL sin un alfanumérico ni un punto pegado a ninguno de sus dos lados."""
+    return re.search(rf"(?<![A-Za-z0-9.]){re.escape(codigo)}(?![A-Za-z0-9])", url) is not None
+
+
+def texto_informado(valor: Any) -> str | None:
+    """El texto de la fuente, o `None` si no lo informa: ausente, vacío o «No Definido» (sin distinguir mayúsculas)."""
+    if not isinstance(valor, str):
+        return None
+    texto = valor.strip()
+    if not texto or texto.lower() == NO_DEFINIDO:
+        return None
+    return texto
+
+
+def normalizar_decimal(valor: Decimal) -> Decimal:
+    """Sin ceros a la derecha ni notación científica: `170000000.00` es `170000000`."""
+    if valor == valor.to_integral_value():
+        return valor.quantize(Decimal(1))
+    return valor.normalize()
+
+
+def leer_presupuesto(valor: Any) -> Decimal | None:
+    """El presupuesto de la fuente; `None` si no lo informa o no es un número. Un 0 es un 0."""
+    texto = texto_informado(valor)
+    if texto is None:
+        return None
+    try:
+        numero = Decimal(texto)
+    except InvalidOperation:
+        return None
+    return normalizar_decimal(numero) if numero.is_finite() else None
+
+
+def leer_fecha(valor: Any) -> datetime | None:
+    """La fecha de la fuente (hora de Bogotá, sin zona) como un `datetime` con zona; `None` si no la informa."""
+    texto = texto_informado(valor)
+    if texto is None:
+        return None
+    try:
+        fecha = datetime.fromisoformat(texto)
+    except ValueError:
+        return None
+    return fecha.replace(tzinfo=ZONA_BOGOTA) if fecha.tzinfo is None else fecha
+
+
+def url_de_fila(fila: Mapping[str, Any]) -> str | None:
+    """`urlproceso.url` de una fila de la fuente, o `None`."""
+    urlproceso = fila.get("urlproceso")
+    url = urlproceso.get("url") if isinstance(urlproceso, Mapping) else urlproceso
+    return url if isinstance(url, str) and url else None
+
+
+def filas_del_codigo(filas: list[dict[str, Any]], codigo: str) -> list[dict[str, Any]]:
+    """Las filas cuya URL contiene el código exacto, en el orden de la fuente."""
+    return [fila for fila in filas if (url := url_de_fila(fila)) is not None and coincide_codigo(url, codigo)]
+
+
+def ficha_desde_fila(codigo: str, fila: Mapping[str, Any]) -> FichaSecop:
+    """La ficha de una fila de la fuente (columnas de `docs/spikes/secop-ficha.md`)."""
+    return FichaSecop(
+        codigo=codigo,
+        nombre=texto_informado(fila.get("nombre_del_procedimiento")),
+        descripcion=texto_informado(fila.get("descripci_n_del_procedimiento")),
+        referencia=texto_informado(fila.get("referencia_del_proceso")),
+        entidad=texto_informado(fila.get("entidad")),
+        fase=texto_informado(fila.get("fase")),
+        fecha_cierre=leer_fecha(fila.get("fecha_de_recepcion_de")),
+        presupuesto_oficial=leer_presupuesto(fila.get("precio_base")),
+        url=url_de_fila(fila) or "",
+    )
+
+
+def en_utc(momento: datetime) -> datetime:
+    """El momento en UTC con zona (un `datetime` sin zona se toma como UTC)."""
+    return momento.astimezone(UTC) if momento.tzinfo else momento.replace(tzinfo=UTC)

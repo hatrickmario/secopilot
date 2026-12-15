@@ -162,6 +162,15 @@
         "title": "EstadoDocumento",
         "type": "string"
       },
+      "EstadoLicitacion": {
+        "description": "Estado de una licitación: solo el borrador puede editarse y las empresas solo ven las publicadas.",
+        "enum": [
+          "borrador",
+          "publicada"
+        ],
+        "title": "EstadoLicitacion",
+        "type": "string"
+      },
       "Etapa": {
         "description": "Etapas de trabajo, en el orden global de ADR-008 §3.7.",
         "enum": [
@@ -242,6 +251,290 @@
         "title": "FalloAvance",
         "type": "object"
       },
+      "Ficha": {
+        "description": "Los datos de FR-28 de un proceso de SECOP II. Cada dato que la fuente no informa es `null`.",
+        "properties": {
+          "codigo": {
+            "title": "Codigo",
+            "type": "string"
+          },
+          "descripcion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descripcion"
+          },
+          "entidad": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entidad"
+          },
+          "fase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fase"
+          },
+          "fecha_cierre": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Con zona: la fuente da hora de Bogotá (`-05:00`).",
+            "title": "Fecha Cierre"
+          },
+          "nombre": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nombre"
+          },
+          "presupuesto_oficial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Se serializa como cadena.",
+            "title": "Presupuesto Oficial"
+          },
+          "referencia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referencia"
+          },
+          "url": {
+            "description": "`urlproceso.url` de la fila de la fuente; identifica la ficha entre varias.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "codigo",
+          "nombre",
+          "descripcion",
+          "referencia",
+          "entidad",
+          "fase",
+          "fecha_cierre",
+          "presupuesto_oficial",
+          "url"
+        ],
+        "title": "Ficha",
+        "type": "object"
+      },
+      "FichasProceso": {
+        "description": "Las fichas que la fuente devuelve para un código, en su orden.",
+        "properties": {
+          "fichas": {
+            "items": {
+              "$ref": "#/components/schemas/Ficha"
+            },
+            "title": "Fichas",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fichas"
+        ],
+        "title": "FichasProceso",
+        "type": "object"
+      },
+      "Licitacion": {
+        "description": "Una licitación con su ficha.",
+        "properties": {
+          "codigo": {
+            "title": "Codigo",
+            "type": "string"
+          },
+          "creada_en": {
+            "format": "date-time",
+            "title": "Creada En",
+            "type": "string"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoLicitacion"
+          },
+          "ficha": {
+            "$ref": "#/components/schemas/Ficha"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "publicada_en": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publicada En"
+          }
+        },
+        "required": [
+          "id",
+          "codigo",
+          "estado",
+          "ficha",
+          "creada_en",
+          "publicada_en"
+        ],
+        "title": "Licitacion",
+        "type": "object"
+      },
+      "LicitacionResumen": {
+        "description": "Una licitación en un listado.",
+        "properties": {
+          "codigo": {
+            "title": "Codigo",
+            "type": "string"
+          },
+          "creada_en": {
+            "format": "date-time",
+            "title": "Creada En",
+            "type": "string"
+          },
+          "entidad": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entidad"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoLicitacion"
+          },
+          "fecha_cierre": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fecha Cierre"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "objeto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La descripción del proceso en la ficha.",
+            "title": "Objeto"
+          }
+        },
+        "required": [
+          "id",
+          "codigo",
+          "estado",
+          "entidad",
+          "objeto",
+          "fecha_cierre",
+          "creada_en"
+        ],
+        "title": "LicitacionResumen",
+        "type": "object"
+      },
+      "ListaLicitaciones": {
+        "description": "Listado de licitaciones.",
+        "properties": {
+          "elementos": {
+            "items": {
+              "$ref": "#/components/schemas/LicitacionResumen"
+            },
+            "title": "Elementos",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "elementos",
+          "total"
+        ],
+        "title": "ListaLicitaciones",
+        "type": "object"
+      },
+      "NuevaLicitacion": {
+        "description": "Cuerpo de `POST /licitaciones`: el código y el `url` de la ficha elegida (el servidor vuelve a consultarla).",
+        "properties": {
+          "codigo": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Codigo",
+            "type": "string"
+          },
+          "url_proceso": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Url Proceso",
+            "type": "string"
+          }
+        },
+        "required": [
+          "codigo",
+          "url_proceso"
+        ],
+        "title": "NuevaLicitacion",
+        "type": "object"
+      },
       "Perfil": {
         "description": "Perfil de una cuenta: quien administra las licitaciones o una empresa que se postula.",
         "enum": [
@@ -303,6 +596,196 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/licitaciones": {
+      "get": {
+        "description": "Administración ve borradores y publicadas; una empresa, solo las publicadas.",
+        "operationId": "listar_api_v1_licitaciones_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaLicitaciones"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          }
+        },
+        "summary": "Listar licitaciones",
+        "x-perfil": "cualquiera"
+      },
+      "post": {
+        "description": "Vuelve a consultar la fuente y crea el borrador con la ficha de `url_proceso`; una sola licitación por código.",
+        "operationId": "crear_api_v1_licitaciones_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NuevaLicitacion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Licitacion"
+                }
+              }
+            },
+            "description": "El código ya tenía licitación: se devuelve la existente"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Licitacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "SECOP II no respondió a tiempo (`fuente-no-disponible`)"
+          }
+        },
+        "summary": "Crear el borrador de una licitación",
+        "x-perfil": "administracion"
+      }
+    },
+    "/api/v1/licitaciones/{licitacion_id}": {
+      "get": {
+        "description": "La licitación con su ficha. Una empresa recibe 404 si está en borrador.",
+        "operationId": "consultar_api_v1_licitaciones__licitacion_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Licitacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "No existe, o es un borrador y quien pide es una empresa"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Consultar una licitación",
+        "x-perfil": "cualquiera"
+      }
+    },
     "/api/v1/licitaciones/{licitacion_id}/avance": {
       "get": {
         "description": "Etapa en curso, trabajos por estado y estado de cada documento. Con `If-None-Match` igual, 304.",
@@ -519,6 +1002,91 @@
         },
         "summary": "Salud del API",
         "x-perfil": "publico"
+      }
+    },
+    "/api/v1/secop/procesos": {
+      "get": {
+        "description": "Una ficha por cada fila de la fuente que contiene el código exacto. No crea nada.",
+        "operationId": "fichas_del_proceso_api_v1_secop_procesos_get",
+        "parameters": [
+          {
+            "description": "Código del proceso, p. ej. `CO1.NTC.10633812`.",
+            "in": "query",
+            "name": "codigo",
+            "required": true,
+            "schema": {
+              "description": "Código del proceso, p. ej. `CO1.NTC.10633812`.",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Codigo",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FichasProceso"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "SECOP II no tiene filas para el código (`proceso-no-encontrado`)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "SECOP II no respondió a tiempo (`fuente-no-disponible`)"
+          }
+        },
+        "summary": "Fichas de SECOP II de un código",
+        "x-perfil": "administracion"
       }
     },
     "/api/v1/sesion": {

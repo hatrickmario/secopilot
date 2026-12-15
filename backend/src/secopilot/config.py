@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,3 +18,8 @@ class Config(BaseSettings):
     prompts_dir: Path = Path("../prompts")
     commit: str = "desconocido"
     base_datos_url: str = "mariadb+pymysql://secopilot:secopilot_dev@127.0.0.1:3306/secopilot"
+    # SECOP II (S1-03). Con `real`, las dos claves son opcionales: si faltan, se consulta sin autenticar.
+    cliente_secop: Literal["real", "reproducir"] = "real"
+    grabaciones_secop_dir: Path = Path("tests/grabaciones/secop")
+    secop_api_key_id: str | None = None
+    secop_api_key_secret: SecretStr | None = None
