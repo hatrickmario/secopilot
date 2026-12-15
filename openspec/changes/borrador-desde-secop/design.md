@@ -35,8 +35,8 @@ decisión P2). Diseño común en `backlog/sprints/S1-plan.md` §4.
 ## Respuestas de la lectura en frío (DoR, 15-dic)
 
 1. **Grabación.** `backend/tests/grabaciones/secop/<codigo>.json` es el array JSON tal cual lo devuelve la consulta
-   SODA `urlproceso.url contiene <codigo>`, la única de S0-07 que encuentra fichas. La copia el PR de planning desde
-   las respuestas del spike. Mientras no esté, la historia no entra al run (DoR punto 5).
+   SODA `urlproceso.url contiene <codigo>`, la única de S0-07 que encuentra fichas. El PR de planning la descargó de
+   datos.gov.co el 15-dic (`CO1.NTC.10633812.json`), con la misma consulta del spike.
 2. **Esquemas.**
    - `LicitacionResumen {id, codigo, estado, entidad, objeto, fecha_cierre, creada_en}`.
    - `Licitacion {id, codigo, estado, ficha: Ficha, creada_en, publicada_en: datetime | null}`.
@@ -61,6 +61,7 @@ decisión P2). Diseño común en `backlog/sprints/S1-plan.md` §4.
      (por defecto `tests/grabaciones/secop`). `Contenedor.en_memoria()` usa el reproductor sobre ese directorio.
    - El cliente real usa un timeout total de 30 s; si lo pasa, cuenta como «fuente caída».
    - `.env.example` entra en el Contact set.
-   - `SECOPILOT_SECOP_APP_TOKEN` (opcional, solo en el `.env` local): si tiene valor, el cliente real lo manda en la
-     cabecera `X-App-Token` de SODA para tener un límite de peticiones más alto. Sin valor, consulta sin token, como
-     el spike S0-07. Nunca se registra en logs ni en trazas, y la CI no lo usa (las pruebas reproducen grabaciones).
+   - `SECOPILOT_SECOP_API_KEY_ID` y `SECOPILOT_SECOP_API_KEY_SECRET` (opcionales, solo en el `.env` local): si las
+     dos tienen valor, el cliente real se autentica en SODA con HTTP Basic (id como usuario, secreto como contraseña)
+     para tener un límite de peticiones más alto. Si falta alguna, consulta sin autenticar, como el spike S0-07.
+     Nunca se registran en logs ni en trazas, y la CI no las usa (las pruebas reproducen grabaciones).

@@ -227,7 +227,7 @@ El punto 4 se cumple cuando el otro ingeniero aprueba este PR.
 | S1-16 · EBI-116 | cliente-modelo | 5 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #1 | ✓ | Listo tras HITL-1 |
 | S1-02 · EBI-41 | sesion-perfiles | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #2 | ✓ | Listo tras HITL-1 |
 | S1-12a · EBI-100 | cola-trabajos | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #3 | ✓ | Listo tras HITL-1 |
-| S1-03 · EBI-43 | borrador-desde-secop | 8 | ✓ | ✓ | ✓ | PR | **✗** | — | ✓ | Lote 1, #4 | ✓ | **No listo:** falta la grabación de SECOP II (punto 5) |
+| S1-03 · EBI-43 | borrador-desde-secop | 8 | ✓ | ✓ | ✓ | PR | **✗** | — | ✓ | Lote 1, #4 | ✓ | Listo tras HITL-1 |
 | S1-12b · EBI-133 | registro-ejecuciones | 5 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #5 | ✓ | Listo tras HITL-1 |
 | S1-04 · EBI-44 | adjuntar-pdf | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #6 | ✓ | Listo tras HITL-1; el revisor confirma la lectura del gold set (respuesta 2) |
 | S1-05 · EBI-66 | leer-pdf | 8 | ✓ | ✓ | ✓ | PR | ✓ | S0-05 hecho | ✓ | Lote 1, #7 | ✓ | Listo tras HITL-1 |
@@ -241,9 +241,8 @@ El punto 4 se cumple cuando el otro ingeniero aprueba este PR.
 | S1-11b · EBI-132 | valorar-requisitos | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 1, #15 | ✓ | Listo tras HITL-1 |
 | S1-13a · EBI-113 | interfaz-administracion | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 2, #1 | ✓ | Listo tras HITL-1; el agente necesita llegar a `registry.npmjs.org` |
 | S1-13b · EBI-134 | interfaz-empresa | 5 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 2, #2 | ✓ | Listo tras HITL-1 |
-| S1-14 · EBI-114 | harness-v0 | 8 | ✓ | ✓ | ✓ | PR | **✗** | — | ✓ | Lote 3 | ✓ | **No listo:** faltan las grabaciones de SECOP II (la de la demo y `SINT-HUMO-001`) |
+| S1-14 · EBI-114 | harness-v0 | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 3 | ✓ | Listo tras HITL-1 |
 
-Las dos historias que no están listas dependen del
-mismo dato: dónde están las respuestas del spike S0-07. Cuando lleguen a `backend/tests/grabaciones/secop/` en este
-PR, pasan a «Listo». Hasta entonces, el lote 1 puede empezar con S1-16, S1-02 y S1-12a, porque no dependen de
-S1-03.
+Las grabaciones de SECOP II llegaron en este PR el 15-dic (`backend/tests/grabaciones/secop/`): la real de
+`CO1.NTC.10633812`, descargada de datos.gov.co, y la sintética `SINT-HUMO-001`. Con ellas S1-03 y S1-14 pasan a
+«Listo» y las 18 historias quedan listas tras HITL-1.
