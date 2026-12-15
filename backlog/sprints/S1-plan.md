@@ -82,6 +82,7 @@ Una a una; la respuesta queda aquí.
 | # | Pregunta | Respuesta |
 |---|---|---|
 | P1 | ¿Se mueve la fecha de cierre o se recorta el alcance? Con 117 puntos provisionales, una cadena de diez historias y los pasos humanos de grabación y HITL-4, el sprint no cabe en el 15-dic | **Mover la fecha, mismo alcance** (MJ, 15-dic). Revierte B4. La nueva fecha sale del plan de lotes (§4) y se escribe en el milestone. El close (S1-15) replanifica los sprints 2 a 8 con las horas reales |
+| P2 | ¿Quién prepara las rutas protegidas que piden las historias (objetivos del `Makefile`, `tools/humo.py`, `eval/comprobaciones-locales.md`, grabaciones de SECOP II)? | **El PR de planning** (MJ, 15-dic). Una sola revisión HITL-3; los objetivos lanzan los módulos que fija cada change, y fallan hasta que la historia se fusiona |
 
 ## 4. Lotes (paso 8)
 
