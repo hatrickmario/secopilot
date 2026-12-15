@@ -81,7 +81,7 @@ Una a una; la respuesta queda aquí.
 
 | # | Pregunta | Respuesta |
 |---|---|---|
-| P1 | ¿Se mueve la fecha de cierre o se recorta el alcance? Con 117 puntos provisionales, una cadena de diez historias y los pasos humanos de grabación y HITL-4, el sprint no cabe en el 15-dic | **Mover la fecha, mismo alcance** (MJ, 15-dic). Revierte B4. La nueva fecha sale del plan de lotes (§4) y se escribe en el milestone. El close (S1-15) replanifica los sprints 2 a 8 con las horas reales |
+| P1 | ¿Se mueve la fecha de cierre o se recorta el alcance? Con 117 puntos provisionales, una cadena de diez historias y los pasos humanos de grabación y HITL-4, el sprint no cabe en el 15-dic | **Mover la fecha, mismo alcance** (MJ, 15-dic). Revierte B4. La nueva fecha sale del plan de lotes (§5.5) y se escribe en el milestone. El close (S1-15) replanifica los sprints 2 a 8 con las horas reales |
 | P2 | ¿Quién prepara las rutas protegidas que piden las historias (objetivos del `Makefile`, `tools/humo.py`, `eval/comprobaciones-locales.md`, grabaciones de SECOP II)? | **El PR de planning** (MJ, 15-dic). Una sola revisión HITL-3; los objetivos lanzan los módulos que fija cada change, y fallan hasta que la historia se fusiona |
 | P3 | ¿Qué mide S1-14 sin `piloto/gold.json` (B1)? | **B1: gold opcional** (MJ, 15-dic), con una condición: la precisión y el recall de extracción se siguen midiendo a medida que avanza la anotación. `make eval` los calcula siempre que exista gold para un tramo (el del piloto, o los de S2-11 en adelante) y, si no lo hay, da los recuentos, la validación por agente y la coincidencia entre dos ejecuciones, y dice en el informe que falta el gold. S0-08 sale de los bloqueantes de S1-14 |
 | P4 | ¿Se dividen así las cuatro historias de 13 puntos? | **Sí, las cuatro** (MJ, 15-dic). S1-09a (EBI-94, carga y lectura, 5) y S1-09b ([EBI-131](https://linear.app/ebis-lab/issue/EBI-131), indexación, 8, IA); S1-11a (EBI-98, confirmar y política de estado sin modelo, 5) y S1-11b ([EBI-132](https://linear.app/ebis-lab/issue/EBI-132), valoración con el modelo, 8, IA); S1-12a (EBI-100, cola, worker y avance, 8) y S1-12b ([EBI-133](https://linear.app/ebis-lab/issue/EBI-133), registro, trazas y `make humo`, 5); S1-13a (EBI-113, proyecto, sesión y administración, 8) y S1-13b ([EBI-134](https://linear.app/ebis-lab/issue/EBI-134), empresa, 5). Los criterios se reparten sin cambiar ninguno; las relaciones de bloqueo están en Linear |
@@ -120,7 +120,73 @@ Lo que comparten varias historias. Cada change lo cita en su `design.md` y no lo
 
 ## 5. Lotes (paso 8)
 
-Pendiente.
+Reglas de ADR-007 §8.2: van en el mismo lote las historias que comparten archivos, contratos, migraciones, rutas de
+IA o `uv.lock`. `max_parallel_devs: 3` → como mucho tres lotes a la vez. Puntos provisionales.
+
+### 5.1 Lote 1 · backend (serie, 15 historias, 102 puntos)
+
+Comparten `backend/alembic/versions/`, `backend/openapi.json`, `secopilot.contrato`, el `Contenedor`, el
+`conftest.py` de aceptación y `uv.lock`; seis tocan además `ia/**` o `prompts/**`. Por eso van en serie, en este
+orden, cada una sobre la anterior ya fusionada.
+
+| # | Historia | Pts | IA (HITL-4) | Paso humano que la detiene |
+|---|---|---|---|---|
+| 1 | S1-16 · EBI-116 · Cliente del modelo | 5 | Sí | Revisión HITL-4 (sin grabación real) |
+| 2 | S1-02 · EBI-41 · Sesión y dos perfiles | 8 | No | — |
+| 3 | S1-12a · EBI-100 · Cola, worker y avance | 8 | No | — |
+| 4 | S1-03 · EBI-43 · Borrador desde SECOP II | 8 | No | Grabaciones de SECOP II en el PR de planning |
+| 5 | S1-12b · EBI-133 · Registro y trazas | 5 | No | — |
+| 6 | S1-04 · EBI-44 · Adjuntar PDF | 8 | No | — |
+| 7 | S1-05 · EBI-66 · Leer PDF | 8 | Sí | Fila S1-05 de `make comprobar-local` |
+| 8 | S1-06 · EBI-69 · Extraer requisitos | 8 | Sí | `make grabar` y extracción manual |
+| 9 | S1-07 · EBI-72 · Validación por agente | 8 | Sí | `make grabar` |
+| 10 | S1-08 · EBI-75 · Pendientes y publicar | 5 | No | — |
+| 11 | S1-09a · EBI-94 · Repositorio de empresa | 5 | No | — |
+| 12 | S1-09b · EBI-131 · Indexar el repositorio | 8 | Sí | Revisión HITL-4 (`Embebedor` determinista en pruebas) |
+| 13 | S1-10 · EBI-96 · Postulación y evidencias | 5 | No | — |
+| 14 | S1-11a · EBI-98 · Confirmar el análisis | 5 | No | — |
+| 15 | S1-11b · EBI-132 · Valorar dos requisitos | 8 | Sí | `make grabar` y fila S1-11b de `make comprobar-local` |
+
+S1-16 va primera porque crea `prompts/umbrales.yaml` (§4), que leen S1-04 y siguientes. S1-12a va antes de S1-03
+porque S1-03 no la necesita pero S1-04 sí, y así S1-03 y S1-12b quedan juntas en la migración. S1-09a puede
+adelantarse a S1-06 si el lote espera una grabación: es el único cambio de orden permitido sin replanificar, y el
+orquestador lo anota en `S1-status.md`.
+
+### 5.2 Lote 2 · interfaz (serie, 2 historias, 13 puntos)
+
+Solo `frontend/**` y `backend/tests/e2e/**`; no comparte archivos con el lote 1.
+
+| # | Historia | Pts | Empieza cuando |
+|---|---|---|---|
+| 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | 8 | S1-08 fusionada (lote 1, #10) |
+| 2 | S1-13b · EBI-134 · Flujo de empresa | 5 | S1-11b fusionada (lote 1, #15) |
+
+### 5.3 Lote 3 · harness (1 historia, 8 puntos)
+
+Solo `backend/src/secopilot/harness/**`. Comparte el paquete con `comprobaciones_locales` de S1-04, en otro
+archivo.
+
+| # | Historia | Pts | Empieza cuando |
+|---|---|---|---|
+| 1 | S1-14 · EBI-114 · Harness v0 | 8 | S1-04, S1-07 y S1-12b fusionadas (lote 1, #9) |
+
+### 5.4 Dependencias entre lotes y paralelismo
+
+Las tres dependencias de arriba son las únicas entre lotes. El lote 1 corre desde el principio; los lotes 2 y 3
+se lanzan cuando su historia bloqueante se fusiona. Nunca hay más de tres lotes a la vez.
+
+### 5.5 Nueva fecha (P1)
+
+**Sprint 1: 14 a 22 de diciembre** (antes, 15 de diciembre). Supuestos, que el close compara con lo real:
+
+- HITL-1 de este PR el 16-dic y el run desde ese día.
+- El lote 1 es el camino crítico: 15 historias en serie, unas tres fusionadas por día contando Gate 2 y las
+  esperas humanas (tres `make grabar`, seis revisiones HITL-4 y dos filas de `make comprobar-local`). Termina hacia
+  el 20-dic.
+- El lote 2 acaba un día después que el lote 1 (S1-13b, 21-dic). El lote 3 cabe en paralelo hacia el 18-dic.
+- Close (S1-15) el 22-dic, con `make eval` en la máquina del ingeniero.
+
+Los Sprints 2 a 8 no se mueven en este PR: el close de S1-15 los replanifica con las horas reales (P1).
 
 ## 6. DoR por issue (paso 9)
 
