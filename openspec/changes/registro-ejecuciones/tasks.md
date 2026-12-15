@@ -1,0 +1,37 @@
+## 1. Tareas
+
+- [ ] 1.1 Migración de `ejecuciones` y `llamadas_modelo`
+- [ ] 1.2 Precios con fecha en `secopilot.config` y cálculo del coste
+- [ ] 1.3 Apertura y cierre de la ejecución desde la cola; agregados por etapa
+- [ ] 1.4 Trazas del worker (`traceparent`, span raíz, atributos `secopilot.*`)
+- [ ] 1.5 Ruta de la ejecución y `ultima_ejecucion_id`; regenerar `backend/openapi.json`
+- [ ] 1.6 Comprobar `make humo` y `make humo-observabilidad` con la API y el worker
+
+## 2. Lista de pruebas
+
+Aceptación en `backend/tests/aceptacion/test_registro_ejecuciones.py`, con `@pytest.mark.scenario` y sin FR. La
+etapa de prueba se registra desde la prueba, como en `cola-trabajos`.
+
+- `registro-ejecuciones:ejecucion-registrada`
+- `registro-ejecuciones:coste-con-precios-fechados`
+- `registro-ejecuciones:span-del-trabajo-enlazado` → `InMemorySpanExporter`
+- `registro-ejecuciones:atributos-sin-texto-de-documentos`
+
+G6 (del ingeniero o la CI): `make humo-observabilidad` con la API y el worker.
+
+## Contact set
+
+- `backend/src/secopilot/trabajos/**`
+- `backend/src/secopilot/servicios/**`
+- `backend/src/secopilot/persistencia/**`
+- `backend/src/secopilot/api/**`
+- `backend/src/secopilot/contrato/**`
+- `backend/src/secopilot/dominio/**`
+- `backend/alembic/versions/**`
+- `backend/src/secopilot/config.py`
+- `backend/openapi.json`
+
+## Contracts changed
+
+- GET /api/v1/licitaciones/{licitacion_id}/ejecuciones/{ejecucion_id}
+- GET /api/v1/licitaciones/{licitacion_id}: campo opcional `ultima_ejecucion_id`
