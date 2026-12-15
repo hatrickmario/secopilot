@@ -46,15 +46,28 @@ class ClaveAjena(Exception):
     """La clave del objeto no cuelga del prefijo del propietario que la pide."""
 
 
+def _tiene_extension(base: str) -> bool:
+    return "." in base.lstrip(".")
+
+
 def nombre_base(nombre: str) -> str:
-    """El nombre sin carpetas (separadas por barra o barra invertida), cortado a 255 caracteres."""
-    return nombre.replace("\\", "/").rsplit("/", 1)[-1][:LONGITUD_NOMBRE]
+    """El nombre sin carpetas (separadas por barra o barra invertida), de 255 caracteres como mucho.
+
+    Si hay que recortar, se recorta el cuerpo y se conserva la extensión: un PDF con un nombre largo sigue siendo un PDF.
+    """
+    base = nombre.replace("\\", "/").rsplit("/", 1)[-1]
+    if len(base) <= LONGITUD_NOMBRE:
+        return base
+    sufijo = "." + base.rsplit(".", 1)[-1] if _tiene_extension(base) else ""
+    if len(sufijo) >= LONGITUD_NOMBRE:  # la «extensión» es casi todo el nombre: no hay cuerpo que recortar
+        return base[:LONGITUD_NOMBRE]
+    return base[: LONGITUD_NOMBRE - len(sufijo)] + sufijo
 
 
 def extension(nombre: str) -> str:
     """La extensión en minúsculas y sin punto; vacía si no tiene (un nombre que solo empieza por punto no la tiene)."""
     base = nombre_base(nombre)
-    return base.rsplit(".", 1)[-1].lower() if "." in base.lstrip(".") else ""
+    return base.rsplit(".", 1)[-1].lower() if _tiene_extension(base) else ""
 
 
 def firma_coincide(formato: str, inicio: bytes) -> bool:
@@ -85,3 +98,9 @@ def prefijo_objetos(owner_id: OwnerId) -> str:
 def clave_objeto(licitacion_id: UUID, documento_id: UUID) -> str:
     """La clave del original de un documento de licitación: siempre de administración."""
     return f"{prefijo_objetos(OWNER_ADMINISTRACION)}licitaciones/{licitacion_id}/documentos/{documento_id}"
+
+
+def exigir_clave_propia(clave: str, owner_id: OwnerId) -> None:
+    """`ClaveAjena` si la clave no cuelga del prefijo de `owner_id`; la usan todos los almacenes de objetos."""
+    if not clave.startswith(prefijo_objetos(owner_id)):
+        raise ClaveAjena(clave)

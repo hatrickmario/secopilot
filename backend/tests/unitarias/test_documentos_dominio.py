@@ -8,8 +8,10 @@ from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.documentos import (
     VENTANA_FIRMA,
     Causa,
+    ClaveAjena,
     causa_de_rechazo,
     clave_objeto,
+    exigir_clave_propia,
     extension,
     firma_coincide,
     nombre_base,
@@ -28,7 +30,11 @@ PDF = b"%PDF-1.4\n"
         ("carpeta/SINT-MAYUS.PDF", "SINT-MAYUS.PDF"),
         ("C:\\carpeta\\SINT-w.pdf", "SINT-w.pdf"),
         ("a/b/", ""),
-        ("x" * 300 + ".pdf", ("x" * 300 + ".pdf")[:255]),
+        ("x" * 300 + ".pdf", "x" * 251 + ".pdf"),
+        ("carpeta/" + "y" * 300 + ".PDF", "y" * 251 + ".PDF"),
+        ("z" * 300, "z" * 255),
+        ("." + "w" * 300, "." + "w" * 254),
+        ("a." + "p" * 300, ("a." + "p" * 300)[:255]),
     ],
 )
 def test_nombre_base(nombre: str, esperado: str) -> None:
@@ -41,6 +47,14 @@ def test_nombre_base(nombre: str, esperado: str) -> None:
 )
 def test_extension_sin_distinguir_mayusculas(nombre: str, esperada: str) -> None:
     assert extension(nombre) == esperada
+
+
+def test_un_pdf_con_nombre_de_300_caracteres_conserva_la_extension_y_se_admite() -> None:
+    nombre = "x" * 300 + ".pdf"
+
+    assert len(nombre_base(nombre)) == 255
+    assert extension(nombre) == "pdf"
+    assert causa_de_rechazo(nombre_base(nombre), ["pdf"], PDF, 10, 100) is None
 
 
 def test_la_firma_pdf_vale_en_los_primeros_1024_bytes() -> None:
@@ -76,3 +90,19 @@ def test_prefijo_por_propietario() -> None:
 
     assert prefijo_objetos(OWNER_ADMINISTRACION) == "administracion/"
     assert prefijo_objetos(empresa) == f"empresas/{empresa}/"
+
+
+def test_exigir_clave_propia_deja_pasar_la_del_propietario_y_rechaza_la_ajena() -> None:
+    empresa = OwnerId(UUID("00000000-0000-4000-8000-00000000000a"))
+    otra = OwnerId(UUID("00000000-0000-4000-8000-00000000000b"))
+    propia = f"empresas/{empresa}/x"
+
+    exigir_clave_propia(clave_objeto(LICITACION, DOCUMENTO), OWNER_ADMINISTRACION)
+    exigir_clave_propia(propia, empresa)
+    for clave, dueno in [
+        (propia, otra),
+        (propia, OWNER_ADMINISTRACION),
+        (clave_objeto(LICITACION, DOCUMENTO), empresa),
+    ]:
+        with pytest.raises(ClaveAjena):
+            exigir_clave_propia(clave, dueno)

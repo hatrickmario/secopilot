@@ -11,7 +11,7 @@ from typing import BinaryIO
 from uuid import UUID, uuid4
 
 from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
-from secopilot.dominio.documentos import ClaveAjena, Documento, DocumentoExistente, prefijo_objetos
+from secopilot.dominio.documentos import Documento, DocumentoExistente, exigir_clave_propia
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente
 from secopilot.dominio.trabajos import (
@@ -339,6 +339,25 @@ class DocumentoRepositorioMemoria:
     def obtener(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> Documento | None:
         return next((x for x in self.listar(licitacion_id, owner_id=owner_id) if x.id == documento_id), None)
 
+    def eliminar(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> None:
+        with self._cerrojo:
+            self._documentos = [
+                (dueno, x)
+                for dueno, x in self._documentos
+                if not (dueno == owner_id and x.id == documento_id and x.licitacion_id == licitacion_id)
+            ]
+
+    def obtener_por_huella(self, licitacion_id: UUID, huella_sha256: str, *, owner_id: OwnerId) -> Documento | None:
+        with self._cerrojo:
+            return next(
+                (
+                    x
+                    for dueno, x in self._documentos
+                    if dueno == owner_id and x.licitacion_id == licitacion_id and x.huella_sha256 == huella_sha256
+                ),
+                None,
+            )
+
     def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
         with self._cerrojo:
             propios = [x for dueno, x in self._documentos if dueno == owner_id and x.licitacion_id == licitacion_id]
@@ -351,22 +370,17 @@ class AlmacenObjetosMemoria:
     def __init__(self) -> None:
         self._objetos: dict[str, bytes] = {}
 
-    @staticmethod
-    def _comprobar(clave: str, owner_id: OwnerId) -> None:
-        if not clave.startswith(prefijo_objetos(owner_id)):
-            raise ClaveAjena(clave)
-
     def guardar(self, clave: str, contenido: BinaryIO, *, owner_id: OwnerId) -> None:
-        self._comprobar(clave, owner_id)
+        exigir_clave_propia(clave, owner_id)
         self._objetos[clave] = contenido.read()
 
     def abrir(self, clave: str, *, owner_id: OwnerId) -> Iterator[bytes] | None:
-        self._comprobar(clave, owner_id)
+        exigir_clave_propia(clave, owner_id)
         datos = self._objetos.get(clave)
         return iter([datos]) if datos is not None else None
 
     def eliminar(self, clave: str, *, owner_id: OwnerId) -> None:
-        self._comprobar(clave, owner_id)
+        exigir_clave_propia(clave, owner_id)
         self._objetos.pop(clave, None)
 
     def claves(self) -> set[str]:

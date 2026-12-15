@@ -1,6 +1,8 @@
 """Servicio de documentos, almacenes en memoria y S3 con un cliente simulado (change `adjuntar-pdf`)."""
 
+import hashlib
 import io
+import logging
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -11,6 +13,7 @@ from botocore.exceptions import ClientError
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.documentos import ClaveAjena, Documento, DocumentoExistente, clave_objeto
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
+from secopilot.dominio.trabajos import Ambito, Etapa, TipoPropietario
 from secopilot.persistencia.documentos import a_documento, a_fila
 from secopilot.persistencia.objetos import AlmacenObjetosS3, ConfigS3
 from secopilot.servicios.contenedor import Contenedor
@@ -113,6 +116,151 @@ def test_si_falla_la_base_el_objeto_no_queda_huerfano_y_el_error_sale(monkeypatc
     assert contenedor.objetos.claves() == set()
 
 
+def _lecturas(contenedor: Contenedor, licitacion_id: UUID) -> list[UUID]:
+    trabajos = contenedor.trabajos.listar_ambito(
+        Ambito.licitacion, licitacion_id, tipo_propietario=TipoPropietario.administracion, owner_id=OWNER_ADMINISTRACION
+    )
+    return [t.unidad_id for t in trabajos if t.etapa is Etapa.lectura and t.unidad_id is not None]
+
+
+def _romper_encolado(contenedor: Contenedor, monkeypatch: pytest.MonkeyPatch, donde: str) -> None:
+    def romper(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("cola caida")
+
+    if donde == "encolar":
+        monkeypatch.setattr(contenedor.trabajos, "encolar", romper)
+    else:
+        monkeypatch.setattr(contenedor.ejecuciones, "abrir", romper)
+
+
+@pytest.mark.parametrize("donde", ["encolar", "abrir_ejecucion"])
+def test_si_falla_el_encolado_se_borran_la_fila_y_el_objeto_y_sale_el_error_original(
+    monkeypatch: pytest.MonkeyPatch, donde: str
+) -> None:
+    contenedor, licitacion_id = _contenedor()
+    _romper_encolado(contenedor, monkeypatch, donde)
+
+    with pytest.raises(RuntimeError, match="cola caida"):
+        adjuntar(contenedor, licitacion_id, [_archivo("SINT cola")], owner_id=OWNER_ADMINISTRACION)
+
+    assert contenedor.documentos.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION) == []
+    assert isinstance(contenedor.objetos, AlmacenObjetosMemoria)
+    assert contenedor.objetos.claves() == set()
+    assert _lecturas(contenedor, licitacion_id) == []
+
+
+def test_tras_un_encolado_fallido_reintentar_guarda_en_vez_de_dar_duplicado(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor, licitacion_id = _contenedor()
+    with monkeypatch.context() as parche:
+        _romper_encolado(contenedor, parche, "encolar")
+        with pytest.raises(RuntimeError):
+            adjuntar(contenedor, licitacion_id, [_archivo("SINT reintento")], owner_id=OWNER_ADMINISTRACION)
+
+    resultado = adjuntar(contenedor, licitacion_id, [_archivo("SINT reintento")], owner_id=OWNER_ADMINISTRACION)
+
+    assert resultado.rechazados == []
+    (guardado,) = resultado.guardados
+    assert _lecturas(contenedor, licitacion_id) == [guardado.documento.id]
+
+
+def test_si_el_borrado_del_objeto_falla_en_la_compensacion_se_registra_y_sale_el_error_original(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    contenedor, licitacion_id = _contenedor()
+    _romper_encolado(contenedor, monkeypatch, "encolar")
+
+    def no_borra(clave: str, *, owner_id: OwnerId) -> None:
+        raise OSError("s3 caido")
+
+    monkeypatch.setattr(contenedor.objetos, "eliminar", no_borra)
+
+    with (
+        caplog.at_level(logging.ERROR, logger="secopilot.servicios.documentos"),
+        pytest.raises(RuntimeError) as capturado,
+    ):
+        adjuntar(contenedor, licitacion_id, [_archivo("SINT doble fallo")], owner_id=OWNER_ADMINISTRACION)
+
+    assert str(capturado.value) == "cola caida"
+    assert contenedor.documentos.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION) == []
+    assert any("s3 caido" in (r.exc_text or "") or r.exc_info for r in caplog.records if r.levelno == logging.ERROR)
+
+
+def test_si_falla_la_base_y_el_borrado_del_objeto_tambien_sale_el_error_de_la_base(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    contenedor, licitacion_id = _contenedor()
+
+    def romper(documento: Documento, *, owner_id: OwnerId) -> None:
+        raise RuntimeError("base caida")
+
+    def no_borra(clave: str, *, owner_id: OwnerId) -> None:
+        raise OSError("s3 caido")
+
+    monkeypatch.setattr(contenedor.documentos, "crear", romper)
+    monkeypatch.setattr(contenedor.objetos, "eliminar", no_borra)
+
+    with (
+        caplog.at_level(logging.ERROR, logger="secopilot.servicios.documentos"),
+        pytest.raises(RuntimeError) as capturado,
+    ):
+        adjuntar(contenedor, licitacion_id, [_archivo("SINT dos fallos")], owner_id=OWNER_ADMINISTRACION)
+
+    assert str(capturado.value) == "base caida"
+    assert [r for r in caplog.records if r.levelno == logging.ERROR]
+
+
+def test_un_duplicado_sin_trabajo_de_lectura_lo_vuelve_a_encolar() -> None:
+    contenedor, licitacion_id = _contenedor()
+    contenido = pliego_sint(texto="SINT sin trabajo")
+    huerfano = Documento(
+        uuid4(), licitacion_id, "SINT-a.pdf", hashlib.sha256(contenido).hexdigest(), len(contenido), AHORA
+    )
+    contenedor.documentos.crear(huerfano, owner_id=OWNER_ADMINISTRACION)  # un fallo anterior lo dejó sin trabajo
+    assert _lecturas(contenedor, licitacion_id) == []
+
+    resultado = adjuntar(
+        contenedor, licitacion_id, [ArchivoSubido("SINT-a.pdf", io.BytesIO(contenido))], owner_id=OWNER_ADMINISTRACION
+    )
+
+    assert resultado.guardados == []
+    assert [r.causa.value for r in resultado.rechazados] == ["duplicado"]
+    assert _lecturas(contenedor, licitacion_id) == [huerfano.id]
+    (estado,) = listar_documentos(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    assert estado.estado.value == "en_cola"
+
+
+def test_un_duplicado_con_trabajo_de_lectura_no_encola_otro() -> None:
+    contenedor, licitacion_id = _contenedor()
+    adjuntar(contenedor, licitacion_id, [_archivo("SINT con trabajo")], owner_id=OWNER_ADMINISTRACION)
+    antes = _lecturas(contenedor, licitacion_id)
+
+    resultado = adjuntar(contenedor, licitacion_id, [_archivo("SINT con trabajo")], owner_id=OWNER_ADMINISTRACION)
+
+    assert [r.causa.value for r in resultado.rechazados] == ["duplicado"]
+    assert len(antes) == 1
+    assert _lecturas(contenedor, licitacion_id) == antes
+
+
+def test_buscar_el_duplicado_no_lista_los_documentos_de_la_licitacion(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor, licitacion_id = _contenedor()
+    adjuntar(contenedor, licitacion_id, [_archivo("SINT uno")], owner_id=OWNER_ADMINISTRACION)
+
+    def prohibido(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("no debe listar todos los documentos")
+
+    monkeypatch.setattr(contenedor.documentos, "listar", prohibido)
+
+    resultado = adjuntar(
+        contenedor,
+        licitacion_id,
+        [_archivo("SINT dos"), _archivo("SINT uno", "SINT-b.pdf")],
+        owner_id=OWNER_ADMINISTRACION,
+    )
+
+    assert [g.documento.nombre for g in resultado.guardados] == ["SINT-a.pdf"]
+    assert [r.causa.value for r in resultado.rechazados] == ["duplicado"]
+
+
 def test_una_licitacion_de_otro_propietario_no_existe() -> None:
     contenedor, licitacion_id = _contenedor()
 
@@ -157,6 +305,24 @@ def test_el_almacen_en_memoria_rechaza_una_clave_de_otro_propietario() -> None:
     with pytest.raises(ClaveAjena):
         almacen.eliminar(clave, owner_id=EMPRESA)
     almacen.eliminar(clave, owner_id=OWNER_ADMINISTRACION)  # borrar lo que no existe no es un error
+
+
+def test_el_repositorio_en_memoria_busca_por_huella_y_elimina_con_propietario_y_licitacion() -> None:
+    repositorio = DocumentoRepositorioMemoria()
+    licitacion_id, otra = uuid4(), uuid4()
+    uno = _documento(licitacion_id)
+    repositorio.crear(uno, owner_id=OWNER_ADMINISTRACION)
+
+    assert repositorio.obtener_por_huella(licitacion_id, uno.huella_sha256, owner_id=OWNER_ADMINISTRACION) == uno
+    assert repositorio.obtener_por_huella(licitacion_id, uno.huella_sha256, owner_id=EMPRESA) is None
+    assert repositorio.obtener_por_huella(otra, uno.huella_sha256, owner_id=OWNER_ADMINISTRACION) is None
+    assert repositorio.obtener_por_huella(licitacion_id, "b" * 64, owner_id=OWNER_ADMINISTRACION) is None
+    repositorio.eliminar(uno.id, licitacion_id=otra, owner_id=OWNER_ADMINISTRACION)  # otra licitación: no borra
+    repositorio.eliminar(uno.id, licitacion_id=licitacion_id, owner_id=EMPRESA)  # otro propietario: no borra
+    assert repositorio.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION) == [uno]
+    repositorio.eliminar(uno.id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    assert repositorio.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION) == []
+    repositorio.crear(_documento(licitacion_id), owner_id=OWNER_ADMINISTRACION)  # la huella queda libre
 
 
 def test_la_fila_ida_y_vuelta_no_cambia_el_documento() -> None:

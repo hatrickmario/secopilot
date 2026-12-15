@@ -9,10 +9,11 @@ from typing import Any, BinaryIO
 import boto3
 from botocore.client import Config as ConfigBoto
 from botocore.exceptions import ClientError
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.documentos import ClaveAjena, prefijo_objetos
+from secopilot.dominio.documentos import exigir_clave_propia
 
 TAMANO_TROZO = 1024 * 1024
 
@@ -24,7 +25,7 @@ class ConfigS3(BaseSettings):
 
     endpoint: str = "http://127.0.0.1:7070"
     clave_acceso: str = "secopilot_dev"
-    clave_secreta: str = "secopilot_dev_secreto"
+    clave_secreta: SecretStr = SecretStr("secopilot_dev_secreto")
     bucket: str = "secopilot"
 
 
@@ -48,16 +49,11 @@ class AlmacenObjetosS3:
             "s3",
             endpoint_url=config.endpoint,
             aws_access_key_id=config.clave_acceso,
-            aws_secret_access_key=config.clave_secreta,
+            aws_secret_access_key=config.clave_secreta.get_secret_value(),
             region_name="us-east-1",
             config=ConfigBoto(s3={"addressing_style": "path"}),
         )
         return cls(cliente, config.bucket)
-
-    @staticmethod
-    def _comprobar(clave: str, owner_id: OwnerId) -> None:
-        if not clave.startswith(prefijo_objetos(owner_id)):
-            raise ClaveAjena(clave)
 
     def _asegurar_bucket(self) -> None:
         existentes = {b["Name"] for b in self._cliente.list_buckets().get("Buckets", [])}
@@ -67,14 +63,14 @@ class AlmacenObjetosS3:
 
     def guardar(self, clave: str, contenido: BinaryIO, *, owner_id: OwnerId) -> None:
         """Guarda el objeto tal cual, leyendo `contenido` desde su posición actual."""
-        self._comprobar(clave, owner_id)
+        exigir_clave_propia(clave, owner_id)
         if not self._bucket_listo:
             self._asegurar_bucket()
         self._cliente.upload_fileobj(contenido, self._bucket, clave)
 
     def abrir(self, clave: str, *, owner_id: OwnerId) -> Iterator[bytes] | None:
         """Los bytes del objeto por trozos, o `None` si no existe."""
-        self._comprobar(clave, owner_id)
+        exigir_clave_propia(clave, owner_id)
         try:
             cuerpo = self._cliente.get_object(Bucket=self._bucket, Key=clave)["Body"]
         except ClientError as error:
@@ -92,5 +88,5 @@ class AlmacenObjetosS3:
 
     def eliminar(self, clave: str, *, owner_id: OwnerId) -> None:
         """Borra el objeto; si no existe, no hace nada."""
-        self._comprobar(clave, owner_id)
+        exigir_clave_propia(clave, owner_id)
         self._cliente.delete_object(Bucket=self._bucket, Key=clave)

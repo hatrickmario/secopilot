@@ -208,6 +208,17 @@ class RepositorioDocumentos(Protocol):
         """El documento de esa licitación y ese propietario, o `None`."""
         ...
 
+    def obtener_por_huella(self, licitacion_id: UUID, huella_sha256: str, *, owner_id: OwnerId) -> Documento | None:
+        """El documento de esa licitación y ese propietario con esa huella, o `None`. No lista los demás."""
+        ...
+
+    def eliminar(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> None:
+        """Borra el documento de esa licitación y ese propietario; si no existe, no hace nada.
+
+        Es la compensación de `crear` cuando lo que viene después (el encolado) falla.
+        """
+        ...
+
     def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
         """Los documentos de la licitación de ese propietario, por orden de creación."""
         ...

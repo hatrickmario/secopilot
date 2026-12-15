@@ -6,7 +6,7 @@ La huella SHA-256 es única por licitación: adjuntar dos veces el mismo conteni
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, ForeignKey, Index, String, UniqueConstraint, Uuid, select
+from sqlalchemy import BigInteger, ForeignKey, Index, String, UniqueConstraint, Uuid, delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
@@ -16,6 +16,19 @@ from secopilot.dominio.licitaciones import en_utc
 from secopilot.dominio.trabajos import TipoPropietario
 from secopilot.persistencia.base import Base
 from secopilot.persistencia.trabajos import HORA
+
+HUELLA_UNICA = "uq_documentos_licitacion_huella"
+DUPLICADO_MARIADB = 1062
+
+
+def _es_huella_repetida(error: IntegrityError) -> bool:
+    """Solo la violación de la restricción de huella; una FK u otra clave repetida no es un duplicado."""
+    mensaje = str(error.orig)
+    if HUELLA_UNICA in mensaje:
+        return True
+    codigo = error.orig.args[0] if error.orig is not None and error.orig.args else None
+    # Si el mensaje nombra las columnas en lugar de la restricción, vale el código 1062 con la columna de la huella.
+    return codigo == DUPLICADO_MARIADB and "huella_sha256" in mensaje
 
 
 class DocumentoFila(Base):
@@ -73,8 +86,32 @@ class DocumentoRepositorio:
         try:
             with self._fabrica.begin() as sesion:
                 sesion.add(a_fila(documento, owner_id))
-        except IntegrityError:
+        except IntegrityError as error:
+            if not _es_huella_repetida(error):
+                raise
             raise DocumentoExistente(documento.huella_sha256) from None
+
+    def eliminar(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> None:
+        """Borra el documento de esa licitación y ese propietario; si no existe, no hace nada."""
+        with self._fabrica.begin() as sesion:
+            sesion.execute(
+                delete(DocumentoFila).where(
+                    DocumentoFila.id == documento_id,
+                    DocumentoFila.licitacion_id == licitacion_id,
+                    DocumentoFila.owner_id == owner_id,
+                )
+            )
+
+    def obtener_por_huella(self, licitacion_id: UUID, huella_sha256: str, *, owner_id: OwnerId) -> Documento | None:
+        """El documento de esa licitación y ese propietario con esa huella, o `None` (sin listar los demás)."""
+        consulta = select(DocumentoFila).where(
+            DocumentoFila.licitacion_id == licitacion_id,
+            DocumentoFila.huella_sha256 == huella_sha256,
+            DocumentoFila.owner_id == owner_id,
+        )
+        with self._fabrica() as sesion:
+            fila = sesion.execute(consulta).scalars().first()
+            return a_documento(fila) if fila is not None else None
 
     def obtener(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> Documento | None:
         """El documento de esa licitación y ese propietario, o `None`."""

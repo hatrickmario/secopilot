@@ -5,7 +5,8 @@ trabajo `lectura`, que queda `pendiente` en la cola (la etapa la registra S1-05)
 """
 
 import hashlib
-from collections.abc import Iterator, Sequence
+import logging
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import BinaryIO
 from uuid import UUID, uuid4
@@ -31,6 +32,8 @@ from secopilot.dominio.trabajos import (
 )
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.ejecuciones import abrir_ejecucion
+
+registro = logging.getLogger(__name__)
 
 MB = 1024 * 1024
 TROZO = 1024 * 1024
@@ -95,7 +98,8 @@ def adjuntar(
     """Guarda cada archivo admitido; los demás se rechazan con su causa sin afectar al resto ni a lo ya adjuntado.
 
     Orden por archivo: formato, tamaño y firma (sin leer más de la ventana de la firma), huella y duplicado, objeto,
-    fila y trabajo `lectura`. `LicitacionInexistente` si la licitación no es de `owner_id`.
+    fila y trabajo `lectura`. Si el encolado falla se borran la fila y el objeto y sale el error original. Un duplicado
+    al que le falta el trabajo `lectura` lo recupera. `LicitacionInexistente` si la licitación no es de `owner_id`.
     """
     _exigir_licitacion(contenedor, licitacion_id, owner_id)
     umbrales = contenedor.umbrales
@@ -109,8 +113,7 @@ def adjuntar(
         )
         if causa is None:
             huella = _huella(archivo.contenido)
-            existentes = contenedor.documentos.listar(licitacion_id, owner_id=owner_id)
-            if any(x.huella_sha256 == huella for x in existentes):
+            if _reparar_duplicado(contenedor, licitacion_id, huella, owner_id):
                 causa = Causa.duplicado
         if causa is not None:
             rechazados.append(RechazoArchivo(nombre, causa))
@@ -123,12 +126,53 @@ def adjuntar(
             tamano_bytes=tamano,
             creado_en=en_utc(contenedor.reloj()),
         )
-        if _guardar(contenedor, documento, archivo.contenido, owner_id):
-            _encolar_lectura(contenedor, documento, owner_id)
-            guardados.append(DocumentoConEstado(documento, EstadoDocumento.en_cola))
-        else:  # otra petición adjuntó el mismo contenido entre la comprobación y la inserción
+        if not _guardar(contenedor, documento, archivo.contenido, owner_id):
+            # otra petición adjuntó el mismo contenido entre la comprobación y la inserción
+            _reparar_duplicado(contenedor, licitacion_id, huella, owner_id)
             rechazados.append(RechazoArchivo(nombre, Causa.duplicado))
+            continue
+        try:
+            _encolar_lectura(contenedor, documento, owner_id)
+        except Exception:
+            # Sin trabajo, el documento quedaría «En cola» para siempre y reintentar daría `duplicado`.
+            _compensar(contenedor, documento, owner_id)
+            raise
+        guardados.append(DocumentoConEstado(documento, EstadoDocumento.en_cola))
     return ResultadoAdjuntar(guardados, rechazados)
+
+
+def _limpiar(descripcion: str, accion: Callable[[], None]) -> None:
+    """Ejecuta una compensación: si falla, lo registra y sigue, para que salga el error que la provocó."""
+    try:
+        accion()
+    except Exception:
+        registro.exception("No se pudo %s al compensar una subida fallida", descripcion)
+
+
+def _compensar(contenedor: Contenedor, documento: Documento, owner_id: OwnerId) -> None:
+    """Deshace la fila y el objeto de un documento cuyo encolado falló. Cada paso se intenta aunque el otro falle."""
+    clave = clave_objeto(documento.licitacion_id, documento.id)
+    _limpiar(
+        f"borrar el documento {documento.id}",
+        lambda: contenedor.documentos.eliminar(documento.id, licitacion_id=documento.licitacion_id, owner_id=owner_id),
+    )
+    _limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
+
+
+def _reparar_duplicado(contenedor: Contenedor, licitacion_id: UUID, huella: str, owner_id: OwnerId) -> bool:
+    """`True` si la licitación ya tiene un documento con esa huella; si no tiene trabajo `lectura`, lo encola.
+
+    Cubre el documento que un fallo anterior dejó sin trabajo (`encolar` es idempotente por huella de trabajo).
+    """
+    existente = contenedor.documentos.obtener_por_huella(licitacion_id, huella, owner_id=owner_id)
+    if existente is None:
+        return False
+    trabajos = contenedor.trabajos.listar_ambito(
+        Ambito.licitacion, licitacion_id, tipo_propietario=TipoPropietario.administracion, owner_id=owner_id
+    )
+    if not any(t.etapa is Etapa.lectura and t.unidad_id == existente.id for t in trabajos):
+        _encolar_lectura(contenedor, existente, owner_id)
+    return True
 
 
 def _guardar(contenedor: Contenedor, documento: Documento, contenido: BinaryIO, owner_id: OwnerId) -> bool:
@@ -138,10 +182,10 @@ def _guardar(contenedor: Contenedor, documento: Documento, contenido: BinaryIO, 
     try:
         contenedor.documentos.crear(documento, owner_id=owner_id)
     except DocumentoExistente:
-        contenedor.objetos.eliminar(clave, owner_id=owner_id)
+        _limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
         return False
     except Exception:
-        contenedor.objetos.eliminar(clave, owner_id=owner_id)
+        _limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
         raise
     return True
 
@@ -159,8 +203,8 @@ def _encolar_lectura(contenedor: Contenedor, documento: Documento, owner_id: Own
         unidad_id=documento.id,
         version_ambito=licitacion.version_extraccion,
     )
-    contenedor.trabajos.encolar(nuevo)
     abrir_ejecucion(contenedor, nuevo)  # idempotente: solo el primer trabajo de la versión la abre
+    contenedor.trabajos.encolar(nuevo)  # lo último: si falla, no queda un trabajo de un documento que se va a borrar
 
 
 def listar_documentos(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: OwnerId) -> list[DocumentoConEstado]:

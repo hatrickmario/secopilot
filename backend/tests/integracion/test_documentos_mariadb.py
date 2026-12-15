@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import SecretStr
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
@@ -23,7 +25,7 @@ AHORA = datetime(2026, 12, 15, 10, 0, 0, 123456, tzinfo=UTC)
 CONFIG_S3 = ConfigS3(
     endpoint=f"http://{HOST}:17070",
     clave_acceso="secopilot_test",
-    clave_secreta="secopilot_test_secreto",
+    clave_secreta=SecretStr("secopilot_test_secreto"),
     bucket="secopilot-test",
 )
 
@@ -65,6 +67,31 @@ def test_la_misma_huella_en_la_misma_licitacion_es_un_duplicado(fabrica: session
     repositorio.crear(_documento(otra, contenido), owner_id=OWNER_ADMINISTRACION)  # en otra licitación sí vale
 
     assert len(repositorio.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION)) == 1
+
+
+def test_una_licitacion_inexistente_es_un_error_de_integridad_y_no_un_duplicado(fabrica: sessionmaker[Session]) -> None:
+    repositorio = DocumentoRepositorio(fabrica)
+
+    with pytest.raises(IntegrityError):  # la FK, no `uq_documentos_licitacion_huella`
+        repositorio.crear(_documento(uuid4(), pliego_sint(texto="SINT fk")), owner_id=OWNER_ADMINISTRACION)
+
+
+def test_se_busca_por_huella_y_se_elimina_con_licitacion_y_propietario(fabrica: sessionmaker[Session]) -> None:
+    licitacion_id = _licitacion(fabrica, "SINT-G2-DOC-005")
+    repositorio = DocumentoRepositorio(fabrica)
+    documento = _documento(licitacion_id, pliego_sint(texto="SINT huella"))
+    repositorio.crear(documento, owner_id=OWNER_ADMINISTRACION)
+
+    assert (
+        repositorio.obtener_por_huella(licitacion_id, documento.huella_sha256, owner_id=OWNER_ADMINISTRACION)
+        == documento
+    )
+    assert repositorio.obtener_por_huella(licitacion_id, documento.huella_sha256, owner_id=EMPRESA) is None
+    repositorio.eliminar(documento.id, licitacion_id=licitacion_id, owner_id=EMPRESA)
+    assert repositorio.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION) == [documento]
+    repositorio.eliminar(documento.id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    assert repositorio.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION) == []
+    repositorio.crear(_documento(licitacion_id, pliego_sint(texto="SINT huella")), owner_id=OWNER_ADMINISTRACION)
 
 
 def test_un_documento_no_se_lee_con_otro_propietario(fabrica: sessionmaker[Session]) -> None:
