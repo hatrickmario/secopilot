@@ -1,0 +1,17 @@
+# ADR-008 §3.8 y §3.12. Valores iniciales [Sup]; se ajustan con una medición real.
+TRABAJOS_CONCURRENTES: 4
+MODELO_CONCURRENCIA_MAX: 4
+OCR_CONCURRENCIA_MAX: 1
+intentos_max: 2
+modelo_timeout_s: 120
+latido_intervalo_s: 15
+latido_vencimiento_s: 120
+sesion_inactividad_h: 8
+sesion_maxima_h: 24
+subida_max_archivo_mb: 100
+subida_max_peticion_mb: 500
+formatos_admitidos: [pdf]
+zip_entradas_max: 1000
+zip_anidamiento_max: 3
+zip_descomprimido_max_gb: 2
+zip_razon_compresion_max: 100

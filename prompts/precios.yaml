@@ -1,0 +1,10 @@
+# ADR-009. USD por millón de tokens. Los valores de claude-haiku-5-5 los copia un ingeniero de la página de
+# precios de Anthropic en la revisión HITL-4; mientras sean null, el coste de cada llamada es null.
+fecha: "2026-12-15"
+moneda: USD
+modelos:
+  claude-haiku-5-5:
+    entrada_mtok: null
+    salida_mtok: null
+    cache_lectura_mtok: null
+    cache_creacion_mtok: null
