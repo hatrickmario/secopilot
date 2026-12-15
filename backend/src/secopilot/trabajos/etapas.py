@@ -2,19 +2,25 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from uuid import UUID
+
+from opentelemetry.trace import Tracer
 
 from secopilot.dominio.trabajos import Etapa, Trabajo
+from secopilot.ia.modelo import ClienteModelo
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.etapas import RegistroEtapas
 
 
 @dataclass(frozen=True)
 class Contexto:
-    """Lo que recibe la función de una etapa. S1-12b añade `modelo` y `ejecucion_id`."""
+    """Lo que recibe la función de una etapa: el trabajo, el modelo que registra sus llamadas y su ejecución."""
 
     contenedor: Contenedor
     trabajo: Trabajo
-    tracer: object | None = None
+    tracer: Tracer | None = None
+    modelo: ClienteModelo | None = None
+    ejecucion_id: UUID | None = None
 
 
 FuncionEtapa = Callable[[Contexto, Trabajo], None]

@@ -60,9 +60,12 @@ class Licitacion(BaseModel):
     ficha: Ficha
     creada_en: datetime
     publicada_en: datetime | None
+    ultima_ejecucion_id: UUID | None = Field(
+        default=None, description="Solo para administración: la ejecución más reciente de la licitación, si hay."
+    )
 
     @classmethod
-    def desde_dominio(cls, licitacion: dominio.Licitacion) -> "Licitacion":
+    def desde_dominio(cls, licitacion: dominio.Licitacion, ultima_ejecucion_id: UUID | None = None) -> "Licitacion":
         return cls(
             id=licitacion.id,
             codigo=licitacion.codigo,
@@ -70,6 +73,7 @@ class Licitacion(BaseModel):
             ficha=Ficha.desde_dominio(licitacion.ficha),
             creada_en=licitacion.creada_en,
             publicada_en=licitacion.publicada_en,
+            ultima_ejecucion_id=ultima_ejecucion_id,
         )
 
 

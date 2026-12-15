@@ -1,11 +1,11 @@
 ## 1. Tareas
 
-- [ ] 1.1 Migración de `ejecuciones` y `llamadas_modelo`
-- [ ] 1.2 Precios con fecha en `secopilot.config` y cálculo del coste
-- [ ] 1.3 Apertura y cierre de la ejecución desde la cola; agregados por etapa
-- [ ] 1.4 Trazas del worker (`traceparent`, span raíz, atributos `secopilot.*`)
-- [ ] 1.5 Ruta de la ejecución y `ultima_ejecucion_id`; regenerar `backend/openapi.json`
-- [ ] 1.6 Comprobar `make humo` y `make humo-observabilidad` con la API y el worker
+- [x] 1.1 Migración de `ejecuciones` y `llamadas_modelo`
+- [x] 1.2 Precios con fecha en `secopilot.config` y cálculo del coste
+- [x] 1.3 Apertura y cierre de la ejecución desde la cola; agregados por etapa
+- [x] 1.4 Trazas del worker (`traceparent`, span raíz, atributos `secopilot.*`)
+- [x] 1.5 Ruta de la ejecución y `ultima_ejecucion_id`; regenerar `backend/openapi.json`
+- [ ] 1.6 Dejar en el PR los comandos `make humo` y `make humo-observabilidad` para el ingeniero (G6, lectura en frío resp. 7)
 
 ## 2. Lista de pruebas
 
