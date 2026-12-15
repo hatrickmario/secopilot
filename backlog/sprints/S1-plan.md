@@ -69,7 +69,7 @@ aparte.
 
 ### 2.3 Revisión de S0-review §4 y lecciones
 
-- **B1 (L4):** S1-14 sin el gold del piloto. Pendiente de MJ (P3).
+- **B1 (L4):** S1-14 sin el gold del piloto: resuelto en P3.
 - **B6 (L6):** S1-04, S1-07 y S1-09 no citan su sección de `docs/workflows/tender-management.md`. Cada change la
   enlaza en su `proposal.md`, y el issue la añade en sus referencias.
 - **S1-02:** recoge EBI-125 (prueba «sin sesión» de salud) y EBI-127 (401 y 403 en G4).
@@ -83,6 +83,7 @@ Una a una; la respuesta queda aquí.
 |---|---|---|
 | P1 | ¿Se mueve la fecha de cierre o se recorta el alcance? Con 117 puntos provisionales, una cadena de diez historias y los pasos humanos de grabación y HITL-4, el sprint no cabe en el 15-dic | **Mover la fecha, mismo alcance** (MJ, 15-dic). Revierte B4. La nueva fecha sale del plan de lotes (§4) y se escribe en el milestone. El close (S1-15) replanifica los sprints 2 a 8 con las horas reales |
 | P2 | ¿Quién prepara las rutas protegidas que piden las historias (objetivos del `Makefile`, `tools/humo.py`, `eval/comprobaciones-locales.md`, grabaciones de SECOP II)? | **El PR de planning** (MJ, 15-dic). Una sola revisión HITL-3; los objetivos lanzan los módulos que fija cada change, y fallan hasta que la historia se fusiona |
+| P3 | ¿Qué mide S1-14 sin `piloto/gold.json` (B1)? | **B1: gold opcional** (MJ, 15-dic), con una condición: la precisión y el recall de extracción se siguen midiendo a medida que avanza la anotación. `make eval` los calcula siempre que exista gold para un tramo (el del piloto, o los de S2-11 en adelante) y, si no lo hay, da los recuentos, la validación por agente y la coincidencia entre dos ejecuciones, y dice en el informe que falta el gold. S0-08 sale de los bloqueantes de S1-14 |
 
 ## 4. Lotes (paso 8)
 
