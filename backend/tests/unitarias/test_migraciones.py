@@ -29,7 +29,7 @@ def _ddl(rango: str, *, bajar: bool = False) -> str:
 def test_importar_modelos_registra_todas_las_tablas() -> None:
     importar_modelos()
 
-    assert {"cuentas", "sesiones", "trabajos"} <= set(Base.metadata.tables)
+    assert {"cuentas", "sesiones", "trabajos", "licitaciones"} <= set(Base.metadata.tables)
 
 
 def test_toda_tabla_de_los_modelos_se_crea_en_las_migraciones() -> None:
@@ -95,6 +95,22 @@ def test_bajar_la_migracion_de_trabajos_no_toca_las_cuentas() -> None:
     assert "sesiones" not in ddl
 
 
+def test_licitaciones_tiene_el_codigo_unico_y_el_indice_del_propietario() -> None:
+    ddl = _ddl("0002:0003")
+
+    assert re.search(r"CREATE TABLE licitaciones \(", ddl)
+    assert re.search(r"codigo VARCHAR\(64\) NOT NULL", ddl)
+    assert re.search(r"UNIQUE \(codigo\)", ddl)
+    assert "CREATE INDEX ix_licitaciones_propietario ON licitaciones (tipo_propietario, owner_id)" in ddl
+
+
+def test_bajar_la_migracion_de_licitaciones_no_toca_la_cola() -> None:
+    ddl = _ddl("0003:0002", bajar=True)
+
+    assert "DROP TABLE licitaciones" in ddl
+    assert "trabajos" not in ddl
+
+
 def test_las_horas_de_trabajos_son_datetime_6() -> None:
     ddl = _ddl("0001:0002")
 
@@ -108,3 +124,36 @@ def test_al_bajar_no_se_borra_el_indice_de_la_clave_foranea_antes_de_la_tabla() 
 
     assert "DROP INDEX ix_sesiones_cuenta_id" not in ddl
     assert ddl.index("DROP TABLE sesiones") < ddl.index("DROP TABLE cuentas")
+
+
+def test_las_horas_de_licitaciones_son_datetime_6_en_la_migracion() -> None:
+    ddl = _ddl("0002:0003")
+
+    for columna in (
+        "fecha_cierre DATETIME(6)",
+        "creada_en DATETIME(6) NOT NULL",
+        "publicada_en DATETIME(6)",
+    ):
+        assert columna in ddl
+
+
+def test_las_horas_de_licitaciones_son_datetime_6_en_el_modelo() -> None:
+    from sqlalchemy.dialects.mysql.mariadb import MariaDBDialect
+
+    from secopilot.persistencia.licitaciones import LicitacionFila
+
+    dialecto = MariaDBDialect()
+    tipos = {
+        nombre: LicitacionFila.__table__.c[nombre].type.compile(dialect=dialecto)
+        for nombre in ("fecha_cierre", "creada_en", "publicada_en")
+    }
+
+    assert tipos == dict.fromkeys(tipos, "DATETIME(6)")
+
+
+def test_entidad_y_fase_no_tienen_limite_de_longitud() -> None:
+    """Un `VARCHAR` corto da error (o trunca) con un nombre largo de entidad: son `TEXT`, como el resto de la ficha."""
+    ddl = _ddl("0002:0003")
+
+    assert re.search(r"\bentidad TEXT\b", ddl)
+    assert re.search(r"\bfase TEXT\b", ddl)

@@ -18,10 +18,13 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from secopilot.config import Config
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 from secopilot.ia.umbrales import cargar_umbrales
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
+from secopilot.persistencia.licitaciones import LicitacionRepositorio
+from secopilot.persistencia.secop import ClienteSecopReproductor
 from secopilot.persistencia.trabajos import AlmacenTrabajosSql
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.puertos import AlmacenTrabajos
@@ -48,7 +51,15 @@ def _todos(almacen: AlmacenTrabajos) -> list[Trabajo]:
 def _contenedor(
     fabrica: sessionmaker[Session], reloj: Callable[[], datetime], etapas: set[str] | None = None
 ) -> Contenedor:
-    return Contenedor(AlmacenCuentasSql(fabrica), AlmacenTrabajosSql(fabrica, reloj), cargar_umbrales(), reloj, etapas)
+    return Contenedor(
+        AlmacenCuentasSql(fabrica),
+        AlmacenTrabajosSql(fabrica, reloj),
+        LicitacionRepositorio(fabrica),
+        ClienteSecopReproductor(Config().grabaciones_secop_dir),
+        cargar_umbrales(),
+        reloj,
+        etapas,
+    )
 
 
 def _a_la_vez(tareas: Sequence[Callable[[], Any]]) -> list[Any]:

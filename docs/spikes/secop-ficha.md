@@ -67,4 +67,17 @@ Columna usada para cada dato de FR-28:
 
 ## Varias filas o ninguna
 
-*(Completar al revisar el informe: qué hacer si la consulta devuelve varias filas del mismo proceso o ninguna.)*
+Decisión de S1-03 (`borrador-desde-secop`, EBI-43):
+
+- **Varias filas.** S0-07 midió una fila por código en los cinco procesos. Si la consulta devuelve varias filas con el
+  código exacto, administración recibe todas las fichas, elige una y solo entonces se crea la licitación. No se crea
+  nada antes de que elija. El servidor no se fía de la ficha que manda el cliente: `POST /licitaciones` recibe
+  `{codigo, url_proceso}` y vuelve a consultar la fuente; si no encuentra esa fila, responde 422 `ficha-no-coincide`.
+- **Ninguna fila.** 404 con el problema `proceso-no-encontrado`, y no se crea nada.
+- **Fuente caída o más de 30 s.** 502 con el problema `fuente-no-disponible`, y no se crea nada.
+- **Código exacto.** Una fila es del código si este aparece en `urlproceso.url` sin un carácter alfanumérico ni un
+  punto pegado a ninguno de sus dos lados (`SINT-001` no coincide con `SINT-0011`).
+- **Datos no informados.** Una clave ausente, una cadena vacía o «No Definido» (sin distinguir mayúsculas) es `null`
+  en la ficha; un 0 se queda en 0. La fecha de cierre llega sin zona y se interpreta como `America/Bogota` (`-05:00`).
+- **Autenticación.** Con `SECOPILOT_SECOP_API_KEY_ID` y `SECOPILOT_SECOP_API_KEY_SECRET` el cliente real usa HTTP Basic
+  y tiene un límite de peticiones más alto; sin ellas consulta como el spike. Nunca se registran.

@@ -9,6 +9,7 @@ from typing import Protocol
 from uuid import UUID
 
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
+from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
 
@@ -105,4 +106,28 @@ class AlmacenTrabajos(Protocol):
         Si ya agotaron `intentos_max` pasan a `fallido` con la causa `infraestructura:LatidoVencido`.
         Devuelve cuántos trató.
         """
+        ...
+
+
+class RepositorioLicitaciones(Protocol):
+    """Licitaciones (tabla de producto, ADR-008 §3.4): toda operación recibe y filtra por `owner_id`."""
+
+    def crear(self, licitacion: Licitacion, *, owner_id: OwnerId) -> None:
+        """Guarda la licitación. Lanza `LicitacionExistente` si el código ya tiene una (de cualquier propietario)."""
+        ...
+
+    def obtener(
+        self, licitacion_id: UUID, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None
+    ) -> Licitacion | None:
+        """La licitación de ese propietario, y con ese estado si se pide; o `None`."""
+        ...
+
+    def obtener_por_codigo(
+        self, codigo: str, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None
+    ) -> Licitacion | None:
+        """La licitación de ese propietario con ese código, o `None`."""
+        ...
+
+    def listar(self, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None) -> list[Licitacion]:
+        """Las licitaciones de ese propietario por orden de creación; con `estado`, solo las de ese estado."""
         ...

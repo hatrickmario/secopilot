@@ -127,3 +127,12 @@ def reloj() -> Reloj:
 @pytest.fixture
 def almacen_trabajos(fabrica_cola: sessionmaker[Session], reloj: Reloj) -> AlmacenTrabajosSql:
     return AlmacenTrabajosSql(fabrica_cola, reloj)
+
+
+@pytest.fixture
+def fabrica(motor_cuentas: Engine) -> Iterator[sessionmaker[Session]]:
+    """Fábrica de sesiones de `secopilot_test` unida a una transacción externa que se revierte al terminar la prueba."""
+    with motor_cuentas.connect() as conexion:
+        externa = conexion.begin()
+        yield sessionmaker(conexion, expire_on_commit=False, join_transaction_mode="create_savepoint")
+        externa.rollback()

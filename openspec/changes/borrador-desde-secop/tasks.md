@@ -1,11 +1,11 @@
 ## 1. Tareas
 
-- [ ] 1.1 `ClienteSecop`, `ClienteSecopReal` y `ClienteSecopReproductor` en `persistencia/secop`
-- [ ] 1.2 Migración de `licitaciones` con índice único sobre `codigo` y `tipo_propietario`/`owner_id`
-- [ ] 1.3 Servicio y rutas de `/secop/procesos` y `/licitaciones`; `CatalogoPublicado` con `@lectura_publicada`
-- [ ] 1.4 Prueba de arquitectura (G1) de `@lectura_publicada` y de `owner_id` en los repositorios (ADR-008 §3.4)
-- [ ] 1.5 Anotar en `docs/spikes/secop-ficha.md` la regla de varias fichas o ninguna
-- [ ] 1.6 Regenerar `backend/openapi.json`
+- [x] 1.1 `ClienteSecop`, `ClienteSecopReal` y `ClienteSecopReproductor` en `persistencia/secop`
+- [x] 1.2 Migración de `licitaciones` con índice único sobre `codigo` y `tipo_propietario`/`owner_id`
+- [x] 1.3 Servicio y rutas de `/secop/procesos` y `/licitaciones`; `CatalogoPublicado` con `@lectura_publicada`
+- [x] 1.4 Prueba de arquitectura (G1) de `@lectura_publicada` y de `owner_id` en los repositorios (ADR-008 §3.4)
+- [x] 1.5 Anotar en `docs/spikes/secop-ficha.md` la regla de varias fichas o ninguna
+- [x] 1.6 Regenerar `backend/openapi.json`
 
 ## 2. Lista de pruebas
 

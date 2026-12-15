@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
+from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -177,3 +178,31 @@ class AlmacenTrabajosMemoria:
                     actualizado_en=ahora,
                 )
             return len(vencidos)
+
+
+class LicitacionRepositorioMemoria:
+    """`RepositorioLicitaciones` sobre un diccionario. Reproduce la unicidad del `codigo` de la tabla."""
+
+    def __init__(self) -> None:
+        self._licitaciones: dict[UUID, tuple[OwnerId, Licitacion]] = {}  # conserva el orden de creación
+
+    def crear(self, licitacion: Licitacion, *, owner_id: OwnerId) -> None:
+        if any(propia.codigo == licitacion.codigo for _, propia in self._licitaciones.values()):
+            raise LicitacionExistente(licitacion.codigo)
+        self._licitaciones[licitacion.id] = (owner_id, licitacion)
+
+    def obtener(
+        self, licitacion_id: UUID, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None
+    ) -> Licitacion | None:
+        return next((x for x in self.listar(owner_id=owner_id, estado=estado) if x.id == licitacion_id), None)
+
+    def obtener_por_codigo(
+        self, codigo: str, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None
+    ) -> Licitacion | None:
+        return next((x for x in self.listar(owner_id=owner_id, estado=estado) if x.codigo == codigo), None)
+
+    def listar(self, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None) -> list[Licitacion]:
+        propias = [x for dueno, x in self._licitaciones.values() if dueno == owner_id]
+        return sorted(
+            (x for x in propias if estado is None or x.estado is estado), key=lambda x: x.creada_en
+        )  # estable: a igual hora, el orden de creación
