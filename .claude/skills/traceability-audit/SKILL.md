@@ -10,6 +10,7 @@ Sprint `S$ARGUMENTS`. Para cada cruce, lista las discrepancias:
 |---|---|
 | Linear ↔ GitHub | Issue *Done* sin PR fusionado; PR fusionado con el issue abierto |
 | Linear ↔ OpenSpec | Historia sin change; change sin issue; change archivado con el issue abierto |
+| Feature ↔ hijos | Issue padre (Feature) del milestone que no está en *Done* con todos sus hijos en *Done*, o en *Done* con algún hijo abierto |
 | Milestone ↔ sprint | Issues del milestone que no están en `S$ARGUMENTS-status.md`, o al revés |
 | Docs vivos ↔ código | README, C4 o ADRs que mencionan componentes, contratos u órdenes que cambiaron o ya no existen |
 | Findings ↔ Triage | Hallazgos de `S$ARGUMENTS-findings.md` sin issue `agent-proposed`, o al revés |
