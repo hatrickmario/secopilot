@@ -61,3 +61,6 @@ decisión P2). Diseño común en `backlog/sprints/S1-plan.md` §4.
      (por defecto `tests/grabaciones/secop`). `Contenedor.en_memoria()` usa el reproductor sobre ese directorio.
    - El cliente real usa un timeout total de 30 s; si lo pasa, cuenta como «fuente caída».
    - `.env.example` entra en el Contact set.
+   - `SECOPILOT_SECOP_APP_TOKEN` (opcional, solo en el `.env` local): si tiene valor, el cliente real lo manda en la
+     cabecera `X-App-Token` de SODA para tener un límite de peticiones más alto. Sin valor, consulta sin token, como
+     el spike S0-07. Nunca se registra en logs ni en trazas, y la CI no lo usa (las pruebas reproducen grabaciones).
