@@ -33,7 +33,17 @@ El Sprint 0 no tiene incremento de producto que demostrar con E2E ni con el gold
 
 ## 2. Feedback del ingeniero
 
-> **Pendiente de MJ.** Qué sirvió del incremento, qué no y qué cambiaría.
+MJ (15-dic): «Por ahora sirvió todo». Su duda: ¿se usó `docs/workflows/tender-management.md` en los issues?
+
+Respuesta, con evidencia de Linear (búsqueda de «tender-management» y «workflows»): **en parte.** Cinco issues lo citan: S1-03, S1-08, S1-10, S1-11 y S2-08. Otros que implementan una sección del flujo no lo citan:
+
+| Sección del flujo | Issue que la implementa sin citarlo |
+|---|---|
+| Documentos y requisitos | S1-04 (EBI-44) |
+| Validar requisitos antes de publicar | S1-07 (EBI-72) y S3-05 (EBI-111) |
+| Repositorio de documentos de empresa | S1-09 (EBI-94) y S4-02 (EBI-24) |
+
+Ningún change de OpenSpec lo cita: el único change del Sprint 0 fue `salud`, que no toca el flujo. `CLAUDE.md` sí lo nombra en «Dónde mirar» (#51), pero la skill `backlog-to-change`, que escribe los changes, no lo pide. Mejora en B6 y en la lección L6.
 
 ## 3. Backlog: propuestas (HITL-2)
 
@@ -46,6 +56,7 @@ Se proponen aquí y no se crean: en Linear no hay estado *Triage* ni etiqueta `a
 | B3 | Crear el estado *Triage* y las etiquetas `agent-proposed` y `blocked` en Linear, y `needs-eval` en GitHub. Después, crear los issues de los 8 hallazgos de `S0-boot-findings.md` | Criterio de S0-03 sin cumplir (hallazgos 7 y 8) |
 | B4 | Fijar las nuevas fechas del Sprint 1 y, con ellas, las de los sprints siguientes. El plan cede los días perdidos del Sprint 3 | El Sprint 1 estaba previsto para el 14 y el 15 de diciembre (hallazgo 9) |
 | B5 | Activar «Parent auto-close» en el equipo Ebis | Hallazgo 6, lección L1 |
+| B6 | Añadir la referencia a la sección de `docs/workflows/tender-management.md` en S1-04, S1-07, S1-09, S3-05 y S4-02 | Feedback de MJ; lección L6 |
 
 ## 4. Sprint 1 revisado con lo aprendido
 
