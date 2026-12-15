@@ -7,6 +7,12 @@ Comprueba los servicios de compose.yml con datos fijos y sin contenido real:
 3. Qdrant: upsert y búsqueda filtrada por owner_id.
 4. MLflow (solo con --observabilidad, perfil `observabilidad` de ADR-009 §4.1): envía una traza OTLP/HTTP con la
    cabecera `x-mlflow-experiment-id: 0` y la recupera por su id con la API REST.
+5. API y worker, cuando existe `secopilot.trabajos.worker` (S1-12a): aplica las migraciones, arranca los dos con
+   `SECOPILOT_CLIENTE_MODELO=reproducir`, exige `GET /api/v1/salud` y que el worker siga vivo, y los para.
+6. Harness, cuando existe `secopilot.harness.eval` (S1-14): `--humo` sobre un proceso `SINT-` contra esa API.
+
+Las partes 5 y 6 las preparó el PR de planning del Sprint 1 (S1-01, P2): se saltan con un aviso hasta que se
+fusiona la historia que trae su módulo.
 
 Con --verificar-persistencia, antes de escribir exige que los datos de una corrida anterior sigan ahí
 (para `make down && make up`). Se ejecuta desde backend/ con `uv run --locked python ../tools/humo.py`.
@@ -17,12 +23,17 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
+import socket
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 import boto3
@@ -216,6 +227,79 @@ def humo_mlflow() -> None:
     raise AssertionError(f"MLflow no devolvió la traza {traza} en 30 s")
 
 
+def _existe(modulo: str) -> bool:
+    try:
+        return importlib.util.find_spec(modulo) is not None
+    except ModuleNotFoundError:
+        return False
+
+
+def _puerto_libre() -> int:
+    with socket.socket() as s:
+        s.bind((HOST, 0))
+        return int(s.getsockname()[1])
+
+
+def _esperar_salud(url: str, proceso: subprocess.Popen[bytes]) -> None:
+    for _ in range(30):
+        _exigir(proceso.poll() is None, f"la API terminó al arrancar (código {proceso.returncode})")
+        try:
+            with urllib.request.urlopen(f"{url}/api/v1/salud", timeout=2) as r:  # noqa: S310
+                if r.status == 200:
+                    return
+        except (urllib.error.URLError, ConnectionError):
+            pass
+        time.sleep(1)
+    raise AssertionError(f"{url}/api/v1/salud no respondió en 30 s")
+
+
+def humo_aplicacion() -> None:
+    """API y worker (S1-12a) y, si existe, una corrida del harness (S1-14)."""
+    if not _existe("secopilot.trabajos.worker"):
+        print("  AVISO  API y worker: secopilot.trabajos.worker aún no existe (llega con S1-12a)")  # noqa: T201
+        return
+    if Path("alembic.ini").exists():
+        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
+        _ok("Migraciones aplicadas (alembic upgrade head)")
+    entorno = {**os.environ, "SECOPILOT_CLIENTE_MODELO": "reproducir"}
+    url = f"http://{HOST}:{_puerto_libre()}"
+    api = subprocess.Popen(  # noqa: S603
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "--factory",
+            "secopilot.api.app:crear_app",
+            "--host",
+            HOST,
+            "--port",
+            url.rsplit(":", 1)[1],
+        ],
+        env=entorno,
+    )
+    worker = subprocess.Popen([sys.executable, "-m", "secopilot.trabajos.worker"], env=entorno)
+    try:
+        _esperar_salud(url, api)
+        _ok(f"API: {url}/api/v1/salud responde 200")
+        time.sleep(3)
+        _exigir(worker.poll() is None, f"el worker terminó al arrancar (código {worker.returncode})")
+        _ok("Worker: sigue en marcha tras arrancar")
+        if not _existe("secopilot.harness.eval"):
+            print("  AVISO  Harness: secopilot.harness.eval aún no existe (llega con S1-14)")  # noqa: T201
+            return
+        with tempfile.TemporaryDirectory() as salida:
+            subprocess.run(  # noqa: S603
+                [sys.executable, "-m", "secopilot.harness.eval", "--humo", "--api", url, "--salida", salida],
+                env=entorno,
+                check=True,
+            )
+        _ok("Harness: corrida de humo sobre un proceso SINT- con ClienteReproductor")
+    finally:
+        for proceso in (worker, api):
+            proceso.terminate()
+            proceso.wait(timeout=10)
+
+
 def main() -> None:
     """Ejecuta el humo de los servicios; MLflow solo con --observabilidad."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -230,6 +314,7 @@ def main() -> None:
     humo_qdrant()
     if args.observabilidad:
         humo_mlflow()
+    humo_aplicacion()
     print("Humo superado: los servicios responden.")  # noqa: T201
 
 

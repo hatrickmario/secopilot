@@ -5,6 +5,8 @@
   minúsculas y con guiones.
 - Las pruebas salen del JUnit de G1: `tests/conftest.py` copia cada `@pytest.mark.scenario` a una propiedad
   `scenario` del caso.
+- Las de la interfaz salen del JUnit de Vitest (`make frontend-test`, S1-13a): el id del escenario va al principio
+  del nombre del caso, entre corchetes: `[<change>:<slug>] …` (planning del Sprint 1, S1-01).
 - Un `skip` o `xfail` en un archivo de prueba que cambia el PR hace fallar el check, salvo `hitl-approved`.
 
 Uso (en GitHub Actions): python tools/trace_check.py --repo <checkout del PR> --junit <xml> [--junit <xml>]
@@ -24,6 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from comun import RAMA_HISTORIA, aprobacion_valida, archivos_cambiados, contexto_pr, fallar
 
 SECCIONES = {"## ADDED Requirements", "## MODIFIED Requirements"}
+PREFIJO_ESCENARIO = re.compile(r"^\[(?P<id>[a-z0-9-]+:[a-z0-9-]+)\]")
+EXTENSIONES_PRUEBA = (".py", ".ts", ".tsx")
 
 
 def slug(titulo: str) -> str:
@@ -56,6 +60,23 @@ class Caso:
     estado: str  # paso | fallo | salto
 
 
+def _archivo(file: str | None, classname: str) -> str:
+    """Archivo del caso: `file` en pytest; en Vitest, `classname` ya es la ruta del archivo."""
+    if file:
+        return file
+    if classname.endswith((".ts", ".tsx")):
+        return classname
+    return classname.replace(".", "/") + ".py"
+
+
+def _relativo(ruta: str) -> str:
+    """Ruta sin el prefijo `backend/` o `frontend/`, como la dan los JUnit."""
+    for raiz in ("backend/", "frontend/"):
+        if ruta.startswith(raiz):
+            return ruta[len(raiz) :]
+    return ruta
+
+
 def casos(rutas: list[Path]) -> list[Caso]:
     """Casos de los JUnit de pytest."""
     lista = []
@@ -68,8 +89,12 @@ def casos(rutas: list[Path]) -> list[Caso]:
                 estado = "salto"
             else:
                 estado = "paso"
-            archivo = tc.get("file") or tc.get("classname", "").replace(".", "/") + ".py"
-            lista.append(Caso(archivo=archivo, nombre=tc.get("name", ""), escenarios=props, estado=estado))
+            nombre = tc.get("name", "")
+            prefijo = PREFIJO_ESCENARIO.match(nombre)
+            if prefijo:
+                props.append(prefijo.group("id"))
+            archivo = _archivo(tc.get("file"), tc.get("classname", ""))
+            lista.append(Caso(archivo=archivo, nombre=nombre, escenarios=props, estado=estado))
     return lista
 
 
@@ -78,12 +103,8 @@ def revisar(esperados: set[str], lista: list[Caso], cambiados: list[str], aproba
     errores = []
     for esc in sorted(esperados):
         if not any(esc in c.escenarios and c.estado == "paso" for c in lista):
-            errores.append(f"escenario `{esc}` sin ninguna prueba que pase con @pytest.mark.scenario")
-    saltos = [
-        c
-        for c in lista
-        if c.estado == "salto" and any(c.archivo.endswith(a.split("backend/", 1)[-1]) for a in cambiados)
-    ]
+            errores.append(f"escenario `{esc}` sin ninguna prueba que pase (@pytest.mark.scenario o `[{esc}]`)")
+    saltos = [c for c in lista if c.estado == "salto" and any(c.archivo.endswith(_relativo(a)) for a in cambiados)]
     if saltos and not aprobado:
         errores += [f"{c.archivo}::{c.nombre}: skip o xfail nuevo sin hitl-approved" for c in saltos]
     return errores
@@ -100,7 +121,9 @@ def main() -> int:
     if not m:
         print("trace: solo aplica a PRs de historia")  # noqa: T201
         return 0
-    cambiados = [a for a in archivos_cambiados(args.repo, ctx.base_sha, ctx.cabeza_sha) if a.endswith(".py")]
+    cambiados = [
+        a for a in archivos_cambiados(args.repo, ctx.base_sha, ctx.cabeza_sha) if a.endswith(EXTENSIONES_PRUEBA)
+    ]
     aprobado = aprobacion_valida(ctx)[0]
     esperados = escenarios(args.repo, m.group("change"))
     print(f"Escenarios del change: {len(esperados)}")  # noqa: T201

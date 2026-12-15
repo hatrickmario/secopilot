@@ -13,7 +13,9 @@ decisión P3 del planning (gold opcional), `registro-ejecuciones` (S1-12b) para 
   y página con solape ≥ 0,5, tomados de mayor a menor solape; a igualdad, gana la propuesta que aparece antes en la
   página. Devuelve pares, propuestas sin anotado y anotados sin propuesta.
 - `secopilot.harness.metricas`: precisión, recall, exactitud de tipo y categoría, coincidencia entre ejecuciones.
-- `python -m secopilot.harness.eval --proceso <código> [--gold <ruta>] --salida <dir>`: lo llama `make eval`.
+- `python -m secopilot.harness.eval --proceso <código> [--gold <ruta>] [--api <url>] --salida <dir>`: lo llama
+  `make eval`. Con `--humo --api <url>` hace una corrida corta sobre un proceso `SINT-` contra una API ya levantada
+  con `ClienteReproductor`; es lo que llama `tools/humo.py` (G6) cuando el módulo existe.
   La ruta del gold la da el ingeniero por `SECOPILOT_GOLD_DIR`; el código no la construye ni la lee en pruebas.
 - Informe `eval/informes/<fecha>-<proceso>.md` (+ `.json`): commit, modelos, versiones de prompts, parámetros,
   recuentos por estado de revisión, validadas sin anotado, propuestas del pliego completo y duración por etapa.

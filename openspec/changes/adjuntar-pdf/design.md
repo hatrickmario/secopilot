@@ -16,7 +16,7 @@ común en `backlog/sprints/S1-plan.md` §4.
 - `GET /api/v1/licitaciones/{licitacion_id}/documentos` → `{"elementos": [Documento], "total"}`.
 - `GET /api/v1/licitaciones/{licitacion_id}/documentos/{documento_id}/contenido` → los bytes originales.
 - `backend/tests/fabricas/pdf.py`: `pliego_sint(paginas: int = 1, texto: str | None = None) -> bytes`.
-- `python -m secopilot.comprobaciones_locales` (lo lanza `make comprobar-local`): lee las filas de
+- `python -m secopilot.harness.comprobaciones_locales` (lo lanza `make comprobar-local`): lee las filas de
   `eval/comprobaciones-locales.md`, ejecuta cada una contra la API levantada en local con la cuenta de
   administración de `make cuentas` y escribe el resultado en `eval/corridas/comprobaciones-<fecha>.md`. Vive en
   `backend/src/secopilot/harness/comprobaciones_locales.py` porque solo habla con la API por HTTP.
