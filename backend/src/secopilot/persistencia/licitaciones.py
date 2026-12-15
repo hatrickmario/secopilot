@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 from uuid import UUID
 
-from sqlalchemy import DateTime, Index, Numeric, String, Text, Uuid, select
+from sqlalchemy import Index, Numeric, String, Text, Uuid, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
@@ -22,6 +22,7 @@ from secopilot.dominio.licitaciones import (
 )
 from secopilot.dominio.trabajos import TipoPropietario
 from secopilot.persistencia.base import Base
+from secopilot.persistencia.trabajos import HORA
 
 # Lo que lleva `@lectura_publicada`: una prueba de arquitectura comprueba que son métodos de `CatalogoPublicado` y
 # que ninguno recibe `owner_id`.
@@ -48,13 +49,13 @@ class LicitacionFila(Base):
     nombre: Mapped[str | None] = mapped_column(Text)
     descripcion: Mapped[str | None] = mapped_column(Text)
     referencia: Mapped[str | None] = mapped_column(Text)
-    entidad: Mapped[str | None] = mapped_column(String(255))
-    fase: Mapped[str | None] = mapped_column(String(100))
-    fecha_cierre: Mapped[datetime | None] = mapped_column(DateTime)
+    entidad: Mapped[str | None] = mapped_column(Text)
+    fase: Mapped[str | None] = mapped_column(Text)
+    fecha_cierre: Mapped[datetime | None] = mapped_column(HORA)
     presupuesto_oficial: Mapped[Decimal | None] = mapped_column(Numeric(24, 2))
     url: Mapped[str] = mapped_column(String(1000))
-    creada_en: Mapped[datetime] = mapped_column(DateTime)
-    publicada_en: Mapped[datetime | None] = mapped_column(DateTime)
+    creada_en: Mapped[datetime] = mapped_column(HORA)
+    publicada_en: Mapped[datetime | None] = mapped_column(HORA)
 
 
 def _a_utc_sin_zona(momento: datetime | None) -> datetime | None:
