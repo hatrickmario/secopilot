@@ -20,8 +20,6 @@ En horas-persona sumadas de los dos ingenieros, incluidas las de los ADR y los P
 
 Desviación: +1 h (+5,6 %) sobre lo estimado, y las 19 h ya incluyen los ADR y los PR 7, 8 y 9, que el plan no estimaba aparte. El plan propuesto queda en 106 h frente al tope de 105 h (plan de sprints §8): 1 h por encima. No se aplica ningún paso de la línea de corte en reserva sin la aprobación del autor; el siguiente sería R1 (2 h) o R6 (12,5 h). Se vuelve a medir en el close del Sprint 1.
 
-Con las reales se recalcula la suma de los sprints siguientes frente al tope de 105 h (plan de sprints §8). Ningún paso de la línea de corte en reserva se aplica sin la aprobación del autor.
-
 ## Puntos
 
 Los issues del Sprint 0 no tenían puntos: la estimación Fibonacci se adoptó el 14-dic (S0-10, #41). La comparación de puntos estimados frente a lo ocurrido empieza en el Sprint 1.
