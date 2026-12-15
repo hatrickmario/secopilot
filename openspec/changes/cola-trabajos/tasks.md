@@ -5,7 +5,7 @@
 - [x] 1.3 `encolar`, `reclamar`, `reencolar_vencidos` (`@acceso_global`) y cierre por `token_reclamo`
 - [x] 1.4 `registrar_etapa`, `drenar` y el worker con latido
 - [x] 1.5 Servicio y rutas de avance con ETag; regenerar `backend/openapi.json`
-- [ ] 1.6 Integración (G2): dos workers sin doble escritura y latido vencido que se reencola
+- [x] 1.6 Integración (G2): dos workers sin doble escritura y latido vencido que se reencola
 
 ## 2. Lista de pruebas
 

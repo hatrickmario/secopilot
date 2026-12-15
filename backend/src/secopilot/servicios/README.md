@@ -8,4 +8,5 @@ Capa 2. Casos de uso; definen los límites de transacción (ADR-008 §3.15).
   Cada historia añade su almacén como argumento del constructor, su `Protocol` a `puertos.py` y su implementación a
   `memoria.py`.
 - `etapas.py`: `RegistroEtapas`, las funciones de cada etapa del worker y las que están activas.
-- `avance.py`: avance por ámbito y su ETag; lee la cola solo por `AlmacenTrabajos`.
+- `avance.py`: avance por ámbito y su ETag; lee la cola solo por `AlmacenTrabajos`. `obtener_avance_de` (el de las
+  rutas) exige `tipo_propietario` y `owner_id`; `obtener_avance`, sin propietario, es solo para pruebas.

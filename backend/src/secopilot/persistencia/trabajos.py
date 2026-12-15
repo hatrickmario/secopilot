@@ -129,8 +129,11 @@ class AlmacenTrabajosSql:
         """
         trabajo = crear_trabajo(nuevo, uuid4(), self._ahora())
         fila = a_fila_trabajo(trabajo)
-        valores = {columna.key: getattr(fila, columna.key) for columna in TrabajoFila.__table__.columns}
-        sesion.execute(mysql.insert(TrabajoFila).values(valores).on_duplicate_key_update(id=TrabajoFila.__table__.c.id))
+        tabla = Base.metadata.tables[
+            TrabajoFila.__tablename__
+        ]  # DML de Core: sin el camino de inserción masiva del ORM
+        valores = {columna.key: getattr(fila, columna.key) for columna in tabla.columns}
+        sesion.execute(mysql.insert(tabla).values(valores).on_duplicate_key_update(id=tabla.c.id))
         return sesion.execute(
             select(TrabajoFila.id).where(TrabajoFila.huella_trabajo == trabajo.huella_trabajo).with_for_update()
         ).scalar_one()
