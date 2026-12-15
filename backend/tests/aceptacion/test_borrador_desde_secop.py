@@ -66,6 +66,11 @@ def directorio_secop(tmp_path: Path) -> Path:
     _escribir(directorio, "SINT-PRECIO-CERO", [_fila("SINT-PRECIO-CERO", "Proceso cero", precio_base="0")])
     _escribir(
         directorio,
+        "SINT-ENTIDAD-NODEFINIDO",
+        [_fila("SINT-ENTIDAD-NODEFINIDO", "Proceso entidad no definida", entidad="No Definido")],
+    )
+    _escribir(
+        directorio,
         "SINT-VARIAS-001",
         [
             _fila("SINT-VARIAS-001", "Primera ficha SINT"),
@@ -183,6 +188,15 @@ def test_dato_no_informado_es_nulo(cliente_admin: Any, codigo: str) -> None:
 
 @pytest.mark.fr("FR-28")
 @pytest.mark.scenario("borrador-desde-secop:dato-no-informado")
+def test_texto_no_definido_es_nulo(cliente_admin: Any) -> None:
+    ficha = _fichas(cliente_admin, "SINT-ENTIDAD-NODEFINIDO")[0]
+    assert "entidad" in ficha
+    assert ficha["entidad"] is None
+    assert ficha["nombre"] == "Proceso entidad no definida"
+
+
+@pytest.mark.fr("FR-28")
+@pytest.mark.scenario("borrador-desde-secop:dato-no-informado")
 def test_un_cero_no_es_dato_no_informado(cliente_admin: Any) -> None:
     ficha = _fichas(cliente_admin, "SINT-PRECIO-CERO")[0]
     assert ficha["presupuesto_oficial"] is not None
@@ -284,3 +298,23 @@ def test_borrador_invisible_para_empresas(cliente_admin: Any, cliente_sint_a: An
         assert listado["elementos"] == []
         assert empresa.get(f"{RUTA_LICITACIONES}/{licitacion['id']}").status_code == 404
     assert cliente_admin.get(f"{RUTA_LICITACIONES}/{licitacion['id']}").status_code == 200
+
+
+@pytest.mark.fr("FR-01")
+@pytest.mark.scenario("borrador-desde-secop:borrador-creado")
+def test_creacion_solo_para_administracion(cliente_admin: Any, cliente_sint_a: Any, cliente_anonimo: Any) -> None:
+    url = f"{URL_BASE}{CODIGO_DEMO}"
+    prohibida = _crear(cliente_sint_a, CODIGO_DEMO, url)
+    assert prohibida.status_code == 403
+    assert prohibida.json()["type"].endswith("/perfil-no-autorizado")
+    assert _crear(cliente_anonimo, CODIGO_DEMO, url).status_code == 401
+    assert _listado(cliente_admin)["total"] == 0
+
+
+@pytest.mark.fr("FR-01")
+@pytest.mark.scenario("borrador-desde-secop:borrador-invisible-para-empresas")
+def test_lectura_sin_sesion_es_401(cliente_admin: Any, cliente_anonimo: Any) -> None:
+    ficha = _fichas(cliente_admin, CODIGO_DEMO)[0]
+    licitacion = _crear(cliente_admin, CODIGO_DEMO, ficha["url"]).json()
+    assert cliente_anonimo.get(RUTA_LICITACIONES).status_code == 401
+    assert cliente_anonimo.get(f"{RUTA_LICITACIONES}/{licitacion['id']}").status_code == 401
