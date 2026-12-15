@@ -88,16 +88,15 @@ def contrato_sesiones(almacen: AlmacenCuentas) -> None:
     assert cerrada.cerrada_en == AHORA
 
 
-@pytest.mark.parametrize(
-    "contrato",
-    [
-        contrato_cuentas,
-        contrato_guardar_cuenta_actualiza_por_id,
-        contrato_usuario_y_empresa_son_unicos,
-        contrato_el_usuario_distingue_mayusculas,
-        contrato_sesiones,
-    ],
-    ids=lambda f: f.__name__,
-)
+CONTRATOS = [
+    contrato_cuentas,
+    contrato_guardar_cuenta_actualiza_por_id,
+    contrato_usuario_y_empresa_son_unicos,
+    contrato_el_usuario_distingue_mayusculas,
+    contrato_sesiones,
+]
+
+
+@pytest.mark.parametrize("contrato", CONTRATOS, ids=lambda f: f.__name__)
 def test_contrato_del_almacen(almacen: AlmacenCuentas, contrato: Callable[[AlmacenCuentas], None]) -> None:
     contrato(almacen)

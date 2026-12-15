@@ -29,7 +29,7 @@ def _ddl(rango: str, *, bajar: bool = False) -> str:
 def test_importar_modelos_registra_todas_las_tablas() -> None:
     importar_modelos()
 
-    assert {"cuentas", "sesiones"} <= set(Base.metadata.tables)
+    assert {"cuentas", "sesiones", "trabajos"} <= set(Base.metadata.tables)
 
 
 def test_toda_tabla_de_los_modelos_se_crea_en_las_migraciones() -> None:
@@ -41,7 +41,7 @@ def test_toda_tabla_de_los_modelos_se_crea_en_las_migraciones() -> None:
 
 def test_toda_tabla_creada_se_borra_al_bajar() -> None:
     importar_modelos()
-    borradas = set(re.findall(r"DROP TABLE (\w+)", _ddl("0001:base", bajar=True)))
+    borradas = set(re.findall(r"DROP TABLE (\w+)", _ddl("head:base", bajar=True)))
 
     assert borradas == set(Base.metadata.tables)
 
@@ -75,6 +75,31 @@ def test_env_py_importa_los_modelos_con_importar_modelos() -> None:
     texto = (BACKEND / "alembic" / "env.py").read_text()
 
     assert "importar_modelos()" in texto
+
+
+def test_trabajos_tiene_la_huella_unica_y_sus_indices() -> None:
+    ddl = _ddl("0001:0002")
+
+    assert re.search(r"CREATE TABLE trabajos \(", ddl)
+    assert re.search(r"huella_trabajo VARCHAR\(64\) NOT NULL", ddl)
+    assert re.search(r"UNIQUE \(huella_trabajo\)", ddl)
+    for indice in ("ix_trabajos_estado_creado_en", "ix_trabajos_ambito", "ix_trabajos_propietario"):
+        assert f"CREATE INDEX {indice} ON trabajos" in ddl
+
+
+def test_bajar_la_migracion_de_trabajos_no_toca_las_cuentas() -> None:
+    ddl = _ddl("0002:0001", bajar=True)
+
+    assert "DROP TABLE trabajos" in ddl
+    assert "cuentas" not in ddl
+    assert "sesiones" not in ddl
+
+
+def test_las_horas_de_trabajos_son_datetime_6() -> None:
+    ddl = _ddl("0001:0002")
+
+    for columna in ("latido DATETIME(6)", "creado_en DATETIME(6) NOT NULL", "actualizado_en DATETIME(6) NOT NULL"):
+        assert columna in ddl
 
 
 def test_al_bajar_no_se_borra_el_indice_de_la_clave_foranea_antes_de_la_tabla() -> None:

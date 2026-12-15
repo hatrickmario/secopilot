@@ -4,3 +4,5 @@ Capa 3. Modelos SQLAlchemy y repositorios de MariaDB, S3 y Qdrant, siempre filtr
   módulos del paquete, y `alembic/env.py` lo llama: un modelo nuevo entra en `Base.metadata` sin tocar `env.py`.
 - Los almacenes implementan los `Protocol` de `servicios.puertos` (por estructura, sin importarlos) y devuelven tipos de
   `dominio`, no filas de SQLAlchemy.
+- `trabajos.py`: `encolar` usa `INSERT ... ON DUPLICATE KEY UPDATE id = id` y relee con `FOR UPDATE` (REPEATABLE READ no
+  ve lo que otra transacción acaba de confirmar); las horas son `DATETIME(6)`. Su contrato contra MariaDB es G2.

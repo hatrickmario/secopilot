@@ -1,0 +1,154 @@
+"""Lo que del almacén SQL de trabajos se puede comprobar sin base de datos (G1). El contrato contra MariaDB es G2."""
+
+import inspect
+from datetime import UTC, datetime
+from typing import Any
+from uuid import uuid4
+
+from sqlalchemy.dialects.mysql.mariadb import MariaDBDialect
+from sqlalchemy.engine import default
+
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, crear_trabajo
+from secopilot.persistencia.base import Base, crear_motor
+from secopilot.persistencia.trabajos import AlmacenTrabajosSql, a_fila_trabajo, a_trabajo
+
+AHORA = datetime(2026, 12, 15, 10, 0)  # noqa: DTZ001
+
+
+class _Sesion:
+    """Sesión que guarda el último `select` que se le ejecuta y no devuelve filas."""
+
+    def __init__(self) -> None:
+        self.consultas: list[Any] = []
+
+    def execute(self, consulta: Any) -> Any:
+        self.consultas.append(consulta)
+        return type("_Resultado", (), {"scalars": lambda self: type("_S", (), {"first": lambda self: None})()})()
+
+
+class _Fabrica:
+    def __init__(self, sesion: Any) -> None:
+        self.sesion = sesion
+
+    def begin(self) -> Any:
+        sesion = self.sesion
+        return type("_Contexto", (), {"__enter__": lambda self: sesion, "__exit__": lambda self, *a: False})()
+
+    __call__ = begin
+
+
+class _SesionQueDevuelve:
+    """Sesión que guarda las consultas y devuelve siempre `valor` como resultado escalar."""
+
+    def __init__(self, valor: Any) -> None:
+        self.consultas: list[Any] = []
+        self._valor = valor
+
+    def execute(self, consulta: Any) -> Any:
+        self.consultas.append(consulta)
+        valor = self._valor
+        return type("_Resultado", (), {"scalar_one": lambda self: valor, "scalars": lambda self: iter(())})()
+
+
+def _sql(consulta: Any) -> str:
+    return str(consulta.compile(dialect=MariaDBDialect()))
+
+
+def test_el_trabajo_ida_y_vuelta_no_cambia() -> None:
+    nuevo = NuevoTrabajo(
+        TipoPropietario.empresa, uuid4(), Ambito.repositorio, uuid4(), Etapa.indexacion, uuid4(), "v2", 3
+    )
+    trabajo = crear_trabajo(nuevo, uuid4(), AHORA)
+
+    fila = a_fila_trabajo(trabajo)
+
+    assert (fila.estado, fila.etapa, fila.ambito) == ("pendiente", "indexacion", "repositorio")
+    assert a_trabajo(fila) == trabajo
+    fila.estado = EstadoTrabajo.hecho.value
+    assert a_trabajo(fila).estado is EstadoTrabajo.hecho
+
+
+def test_la_tabla_trabajos_tiene_huella_unica_e_indices() -> None:
+    tabla = Base.metadata.tables["trabajos"]
+
+    assert tabla.c.huella_trabajo.unique is True
+    assert {i.name for i in tabla.indexes} == {
+        "ix_trabajos_estado_creado_en",
+        "ix_trabajos_ambito",
+        "ix_trabajos_propietario",
+    }
+
+
+def test_reclamar_bloquea_las_filas_saltando_las_ya_bloqueadas() -> None:
+    sesion = _Sesion()
+    almacen = AlmacenTrabajosSql(_Fabrica(sesion), lambda: datetime.now(UTC))  # type: ignore[arg-type]
+
+    assert almacen.reclamar({Etapa.lectura}) is None
+
+    sql = str(sesion.consultas[0].compile(dialect=MariaDBDialect()))
+    assert "FOR UPDATE SKIP LOCKED" in sql
+    assert "ORDER BY trabajos.creado_en, trabajos.id" in sql
+    assert "LIMIT" in sql
+
+
+def test_reclamar_sin_etapas_no_consulta() -> None:
+    sesion = _Sesion()
+
+    assert AlmacenTrabajosSql(_Fabrica(sesion), lambda: AHORA).reclamar([]) is None  # type: ignore[arg-type]
+    assert sesion.consultas == []
+
+
+def test_crear_motor_usa_el_dialecto_de_mariadb_sin_conectar() -> None:
+    assert crear_motor("mariadb+pymysql://u:p@127.0.0.1:3306/x").dialect.name == "mariadb"
+
+
+def test_encolar_inserta_o_deja_igual_la_fila_con_esa_huella_y_la_relee_con_bloqueo() -> None:
+    """Con REPEATABLE READ, tras perder la carrera una lectura normal no vería la fila de la otra transacción."""
+    identificador = uuid4()
+    sesion = _SesionQueDevuelve(identificador)
+    almacen = AlmacenTrabajosSql(_Fabrica(sesion), lambda: AHORA)  # type: ignore[arg-type]
+    nuevo = NuevoTrabajo(TipoPropietario.empresa, uuid4(), Ambito.repositorio, uuid4(), Etapa.lectura, uuid4())
+
+    assert almacen.encolar(nuevo) == identificador
+
+    inserta, relee = (_sql(c) for c in sesion.consultas)
+    assert "INSERT INTO trabajos" in inserta
+    assert "ON DUPLICATE KEY UPDATE id = trabajos.id" in inserta  # no cambia nada si la huella ya existe
+    assert "VALUES(id)" not in inserta
+    assert "WHERE trabajos.huella_trabajo =" in relee
+    assert relee.endswith("FOR UPDATE")  # lectura con bloqueo: ve lo último confirmado y evita interbloqueos
+
+
+def test_listar_ambito_filtra_por_tipo_y_por_propietario() -> None:
+    sesion = _SesionQueDevuelve(None)
+    almacen = AlmacenTrabajosSql(_Fabrica(sesion), lambda: AHORA)  # type: ignore[arg-type]
+
+    assert (
+        almacen.listar_ambito(
+            Ambito.licitacion, uuid4(), tipo_propietario=TipoPropietario.empresa, owner_id=OwnerId(uuid4())
+        )
+        == []
+    )
+
+    sql = _sql(sesion.consultas[0])
+    for condicion in ("ambito =", "ambito_id =", "tipo_propietario =", "owner_id ="):
+        assert f"trabajos.{condicion}" in sql
+    assert "ORDER BY trabajos.creado_en, trabajos.id" in sql
+
+
+def test_el_propietario_es_obligatorio_y_de_palabra_clave() -> None:
+    parametros = inspect.signature(AlmacenTrabajosSql.listar_ambito).parameters
+
+    for nombre in ("tipo_propietario", "owner_id"):
+        assert parametros[nombre].kind is inspect.Parameter.KEYWORD_ONLY
+        assert parametros[nombre].default is inspect.Parameter.empty
+
+
+def test_las_horas_de_trabajos_guardan_microsegundos_en_mariadb() -> None:
+    """Sin `fsp=6` MariaDB redondea a segundos: el orden de reclamo y el latido perderían precisión."""
+    tabla = Base.metadata.tables["trabajos"]
+
+    for columna in ("latido", "creado_en", "actualizado_en"):
+        assert tabla.c[columna].type.compile(dialect=MariaDBDialect()) == "DATETIME(6)", columna
+        assert tabla.c[columna].type.compile(dialect=default.DefaultDialect()) == "DATETIME", columna

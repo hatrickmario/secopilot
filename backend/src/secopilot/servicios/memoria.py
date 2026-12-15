@@ -3,9 +3,24 @@
 Reproducen las restricciones que da la base real (unicidad), para que lo que pasa en G1 pase también en G2.
 """
 
-from uuid import UUID
+import threading
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
+from datetime import datetime, timedelta
+from uuid import UUID, uuid4
 
-from secopilot.dominio.cuentas import CuentaExistente, RegistroCuenta, RegistroSesion
+from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
+from secopilot.dominio.trabajos import (
+    Ambito,
+    EstadoTrabajo,
+    Etapa,
+    NuevoTrabajo,
+    TipoPropietario,
+    Trabajo,
+    crear_trabajo,
+    hora_utc_sin_zona,
+    huella_trabajo,
+)
 
 
 class AlmacenCuentasMemoria:
@@ -35,3 +50,130 @@ class AlmacenCuentasMemoria:
 
     def guardar_sesion(self, sesion: RegistroSesion) -> None:
         self._sesiones[sesion.token_hash] = sesion
+
+
+class AlmacenTrabajosMemoria:
+    """`AlmacenTrabajos` sobre un diccionario, con el reloj inyectado y un cerrojo (el worker usa hilos).
+
+    El orden de reclamo es el de creación y, a igual hora, el de encolado: no depende de los identificadores.
+    """
+
+    def __init__(self, reloj: Callable[[], datetime]) -> None:
+        self._reloj = reloj
+        self._cerrojo = threading.RLock()
+        self._trabajos: dict[UUID, Trabajo] = {}  # los diccionarios conservan el orden de inserción
+        self._por_huella: dict[str, UUID] = {}
+
+    def _ahora(self) -> datetime:
+        return hora_utc_sin_zona(self._reloj())
+
+    def _insertar(self, nuevo: NuevoTrabajo) -> UUID:
+        huella = huella_trabajo(nuevo)
+        existente = self._por_huella.get(huella)
+        if existente is not None:
+            return existente
+        trabajo = crear_trabajo(nuevo, uuid4(), self._ahora())
+        self._trabajos[trabajo.id] = trabajo
+        self._por_huella[huella] = trabajo.id
+        return trabajo.id
+
+    def encolar(self, nuevo: NuevoTrabajo) -> UUID:
+        with self._cerrojo:
+            return self._insertar(nuevo)
+
+    def obtener(self, trabajo_id: UUID) -> Trabajo | None:
+        with self._cerrojo:
+            return self._trabajos.get(trabajo_id)
+
+    def listar_ambito(
+        self, ambito: Ambito, ambito_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
+    ) -> list[Trabajo]:
+        with self._cerrojo:
+            propios = [
+                t
+                for t in self._trabajos.values()
+                if t.ambito is ambito
+                and t.ambito_id == ambito_id
+                and t.tipo_propietario is tipo_propietario
+                and t.owner_id == owner_id
+            ]
+        return sorted(propios, key=lambda t: t.creado_en)  # estable: a igual hora, el orden de encolado
+
+    def listar_ambito_global(self, ambito: Ambito, ambito_id: UUID) -> list[Trabajo]:
+        with self._cerrojo:
+            todos = [t for t in self._trabajos.values() if t.ambito is ambito and t.ambito_id == ambito_id]
+        return sorted(todos, key=lambda t: t.creado_en)
+
+    def reclamar(self, etapas: Collection[Etapa]) -> Trabajo | None:
+        with self._cerrojo:
+            candidatos = [
+                t for t in self._trabajos.values() if t.estado is EstadoTrabajo.pendiente and t.etapa in etapas
+            ]
+            if not candidatos:
+                return None
+            primero = min(candidatos, key=lambda t: t.creado_en)  # estable: a igual hora, el primero encolado
+            ahora = self._ahora()
+            reclamado = replace(
+                primero,
+                estado=EstadoTrabajo.en_curso,
+                intentos=primero.intentos + 1,
+                token_reclamo=uuid4(),
+                latido=ahora,
+                actualizado_en=ahora,
+            )
+            self._trabajos[reclamado.id] = reclamado
+            return reclamado
+
+    def latir(self, tokens: Collection[UUID]) -> int:
+        with self._cerrojo:
+            ahora = self._ahora()
+            vivos = [
+                t for t in self._trabajos.values() if t.estado is EstadoTrabajo.en_curso and t.token_reclamo in tokens
+            ]
+            for trabajo in vivos:
+                self._trabajos[trabajo.id] = replace(trabajo, latido=ahora)
+            return len(vivos)
+
+    def cerrar(
+        self,
+        trabajo_id: UUID,
+        token_reclamo: UUID,
+        estado: EstadoTrabajo,
+        causa: str | None = None,
+        siguientes: Sequence[NuevoTrabajo] = (),
+    ) -> bool:
+        with self._cerrojo:
+            trabajo = self._trabajos.get(trabajo_id)
+            if (
+                trabajo is None
+                or trabajo.estado is not EstadoTrabajo.en_curso
+                or trabajo.token_reclamo != token_reclamo
+            ):
+                return False
+            self._trabajos[trabajo_id] = replace(
+                trabajo, estado=estado, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=self._ahora()
+            )
+            for nuevo in siguientes:
+                self._insertar(nuevo)
+            return True
+
+    def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
+        with self._cerrojo:
+            ahora = self._ahora()
+            limite = ahora - timedelta(seconds=vencimiento_s)
+            vencidos = [
+                t
+                for t in self._trabajos.values()
+                if t.estado is EstadoTrabajo.en_curso and t.latido is not None and t.latido < limite
+            ]
+            for trabajo in vencidos:
+                agotado = trabajo.intentos >= intentos_max
+                self._trabajos[trabajo.id] = replace(
+                    trabajo,
+                    estado=EstadoTrabajo.fallido if agotado else EstadoTrabajo.pendiente,
+                    causa_fallo="infraestructura:LatidoVencido" if agotado else trabajo.causa_fallo,
+                    token_reclamo=None,
+                    latido=None,
+                    actualizado_en=ahora,
+                )
+            return len(vencidos)
