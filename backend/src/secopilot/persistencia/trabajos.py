@@ -161,6 +161,19 @@ class AlmacenTrabajosSql:
         )
         return self._leer(consulta)
 
+    def listar_version(
+        self, ambito: Ambito, ambito_id: UUID, version_ambito: int, *, tipo_propietario: TipoPropietario
+    ) -> list[Trabajo]:
+        """Los trabajos de esa versión del ámbito de ese tipo de propietario (ver `AlmacenTrabajos`); la versión se filtra en SQL."""
+        return self._leer(
+            select(TrabajoFila).where(
+                TrabajoFila.ambito == ambito.value,
+                TrabajoFila.ambito_id == ambito_id,
+                TrabajoFila.version_ambito == version_ambito,
+                TrabajoFila.tipo_propietario == tipo_propietario.value,
+            )
+        )
+
     def listar_ambito_global(self, ambito: Ambito, ambito_id: UUID) -> list[Trabajo]:
         """Los trabajos de un ámbito de cualquier propietario: solo para pruebas (ver `AlmacenTrabajos`)."""
         return self._leer(

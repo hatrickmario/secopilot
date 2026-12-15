@@ -135,8 +135,12 @@ def test_ejecuciones_tiene_una_por_ambito_y_version_y_las_llamadas_cuelgan_de_el
     assert re.search(r"CREATE TABLE llamadas_modelo \(", ddl)
     assert "FOREIGN KEY(ejecucion_id) REFERENCES ejecuciones (id)" in ddl
     assert "coste_usd FLOAT," in ddl or "coste_usd DOUBLE" in ddl or "coste_usd FLOAT(53)" in ddl
-    for columna in ("iniciada_en DATETIME(6) NOT NULL", "terminada_en DATETIME(6)", "creada_en DATETIME(6) NOT NULL"):
+    for columna in ("iniciada_en DATETIME(6) NOT NULL", "creada_en DATETIME(6) NOT NULL", "parametros TEXT"):
         assert columna in ddl
+    # El resumen por etapa y el término se derivan de `trabajos` al leer: una columna escrita al cerrar se perdía
+    # cuando dos workers cerraban a la vez.
+    assert "terminada_en" not in ddl
+    assert not re.search(r"\betapas\b", ddl)
 
 
 def test_bajar_la_migracion_de_ejecuciones_borra_primero_las_llamadas() -> None:

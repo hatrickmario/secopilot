@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
-from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion, ResumenEtapa
+from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente
 from secopilot.dominio.trabajos import (
     Ambito,
@@ -100,6 +100,20 @@ class AlmacenTrabajosMemoria:
                 and t.owner_id == owner_id
             ]
         return sorted(propios, key=lambda t: t.creado_en)  # estable: a igual hora, el orden de encolado
+
+    def listar_version(
+        self, ambito: Ambito, ambito_id: UUID, version_ambito: int, *, tipo_propietario: TipoPropietario
+    ) -> list[Trabajo]:
+        with self._cerrojo:
+            propios = [
+                t
+                for t in self._trabajos.values()
+                if t.ambito is ambito
+                and t.ambito_id == ambito_id
+                and t.version_ambito == version_ambito
+                and t.tipo_propietario is tipo_propietario
+            ]
+        return sorted(propios, key=lambda t: t.creado_en)
 
     def listar_ambito_global(self, ambito: Ambito, ambito_id: UUID) -> list[Trabajo]:
         with self._cerrojo:
@@ -228,6 +242,8 @@ class AlmacenEjecucionesMemoria:
                     nueva.ambito_id,
                     nueva.version_ambito,
                 ):
+                    if (existente.tipo_propietario, existente.owner_id) != (nueva.tipo_propietario, nueva.owner_id):
+                        raise EjecucionAjena(str(existente.id))
                     return existente.id
             ejecucion = Ejecucion(
                 id=uuid4(),
@@ -241,27 +257,37 @@ class AlmacenEjecucionesMemoria:
                 hash_umbrales=nueva.hash_umbrales,
                 hash_precios=nueva.hash_precios,
                 iniciada_en=hora_utc_sin_zona(nueva.iniciada_en),
-                terminada_en=None,
-                etapas=(),
-                precios_fecha=None,
+                precios_fecha=nueva.precios_fecha,
+                parametros=dict(nueva.parametros),
             )
             self._ejecuciones[ejecucion.id] = ejecucion
             return ejecucion.id
 
-    def actualizar_resumen(
-        self, ejecucion_id: UUID, etapas: Sequence[ResumenEtapa], terminada_en: datetime | None
-    ) -> None:
+    def buscar(
+        self,
+        ambito: Ambito,
+        ambito_id: UUID,
+        version_ambito: int,
+        *,
+        tipo_propietario: TipoPropietario,
+        owner_id: OwnerId,
+    ) -> Ejecucion | None:
         with self._cerrojo:
-            actual = self._ejecuciones[ejecucion_id]
-            hora = hora_utc_sin_zona(terminada_en) if terminada_en is not None else None
-            self._ejecuciones[ejecucion_id] = replace(actual, etapas=tuple(etapas), terminada_en=hora)
+            return next(
+                (
+                    e
+                    for e in self._ejecuciones.values()
+                    if (e.ambito, e.ambito_id, e.version_ambito, e.tipo_propietario, e.owner_id)
+                    == (ambito, ambito_id, version_ambito, tipo_propietario, owner_id)
+                ),
+                None,
+            )
 
-    def registrar_llamada(self, llamada: LlamadaModelo, *, precios_fecha: str | None) -> None:
+    def registrar_llamada(self, llamada: LlamadaModelo) -> None:
         with self._cerrojo:
-            actual = self._ejecuciones[llamada.ejecucion_id]
+            if llamada.ejecucion_id not in self._ejecuciones:
+                raise KeyError(llamada.ejecucion_id)  # como la clave foránea de la tabla
             self._llamadas.append(replace(llamada, creada_en=hora_utc_sin_zona(llamada.creada_en)))
-            if actual.precios_fecha is None and precios_fecha is not None:
-                self._ejecuciones[actual.id] = replace(actual, precios_fecha=precios_fecha)
 
     def obtener(self, ejecucion_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId) -> Ejecucion | None:
         with self._cerrojo:

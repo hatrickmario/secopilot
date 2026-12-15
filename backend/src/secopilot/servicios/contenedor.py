@@ -53,6 +53,11 @@ def _ahora_utc() -> datetime:
     return datetime.now(UTC)
 
 
+def directorio_de_prompts(config: Config) -> Path:
+    """`SECOPILOT_PROMPTS_DIR`, resuelto contra el directorio actual si es relativo."""
+    return config.prompts_dir if config.prompts_dir.is_absolute() else Path.cwd() / config.prompts_dir
+
+
 def crear_cliente_secop(config: Config) -> ClienteSecop:
     """El cliente de SECOP II que dice `SECOPILOT_CLIENTE_SECOP`: `real` (datos.gov.co) o `reproducir` (grabaciones)."""
     if config.cliente_secop == "reproducir":
@@ -147,8 +152,13 @@ class Contenedor:
         )
 
     @classmethod
-    def desde_config(cls, config: Config | None = None) -> "Contenedor":
-        """Almacenes de `persistencia` sobre MariaDB (`SECOPILOT_BASE_DATOS_URL`). No conecta hasta la primera consulta."""
+    def desde_config(
+        cls, config: Config | None = None, *, tracer_provider: TracerProvider | None = None
+    ) -> "Contenedor":
+        """Almacenes de `persistencia` sobre MariaDB (`SECOPILOT_BASE_DATOS_URL`). No conecta hasta la primera consulta.
+
+        `tracer_provider` es el de los spans del worker; sin él se usa el global.
+        """
         config = config or Config()
         fabrica = crear_fabrica(crear_motor(config.base_datos_url))
         return cls(
@@ -159,10 +169,9 @@ class Contenedor:
             cargar_umbrales(),
             ejecuciones=AlmacenEjecucionesSql(fabrica),
             cliente_modelo=crear_cliente_modelo(config),
+            tracer_provider=tracer_provider,
             commit=config.commit,
-            directorio_prompts=config.prompts_dir
-            if config.prompts_dir.is_absolute()
-            else Path.cwd() / config.prompts_dir,
+            directorio_prompts=directorio_de_prompts(config),
         )
 
     def cerrar(self) -> None:

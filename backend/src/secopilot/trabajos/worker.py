@@ -4,22 +4,30 @@ Cada trabajo pasa por reclamar, procesar (sin transacción abierta) y cerrar. Un
 """
 
 import logging
+import os
 import signal
 import threading
+from collections.abc import Callable, Mapping
 from uuid import UUID
 
 from opentelemetry import trace
 from opentelemetry.context import Context
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SpanExporter
 from opentelemetry.trace import Link, StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
+from secopilot.config import Config
+from secopilot.contrato.huellas import huella_prompts
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, Trabajo
 from secopilot.ia.modelo import FalloModelo
-from secopilot.servicios.contenedor import Contenedor
-from secopilot.servicios.ejecuciones import abrir_ejecucion, actualizar_ejecucion
+from secopilot.servicios.contenedor import Contenedor, directorio_de_prompts
+from secopilot.servicios.ejecuciones import ejecucion_del_trabajo
 from secopilot.trabajos import cola
 from secopilot.trabajos.etapas import Contexto
 from secopilot.trabajos.registro import ClienteRegistrado
+from secopilot.trabajos.trazas import crear_proveedor_de_trazas
 
 registro = logging.getLogger(__name__)
 
@@ -74,11 +82,18 @@ def _atributos(contenedor: Contenedor, trabajo: Trabajo) -> dict[str, str | int]
     return atributos
 
 
-def _correr(
-    contenedor: Contenedor, trabajo: Trabajo, contexto: Contexto
-) -> tuple[EstadoTrabajo, str | None, tuple[str, str] | None]:
-    """Corre la función de la etapa. Devuelve el estado, la causa del trabajo y, si falló, (clase, causa) para el span."""
+def _correr(contenedor: Contenedor, trabajo: Trabajo) -> tuple[EstadoTrabajo, str | None, tuple[str, str] | None]:
+    """Busca la ejecución y corre la función de la etapa.
+
+    Devuelve el estado, la causa del trabajo y, si falló, (clase, causa) para el span. Todo lo que lanza, también
+    encontrar la ejecución, se trata como un error del trabajo: nunca deja el trabajo `en_curso` sin cerrar.
+    """
     try:
+        ejecucion_id = ejecucion_del_trabajo(contenedor, trabajo)
+        modelo = ClienteRegistrado(
+            contenedor.cliente_modelo, contenedor.ejecuciones, ejecucion_id, trabajo.id, contenedor.reloj
+        )
+        contexto = Contexto(contenedor, trabajo, contenedor.tracer, modelo, ejecucion_id)
         contenedor.etapas.funcion(trabajo.etapa)(contexto, trabajo)
     except FalloModelo as fallo:
         causa = f"modelo:{fallo.causa}"
@@ -96,11 +111,6 @@ def _ejecutar(contenedor: Contenedor, trabajo: Trabajo) -> tuple[EstadoTrabajo, 
 
     La causa nunca lleva el mensaje del error, ni el span: no se usa `record_exception` (ADR-009 §3.3).
     """
-    ejecucion_id = abrir_ejecucion(contenedor, trabajo)
-    modelo = ClienteRegistrado(
-        contenedor.cliente_modelo, contenedor.ejecuciones, ejecucion_id, trabajo.id, contenedor.reloj
-    )
-    contexto = Contexto(contenedor, trabajo, contenedor.tracer, modelo, ejecucion_id)
     with contenedor.tracer.start_as_current_span(
         f"trabajo {trabajo.etapa.value}",
         context=Context(),  # sin padre: cada ejecución del trabajo es su propia traza
@@ -109,7 +119,7 @@ def _ejecutar(contenedor: Contenedor, trabajo: Trabajo) -> tuple[EstadoTrabajo, 
         record_exception=False,
         set_status_on_exception=False,
     ) as span:
-        estado, causa, error = _correr(contenedor, trabajo, contexto)
+        estado, causa, error = _correr(contenedor, trabajo)
         if error is not None:
             span.set_attribute("error.type", error[0])
             span.set_status(StatusCode.ERROR, error[1])
@@ -130,9 +140,7 @@ def procesar_siguiente(
         en_curso.agregar(trabajo.token_reclamo)
     try:
         estado, causa = _ejecutar(contenedor, trabajo)
-        if cola.cerrar(contenedor, trabajo, estado, causa):
-            actualizar_ejecucion(contenedor, trabajo)
-        else:
+        if not cola.cerrar(contenedor, trabajo, estado, causa):
             registro.warning("trabajo %s reencolado mientras se ejecutaba: resultado descartado", trabajo.id)
     finally:
         if en_curso is not None:
@@ -182,12 +190,43 @@ def ejecutar(contenedor: Contenedor, parar: threading.Event) -> None:
         hilo.join()
 
 
+def preparar_worker(
+    config: Config | None = None,
+    *,
+    variables: Mapping[str, str] | None = None,
+    crear_exportador: Callable[[], SpanExporter] = OTLPSpanExporter,
+) -> tuple[Contenedor, TracerProvider | None]:
+    """El contenedor del worker y, si `OTEL_TRACES_EXPORTER=otlp`, el `TracerProvider` que usa para sus spans.
+
+    El recurso lleva `service.version` = `SECOPILOT_COMMIT` y `deployment.environment.name` = `SECOPILOT_ENTORNO`
+    (por defecto `desarrollo`), según ADR-009 §3.1 y §4.2.
+    """
+    config = config or Config()
+    entorno = os.environ if variables is None else variables
+    proveedor = crear_proveedor_de_trazas(
+        version=config.commit,
+        entorno=entorno.get("SECOPILOT_ENTORNO", "desarrollo"),
+        huella_prompts=huella_prompts(directorio_de_prompts(config)),
+        variables=entorno,
+        crear_exportador=crear_exportador,
+    )
+    return Contenedor.desde_config(config, tracer_provider=proveedor), proveedor
+
+
 def main() -> None:  # pragma: no cover - arranque del proceso, probado en G2
     logging.basicConfig(level=logging.INFO)
     parar = threading.Event()
     for senal in (signal.SIGINT, signal.SIGTERM):
         signal.signal(senal, lambda *_: parar.set())
-    ejecutar(Contenedor.desde_config(), parar)
+    contenedor, proveedor = preparar_worker()
+    if proveedor is not None:
+        trace.set_tracer_provider(proveedor)  # también los spans `llamada modelo` de `ia`, que usan el global
+    try:
+        ejecutar(contenedor, parar)
+    finally:
+        contenedor.cerrar()
+        if proveedor is not None:
+            proveedor.shutdown()  # vacía el lote pendiente antes de salir
 
 
 if __name__ == "__main__":  # pragma: no cover

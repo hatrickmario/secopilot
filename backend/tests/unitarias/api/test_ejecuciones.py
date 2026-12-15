@@ -73,7 +73,9 @@ def test_la_ejecucion_se_lee_por_su_licitacion() -> None:
             "fallidos": 0,
         }
     ]
-    assert (cuerpo["parametros"], cuerpo["modelos"], cuerpo["coste_usd"]) == ({}, [], None)
+    assert (cuerpo["modelos"], cuerpo["coste_usd"]) == ([], 0.0)
+    assert set(cuerpo["parametros"]) == {"hash_umbrales", "hash_precios", "umbrales"}
+    assert cuerpo["parametros"]["umbrales"]["intentos_max"] == contenedor.umbrales.intentos_max
     assert cuerpo["fin"] is not None
     assert cuerpo["inicio"].endswith(("Z", "+00:00"))
 

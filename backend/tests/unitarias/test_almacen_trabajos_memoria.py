@@ -5,6 +5,7 @@ Las pruebas de `contrato_*` no saben qué implementación reciben: G2 puede repe
 
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
@@ -106,6 +107,24 @@ def contrato_listar_ambito_aisla_por_propietario_y_tipo(almacen: AlmacenTrabajos
     assert listar(TipoPropietario.administracion, OTRO_OWNER) == []  # otro propietario del mismo ámbito
     assert listar(TipoPropietario.empresa, OWNER) == []  # mismo `owner_id`, otro tipo de propietario
     assert listar(TipoPropietario.administracion, OWNER, Ambito.postulacion) == []  # otro ámbito
+
+
+def contrato_listar_version_da_los_de_esa_version_del_tipo_sin_mirar_el_owner(
+    almacen: AlmacenTrabajos, reloj: Reloj
+) -> None:
+    v1 = _encolar(almacen, reloj, _nuevo())
+    v1_otro_owner = _encolar(almacen, reloj, _nuevo(owner=OTRO_OWNER))
+    v2 = _encolar(almacen, reloj, replace(_nuevo(), version_ambito=2))
+    de_empresa = replace(_nuevo(), tipo_propietario=TipoPropietario.empresa)
+    _encolar(almacen, reloj, de_empresa)
+
+    def listar(version: int, tipo: TipoPropietario = TipoPropietario.administracion) -> list[UUID]:
+        return [t.id for t in almacen.listar_version(Ambito.licitacion, AMBITO_ID, version, tipo_propietario=tipo)]
+
+    assert listar(1) == [v1, v1_otro_owner]
+    assert listar(2) == [v2]
+    assert listar(3) == []
+    assert len(listar(1, TipoPropietario.empresa)) == 1
 
 
 def contrato_reclamar(almacen: AlmacenTrabajos, reloj: Reloj) -> None:
@@ -231,6 +250,7 @@ CONTRATOS = [
     contrato_la_huella_distingue_la_version,
     contrato_listar_ambito_filtra_y_ordena,
     contrato_listar_ambito_aisla_por_propietario_y_tipo,
+    contrato_listar_version_da_los_de_esa_version_del_tipo_sin_mirar_el_owner,
     contrato_reclamar,
     contrato_cerrar_exige_el_token,
     contrato_cerrar_siguiente_ya_encolada,

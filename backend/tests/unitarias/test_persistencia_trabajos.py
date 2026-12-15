@@ -137,6 +137,19 @@ def test_listar_ambito_filtra_por_tipo_y_por_propietario() -> None:
     assert "ORDER BY trabajos.creado_en, trabajos.id" in sql
 
 
+def test_listar_version_filtra_la_version_en_la_consulta_y_no_el_owner() -> None:
+    sesion = _SesionQueDevuelve(None)
+    almacen = AlmacenTrabajosSql(_Fabrica(sesion), lambda: AHORA)  # type: ignore[arg-type]
+
+    assert almacen.listar_version(Ambito.licitacion, uuid4(), 2, tipo_propietario=TipoPropietario.administracion) == []
+
+    sql = _sql(sesion.consultas[0])
+    for condicion in ("ambito =", "ambito_id =", "version_ambito =", "tipo_propietario ="):
+        assert f"trabajos.{condicion}" in sql
+    assert "trabajos.owner_id =" not in sql
+    assert "ORDER BY trabajos.creado_en, trabajos.id" in sql
+
+
 def test_el_propietario_es_obligatorio_y_de_palabra_clave() -> None:
     parametros = inspect.signature(AlmacenTrabajosSql.listar_ambito).parameters
 

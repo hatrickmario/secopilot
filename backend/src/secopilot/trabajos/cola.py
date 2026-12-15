@@ -57,9 +57,10 @@ def encolar(
         version_ambito=version_ambito,
         traceparent=traceparent,
     )
-    trabajo_id = contenedor.trabajos.encolar(nuevo)
-    abrir_ejecucion(contenedor, nuevo)  # idempotente: solo el primer trabajo de la versión la abre
-    return trabajo_id
+    abrir_ejecucion(
+        contenedor, nuevo
+    )  # idempotente: solo el primer trabajo de la versión la abre; antes, por si es ajena
+    return contenedor.trabajos.encolar(nuevo)
 
 
 @acceso_global
