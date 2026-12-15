@@ -1,6 +1,8 @@
 """Servicio de sesiones, dependencias de perfil, errores RFC 9457 y `crear_cuenta`, con reloj inyectado."""
 
+import hashlib
 import warnings
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -108,25 +110,26 @@ def test_sin_token_no_hay_sesion(contenedor: Contenedor) -> None:
     assert contenedor.sesiones.resolver("") is None
 
 
+def test_un_token_desconocido_no_es_sesion(contenedor: Contenedor) -> None:
+    assert contenedor.sesiones.resolver("no-lo-emitimos") is None
+
+
 def test_el_token_no_se_guarda_en_claro(contenedor: Contenedor) -> None:
     resultado = contenedor.sesiones.iniciar("admin", "SINT-admin")
     assert resultado is not None
 
-    from sqlalchemy import text
-
-    with contenedor.motor.connect() as conexion:
-        guardado = conexion.execute(text("select token_hash from sesiones")).scalar_one()
-    assert guardado != resultado[0]
-    assert len(guardado) == 64
+    assert contenedor.almacen_cuentas.sesion_por_token(resultado[0]) is None
+    guardada = contenedor.almacen_cuentas.sesion_por_token(hashlib.sha256(resultado[0].encode()).hexdigest())
+    assert guardada is not None
+    assert len(guardada.token_hash) == 64
 
 
 def test_una_cuenta_inactiva_no_inicia_sesion_ni_conserva_la_sesion(contenedor: Contenedor) -> None:
-    from sqlalchemy import text
-
     resultado = contenedor.sesiones.iniciar("SINT-A", "SINT-a")
     assert resultado is not None
-    with contenedor.motor.begin() as conexion:
-        conexion.execute(text("update cuentas set activa = 0"))
+    cuenta = contenedor.almacen_cuentas.cuenta_por_usuario("SINT-A")
+    assert cuenta is not None
+    contenedor.almacen_cuentas.guardar_cuenta(replace(cuenta, activa=False))
 
     assert contenedor.sesiones.resolver(resultado[0]) is None
     assert contenedor.sesiones.iniciar("SINT-A", "SINT-a") is None
@@ -154,12 +157,21 @@ def test_perfil_y_empresa_deben_ser_coherentes(contenedor: Contenedor) -> None:
         contenedor.crear_cuenta("SINT-C", "SINT-x", "empresa")
 
 
+def test_el_usuario_distingue_mayusculas(contenedor: Contenedor) -> None:
+    assert contenedor.sesiones.iniciar("ADMIN", "SINT-admin") is None
+    contenedor.crear_cuenta("ADMIN", "SINT-otra", "administracion")
+    assert contenedor.sesiones.iniciar("ADMIN", "SINT-admin") is None
+    assert contenedor.sesiones.iniciar("admin", "SINT-admin") is not None
+
+
 def test_desde_config_no_conecta() -> None:
     from secopilot.config import Config
+    from secopilot.persistencia.cuentas import AlmacenCuentasSql
 
-    contenedor = Contenedor.desde_config(Config(base_datos_url="sqlite://"))
+    config = Config(base_datos_url="mariadb+pymysql://u:p@127.0.0.1:3306/x")  # no se conecta hasta la primera consulta
+    contenedor = Contenedor.desde_config(config)
 
-    assert contenedor.sesiones is not None
+    assert isinstance(contenedor.almacen_cuentas, AlmacenCuentasSql)
 
 
 # --- perfiles: rutas de prueba con la misma dependencia de producción -------------------------------------------

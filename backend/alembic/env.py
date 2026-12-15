@@ -1,4 +1,4 @@
-"""Entorno de Alembic: modelos de `secopilot.persistencia` y URL de `Config` (o la de `alembic.ini`)."""
+"""Entorno de Alembic: todos los modelos de `secopilot.persistencia` y la URL de `Config` (o la de `alembic.ini`)."""
 
 from logging.config import fileConfig
 
@@ -6,12 +6,13 @@ from sqlalchemy import create_engine
 
 from alembic import context
 from secopilot.config import Config
-from secopilot.persistencia.cuentas import Base
+from secopilot.persistencia.base import Base, importar_modelos
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
+importar_modelos()  # cada módulo de `persistencia` registra sus tablas en `Base.metadata`
 target_metadata = Base.metadata
 
 

@@ -3,29 +3,27 @@
 import hashlib
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
-
 from secopilot.contrato.sesion import Cuenta
 from secopilot.dominio.cuentas import (
-    HASH_FICTICIO,
+    CuentaExistente,
     Perfil,
+    RegistroCuenta,
+    RegistroSesion,
     comprobar_cuenta,
+    hash_ficticio,
     hashear_clave,
     sesion_vigente,
     verificar_clave,
 )
-from secopilot.persistencia.cuentas import AlmacenCuentas, CuentaFila, SesionFila
+from secopilot.servicios.puertos import AlmacenCuentas
 
 Reloj = Callable[[], datetime]
 
-
-class CuentaExistente(Exception):
-    """Ya hay una cuenta con ese usuario o esa empresa."""
+__all__ = ["CuentaExistente", "Reloj", "ServicioSesiones", "SesionActual"]
 
 
 @dataclass(frozen=True)
@@ -40,15 +38,15 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _a_cuenta(fila: CuentaFila) -> Cuenta:
-    return Cuenta(usuario=fila.usuario, perfil=Perfil(fila.perfil), empresa_id=fila.empresa_id)
+def _a_cuenta(registro: RegistroCuenta) -> Cuenta:
+    return Cuenta(usuario=registro.usuario, perfil=registro.perfil, empresa_id=registro.empresa_id)
 
 
 class ServicioSesiones:
     """Crea cuentas, inicia y cierra sesiones y resuelve la cookie de cada petición."""
 
-    def __init__(self, fabrica: sessionmaker[Session], reloj: Reloj, inactividad_h: int, maxima_h: int) -> None:
-        self._fabrica = fabrica
+    def __init__(self, almacen: AlmacenCuentas, reloj: Reloj, inactividad_h: int, maxima_h: int) -> None:
+        self._almacen = almacen
         self._reloj = reloj
         self._inactividad = timedelta(hours=inactividad_h)
         self._maxima = timedelta(hours=maxima_h)
@@ -59,7 +57,7 @@ class ServicioSesiones:
         return int(self._maxima.total_seconds())
 
     def _ahora(self) -> datetime:
-        """Hora UTC sin zona: así se guarda y se compara, igual en MariaDB y en SQLite."""
+        """Hora UTC sin zona: así se guarda y se compara, porque MariaDB `DATETIME` no guarda la zona."""
         ahora = self._reloj()
         return ahora.astimezone(UTC).replace(tzinfo=None) if ahora.tzinfo else ahora
 
@@ -68,70 +66,63 @@ class ServicioSesiones:
     ) -> Cuenta:
         """Crea la cuenta; con `actualizar`, si existe le cambia la clave, el perfil y la empresa."""
         comprobar_cuenta(perfil, empresa_id)
-        try:
-            with self._fabrica.begin() as sesion:
-                almacen = AlmacenCuentas(sesion)
-                fila = almacen.cuenta_por_usuario(usuario)
-                if fila is not None and not actualizar:
-                    raise CuentaExistente(usuario)
-                if fila is None:
-                    fila = CuentaFila(id=uuid4(), usuario=usuario)
-                fila.clave_hash = hashear_clave(clave)
-                fila.perfil = perfil.value
-                fila.empresa_id = empresa_id
-                fila.activa = True
-                almacen.guardar_cuenta(fila)
-                return _a_cuenta(fila)
-        except IntegrityError as error:
-            raise CuentaExistente(usuario) from error
+        existente = self._almacen.cuenta_por_usuario(usuario)
+        if existente is not None and not actualizar:
+            raise CuentaExistente(usuario)
+        registro = RegistroCuenta(
+            id=existente.id if existente else uuid4(),
+            usuario=usuario,
+            clave_hash=hashear_clave(clave),
+            perfil=perfil,
+            empresa_id=empresa_id,
+            activa=True,
+        )
+        self._almacen.guardar_cuenta(registro)
+        return _a_cuenta(registro)
 
     def iniciar(self, usuario: str, clave: str) -> tuple[str, Cuenta] | None:
         """Devuelve el token nuevo y la cuenta, o `None`. Con un usuario inexistente también se calcula scrypt."""
-        with self._fabrica.begin() as sesion:
-            almacen = AlmacenCuentas(sesion)
-            fila = almacen.cuenta_por_usuario(usuario)
-            valida = verificar_clave(clave, fila.clave_hash if fila else HASH_FICTICIO)
-            if fila is None or not valida or not fila.activa:
-                return None
-            token = secrets.token_urlsafe(32)
-            ahora = self._ahora()
-            almacen.guardar_sesion(
-                SesionFila(
-                    token_hash=_hash_token(token),
-                    cuenta_id=fila.id,
-                    creada_en=ahora,
-                    ultimo_uso_en=ahora,
-                    expira_en=ahora + self._maxima,
-                )
+        cuenta = self._almacen.cuenta_por_usuario(usuario)
+        valida = verificar_clave(clave, cuenta.clave_hash if cuenta else hash_ficticio())
+        if cuenta is None or not valida or not cuenta.activa:
+            return None
+        token = secrets.token_urlsafe(32)
+        ahora = self._ahora()
+        self._almacen.guardar_sesion(
+            RegistroSesion(
+                token_hash=_hash_token(token),
+                cuenta_id=cuenta.id,
+                creada_en=ahora,
+                ultimo_uso_en=ahora,
+                expira_en=ahora + self._maxima,
+                cerrada_en=None,
             )
-            return token, _a_cuenta(fila)
+        )
+        return token, _a_cuenta(cuenta)
 
     def resolver(self, token: str | None) -> SesionActual | None:
         """La sesión vigente de ese token, con el último uso actualizado; `None` si no existe o no vigente."""
         if not token:
             return None
-        with self._fabrica.begin() as sesion:
-            almacen = AlmacenCuentas(sesion)
-            fila = almacen.sesion_por_token(_hash_token(token))
-            if fila is None:
-                return None
-            ahora = self._ahora()
-            vigente = sesion_vigente(
-                ahora=ahora,
-                ultimo_uso_en=fila.ultimo_uso_en,
-                expira_en=fila.expira_en,
-                cerrada_en=fila.cerrada_en,
-                inactividad=self._inactividad,
-            )
-            cuenta = almacen.cuenta_por_id(fila.cuenta_id)
-            if not vigente or cuenta is None or not cuenta.activa:
-                return None
-            fila.ultimo_uso_en = ahora
-            return SesionActual(_a_cuenta(cuenta), fila.token_hash)
+        sesion = self._almacen.sesion_por_token(_hash_token(token))
+        if sesion is None:
+            return None
+        ahora = self._ahora()
+        vigente = sesion_vigente(
+            ahora=ahora,
+            ultimo_uso_en=sesion.ultimo_uso_en,
+            expira_en=sesion.expira_en,
+            cerrada_en=sesion.cerrada_en,
+            inactividad=self._inactividad,
+        )
+        cuenta = self._almacen.cuenta_por_id(sesion.cuenta_id)
+        if not vigente or cuenta is None or not cuenta.activa:
+            return None
+        self._almacen.guardar_sesion(replace(sesion, ultimo_uso_en=ahora))
+        return SesionActual(_a_cuenta(cuenta), sesion.token_hash)
 
     def cerrar(self, token_hash: str) -> None:
         """Marca `cerrada_en`."""
-        with self._fabrica.begin() as sesion:
-            fila = AlmacenCuentas(sesion).sesion_por_token(token_hash)
-            if fila is not None and fila.cerrada_en is None:
-                fila.cerrada_en = self._ahora()
+        sesion = self._almacen.sesion_por_token(token_hash)
+        if sesion is not None and sesion.cerrada_en is None:
+            self._almacen.guardar_sesion(replace(sesion, cerrada_en=self._ahora()))
