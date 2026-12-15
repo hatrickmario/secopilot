@@ -75,3 +75,11 @@ def test_env_py_importa_los_modelos_con_importar_modelos() -> None:
     texto = (BACKEND / "alembic" / "env.py").read_text()
 
     assert "importar_modelos()" in texto
+
+
+def test_al_bajar_no_se_borra_el_indice_de_la_clave_foranea_antes_de_la_tabla() -> None:
+    """MariaDB rechaza `DROP INDEX` si lo necesita una clave foránea (error 1553): el índice cae con la tabla."""
+    ddl = _ddl("0001:base", bajar=True)
+
+    assert "DROP INDEX ix_sesiones_cuenta_id" not in ddl
+    assert ddl.index("DROP TABLE sesiones") < ddl.index("DROP TABLE cuentas")
