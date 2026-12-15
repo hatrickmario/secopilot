@@ -86,11 +86,42 @@ Una a una; la respuesta queda aquí.
 | P3 | ¿Qué mide S1-14 sin `piloto/gold.json` (B1)? | **B1: gold opcional** (MJ, 15-dic), con una condición: la precisión y el recall de extracción se siguen midiendo a medida que avanza la anotación. `make eval` los calcula siempre que exista gold para un tramo (el del piloto, o los de S2-11 en adelante) y, si no lo hay, da los recuentos, la validación por agente y la coincidencia entre dos ejecuciones, y dice en el informe que falta el gold. S0-08 sale de los bloqueantes de S1-14 |
 | P4 | ¿Se dividen así las cuatro historias de 13 puntos? | **Sí, las cuatro** (MJ, 15-dic). S1-09a (EBI-94, carga y lectura, 5) y S1-09b ([EBI-131](https://linear.app/ebis-lab/issue/EBI-131), indexación, 8, IA); S1-11a (EBI-98, confirmar y política de estado sin modelo, 5) y S1-11b ([EBI-132](https://linear.app/ebis-lab/issue/EBI-132), valoración con el modelo, 8, IA); S1-12a (EBI-100, cola, worker y avance, 8) y S1-12b ([EBI-133](https://linear.app/ebis-lab/issue/EBI-133), registro, trazas y `make humo`, 5); S1-13a (EBI-113, proyecto, sesión y administración, 8) y S1-13b ([EBI-134](https://linear.app/ebis-lab/issue/EBI-134), empresa, 5). Los criterios se reparten sin cambiar ninguno; las relaciones de bloqueo están en Linear |
 | P5 | ¿Qué herramientas de prueba usa el frontend (criterio de S1-01)? | **Vitest y Playwright** (MJ, 15-dic). Versiones con la regla del ADR-008 (última estable publicada hasta el 8-dic, consultada en npm el 15-dic): react y react-dom 19.3.1, vite 8.4.1, @vitejs/plugin-react 6.3.1, typescript 7.0.2; vitest 5.1.2, @testing-library/react 16.3.3, @testing-library/user-event 14.6.14, jsdom 31.0.1; @playwright/test 1.65.2. Las fija S1-13a en `frontend/package-lock.json`. El e2e de navegador no entra en la CI en este sprint |
+| P6 | ¿Puede el sprint usar los informes de evaluación de las entidades (`3-Evaluacion*/`)? | **No** (MJ, 15-dic). Ninguna historia ni comprobación local del Sprint 1 los lee |
 
-## 4. Lotes (paso 8)
+## 4. Diseño común (paso 5)
+
+Lo que comparten varias historias. Cada change lo cita en su `design.md` y no lo redefine.
+
+- **Aplicación y dependencias.** `secopilot.api.app.crear_app(contenedor: Contenedor | None = None)`. `Contenedor`
+  vive en `secopilot.servicios.contenedor` y reúne los repositorios, el almacén de objetos, el cliente de la fuente
+  de SECOP II, el cliente del modelo y el embebedor. `Contenedor.en_memoria()` da implementaciones en memoria y
+  deterministas para G1; `Contenedor.desde_config()` las reales. Lo crea S1-02 y cada historia añade sus piezas.
+- **Cola en las pruebas de aceptación.** `secopilot.trabajos.worker.drenar(contenedor) -> int` ejecuta en el mismo
+  hilo todos los trabajos pendientes hasta vaciar la cola y devuelve cuántos ejecutó. Lo crea S1-12a. Las pruebas de
+  G1 lo llaman después de la petición que encola; el worker real corre en G2 y G3.
+- **Clientes de prueba.** `backend/tests/aceptacion/conftest.py` (no protegido) da los fixtures `contenedor`,
+  `cliente_anonimo`, `cliente_admin`, `cliente_sint_a` y `cliente_sint_b`, con la sesión iniciada y la cabecera
+  `X-Requested-With: secopilot-web`. Lo crea el tester de S1-02; los demás testers lo amplían.
+- **Fuente de SECOP II.** `ClienteSecop` (`Protocol`) en `secopilot.persistencia.secop`, con `ClienteSecopReal`
+  (httpx contra datos.gov.co, regla `urlproceso.url` contiene el código, de S0-07) y `ClienteSecopReproductor`
+  (lee `backend/tests/grabaciones/secop/<codigo>.json`). Se elige con `SECOPILOT_CLIENTE_SECOP`. Va en
+  `persistencia` porque es una fuente de datos externa, como S3 y Qdrant, y así no cae en `lectores/**`, que
+  pediría HITL-4 sin tocar la IA.
+- **Migraciones.** Una por historia, en `backend/alembic/versions/`, numeradas por orden del lote. S1-02 crea la
+  configuración de Alembic.
+- **Errores.** RFC 9457 (`application/problem+json`) con `type` = `https://secopilot.local/problemas/<codigo>`, desde
+  S1-02. Cada historia declara sus códigos en `design.md`.
+- **Umbrales.** `prompts/umbrales.yaml` con los valores de ADR-008 §3.12 y §3.8 lo crea S1-16, la primera historia
+  del lote. Las demás solo lo leen.
+- **Fábricas `SINT-`.** `backend/tests/fabricas/pdf.py` (reportlab y Pillow) la crea S1-04 con `SINT-pliego.pdf`
+  mínimo; S1-05 añade la tabla y la página sin texto; S1-06 fija el texto de los dos requisitos de S1-11b; S1-09a
+  añade los certificados de `SINT-A`. reportlab 5.1.3 y Pillow 13.0.0 entran como dependencias de desarrollo en
+  S1-04 (ADR-008 §3.13).
+
+## 5. Lotes (paso 8)
 
 Pendiente.
 
-## 5. DoR por issue (paso 9)
+## 6. DoR por issue (paso 9)
 
 Pendiente.
