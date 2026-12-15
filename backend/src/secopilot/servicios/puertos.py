@@ -4,12 +4,13 @@ Cada puerto es un `Protocol`. G1 prueba los servicios con la implementación en 
 vive en `persistencia`. Los puertos solo hablan con tipos de `dominio`, nunca con filas de SQLAlchemy.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from datetime import datetime
-from typing import Protocol
+from typing import BinaryIO, Protocol
 from uuid import UUID
 
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
+from secopilot.dominio.documentos import Documento
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion, ResumenEtapa
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
@@ -170,4 +171,36 @@ class AlmacenEjecuciones(Protocol):
         self, ejecucion_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
     ) -> list[LlamadaModelo]:
         """Las llamadas de la ejecución de ese propietario, por orden de registro."""
+        ...
+
+
+class RepositorioDocumentos(Protocol):
+    """Documentos adjuntos a una licitación (tabla de producto, ADR-008 §3.4): toda operación filtra por `owner_id`."""
+
+    def crear(self, documento: Documento, *, owner_id: OwnerId) -> None:
+        """Guarda el documento. Lanza `DocumentoExistente` si la licitación ya tiene esa huella."""
+        ...
+
+    def obtener(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> Documento | None:
+        """El documento de esa licitación y ese propietario, o `None`."""
+        ...
+
+    def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
+        """Los documentos de la licitación de ese propietario, por orden de creación."""
+        ...
+
+
+class AlmacenObjetos(Protocol):
+    """Originales en el almacenamiento de objetos (ADR-001). La clave debe colgar del prefijo del propietario."""
+
+    def guardar(self, clave: str, contenido: BinaryIO, *, owner_id: OwnerId) -> None:
+        """Guarda el objeto tal cual, leyendo `contenido` desde su posición actual."""
+        ...
+
+    def abrir(self, clave: str, *, owner_id: OwnerId) -> Iterator[bytes] | None:
+        """Los bytes del objeto por trozos, o `None` si no existe."""
+        ...
+
+    def eliminar(self, clave: str, *, owner_id: OwnerId) -> None:
+        """Borra el objeto; si no existe, no hace nada."""
         ...

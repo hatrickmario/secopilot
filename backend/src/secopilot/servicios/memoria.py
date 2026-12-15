@@ -4,12 +4,14 @@ Reproducen las restricciones que da la base real (unicidad), para que lo que pas
 """
 
 import threading
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
+from typing import BinaryIO
 from uuid import UUID, uuid4
 
 from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
+from secopilot.dominio.documentos import ClaveAjena, Documento, DocumentoExistente, prefijo_objetos
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion, ResumenEtapa
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente
 from secopilot.dominio.trabajos import (
@@ -290,3 +292,57 @@ class AlmacenEjecucionesMemoria:
         with self._cerrojo:
             propias = [x for x in self._llamadas if x.ejecucion_id == ejecucion_id]
         return sorted(propias, key=lambda x: x.creada_en)  # estable: a igual hora, el orden de registro
+
+
+class DocumentoRepositorioMemoria:
+    """`RepositorioDocumentos` sobre una lista. Reproduce la unicidad de `(licitacion_id, huella_sha256)` de la tabla."""
+
+    def __init__(self) -> None:
+        self._cerrojo = threading.RLock()
+        self._documentos: list[tuple[OwnerId, Documento]] = []  # conserva el orden de creación
+
+    def crear(self, documento: Documento, *, owner_id: OwnerId) -> None:
+        with self._cerrojo:
+            if any(
+                propio.licitacion_id == documento.licitacion_id and propio.huella_sha256 == documento.huella_sha256
+                for _, propio in self._documentos
+            ):
+                raise DocumentoExistente(documento.huella_sha256)
+            self._documentos.append((owner_id, documento))
+
+    def obtener(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> Documento | None:
+        return next((x for x in self.listar(licitacion_id, owner_id=owner_id) if x.id == documento_id), None)
+
+    def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
+        with self._cerrojo:
+            propios = [x for dueno, x in self._documentos if dueno == owner_id and x.licitacion_id == licitacion_id]
+        return sorted(propios, key=lambda x: x.creado_en)  # estable: a igual hora, el orden de creación
+
+
+class AlmacenObjetosMemoria:
+    """`AlmacenObjetos` sobre un diccionario. Rechaza una clave ajena al propietario, como la implementación de S3."""
+
+    def __init__(self) -> None:
+        self._objetos: dict[str, bytes] = {}
+
+    @staticmethod
+    def _comprobar(clave: str, owner_id: OwnerId) -> None:
+        if not clave.startswith(prefijo_objetos(owner_id)):
+            raise ClaveAjena(clave)
+
+    def guardar(self, clave: str, contenido: BinaryIO, *, owner_id: OwnerId) -> None:
+        self._comprobar(clave, owner_id)
+        self._objetos[clave] = contenido.read()
+
+    def abrir(self, clave: str, *, owner_id: OwnerId) -> Iterator[bytes] | None:
+        self._comprobar(clave, owner_id)
+        datos = self._objetos.get(clave)
+        return iter([datos]) if datos is not None else None
+
+    def eliminar(self, clave: str, *, owner_id: OwnerId) -> None:
+        self._comprobar(clave, owner_id)
+        self._objetos.pop(clave, None)
+
+    def claves(self) -> set[str]:
+        """Las claves guardadas (para las pruebas)."""
+        return set(self._objetos)
