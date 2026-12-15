@@ -1,12 +1,12 @@
-"""Tabla `trabajos` y su almacén (ADR-008 §3.7).
+"""Tabla `trabajos` y su almacén sobre MariaDB (ADR-008 §3.7).
 
-Cada método abre su propia transacción corta: nunca hay una abierta mientras un trabajo se procesa. El almacén se llama
-`AlmacenTrabajos` y no `...Repositorio` porque la cola opera sobre todos los propietarios (`@acceso_global`, §3.4) y
-los filtra por ellos solo cuando el llamador lo pide.
+Implementa `AlmacenTrabajos` (`servicios.puertos`). Cada método abre su propia transacción corta: nunca hay una abierta
+mientras un trabajo se procesa. El almacén no se llama `...Repositorio` porque la cola opera sobre todos los
+propietarios (`@acceso_global`, §3.4) y los filtra por ellos solo cuando el llamador lo pide.
 """
 
 from collections.abc import Callable, Collection, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, Index, Integer, String, Uuid, select, update
@@ -20,9 +20,11 @@ from secopilot.dominio.trabajos import (
     NuevoTrabajo,
     TipoPropietario,
     Trabajo,
+    crear_trabajo,
+    hora_utc_sin_zona,
     huella_trabajo,
 )
-from secopilot.persistencia.cuentas import Base
+from secopilot.persistencia.base import Base
 
 Reloj = Callable[[], datetime]
 
@@ -57,7 +59,7 @@ class TrabajoFila(Base):
     actualizado_en: Mapped[datetime] = mapped_column(DateTime)
 
 
-def _a_trabajo(fila: TrabajoFila) -> Trabajo:
+def a_trabajo(fila: TrabajoFila) -> Trabajo:
     return Trabajo(
         id=fila.id,
         tipo_propietario=TipoPropietario(fila.tipo_propietario),
@@ -80,17 +82,39 @@ def _a_trabajo(fila: TrabajoFila) -> Trabajo:
     )
 
 
-class AlmacenTrabajos:
-    """Cola de trabajos sobre la tabla `trabajos`."""
+def a_fila_trabajo(trabajo: Trabajo) -> TrabajoFila:
+    return TrabajoFila(
+        id=trabajo.id,
+        tipo_propietario=trabajo.tipo_propietario.value,
+        owner_id=trabajo.owner_id,
+        ambito=trabajo.ambito.value,
+        ambito_id=trabajo.ambito_id,
+        version_ambito=trabajo.version_ambito,
+        etapa=trabajo.etapa.value,
+        unidad_id=trabajo.unidad_id,
+        version_prompt=trabajo.version_prompt,
+        estado=trabajo.estado.value,
+        intentos=trabajo.intentos,
+        token_reclamo=trabajo.token_reclamo,
+        latido=trabajo.latido,
+        huella_trabajo=trabajo.huella_trabajo,
+        causa_fallo=trabajo.causa_fallo,
+        traceparent=trabajo.traceparent,
+        creado_en=trabajo.creado_en,
+        actualizado_en=trabajo.actualizado_en,
+    )
+
+
+class AlmacenTrabajosSql:
+    """`AlmacenTrabajos` sobre la tabla `trabajos`. El reclamo usa `SELECT ... FOR UPDATE SKIP LOCKED`."""
 
     def __init__(self, fabrica: sessionmaker[Session], reloj: Reloj) -> None:
         self._fabrica = fabrica
         self._reloj = reloj
 
     def _ahora(self) -> datetime:
-        """Hora UTC sin zona: así se guarda y se compara, igual en MariaDB y en SQLite."""
-        ahora = self._reloj()
-        return ahora.astimezone(UTC).replace(tzinfo=None) if ahora.tzinfo else ahora
+        """Hora UTC sin zona: así se guarda y se compara (igual que `AlmacenTrabajosMemoria`)."""
+        return hora_utc_sin_zona(self._reloj())
 
     def _insertar(self, sesion: Session, nuevo: NuevoTrabajo) -> UUID:
         """Inserta el trabajo o devuelve el que ya tiene su huella."""
@@ -98,24 +122,7 @@ class AlmacenTrabajos:
         existente = sesion.execute(select(TrabajoFila.id).where(TrabajoFila.huella_trabajo == huella)).scalar()
         if existente is not None:
             return existente
-        ahora = self._ahora()
-        fila = TrabajoFila(
-            id=uuid4(),
-            tipo_propietario=nuevo.tipo_propietario.value,
-            owner_id=nuevo.owner_id,
-            ambito=nuevo.ambito.value,
-            ambito_id=nuevo.ambito_id,
-            version_ambito=nuevo.version_ambito,
-            etapa=nuevo.etapa.value,
-            unidad_id=nuevo.unidad_id,
-            version_prompt=nuevo.version_prompt,
-            estado=EstadoTrabajo.pendiente.value,
-            intentos=0,
-            huella_trabajo=huella,
-            traceparent=nuevo.traceparent,
-            creado_en=ahora,
-            actualizado_en=ahora,
-        )
+        fila = a_fila_trabajo(crear_trabajo(nuevo, uuid4(), self._ahora()))
         try:
             with sesion.begin_nested():
                 sesion.add(fila)
@@ -131,7 +138,7 @@ class AlmacenTrabajos:
     def obtener(self, trabajo_id: UUID) -> Trabajo | None:
         with self._fabrica() as sesion:
             fila = sesion.get(TrabajoFila, trabajo_id)
-            return _a_trabajo(fila) if fila is not None else None
+            return a_trabajo(fila) if fila is not None else None
 
     def listar_ambito(self, ambito: Ambito, ambito_id: UUID, *, owner_id: UUID | None = None) -> list[Trabajo]:
         """Los trabajos de un ámbito; con `owner_id`, solo los de ese propietario."""
@@ -140,7 +147,7 @@ class AlmacenTrabajos:
             consulta = consulta.where(TrabajoFila.owner_id == owner_id)
         with self._fabrica() as sesion:
             filas = sesion.execute(consulta.order_by(TrabajoFila.creado_en, TrabajoFila.id)).scalars()
-            return [_a_trabajo(fila) for fila in filas]
+            return [a_trabajo(fila) for fila in filas]
 
     def reclamar(self, etapas: Collection[Etapa]) -> Trabajo | None:
         """Toma el trabajo pendiente más antiguo de esas etapas: pasa a `en_curso`, suma un intento y recibe un token."""
@@ -166,7 +173,7 @@ class AlmacenTrabajos:
             fila.latido = ahora
             fila.actualizado_en = ahora
             sesion.flush()
-            return _a_trabajo(fila)
+            return a_trabajo(fila)
 
     def cerrar(
         self,

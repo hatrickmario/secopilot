@@ -1,14 +1,18 @@
 """Errores de la API en RFC 9457 (`application/problem+json`), con `type` = `https://secopilot.local/problemas/<codigo>`."""
 
+from collections.abc import Mapping
+from typing import Any
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from secopilot.contrato.sesion import Problema
+from secopilot.contrato.problema import Problema
 
 BASE_TIPO = "https://secopilot.local/problemas/"
 MEDIA_TYPE = "application/problem+json"
+REFERENCIA_PROBLEMA = {"$ref": "#/components/schemas/Problema"}
 
 
 class ProblemaError(Exception):
@@ -39,12 +43,38 @@ def ambito_no_encontrado() -> ProblemaError:
     return ProblemaError(404, "ambito-no-encontrado", "Ámbito no encontrado", "No hay trabajos para ese ámbito.")
 
 
-def _respuesta(problema: Problema) -> JSONResponse:
-    return JSONResponse(problema.model_dump(), status_code=problema.status, media_type=MEDIA_TYPE)
+def _respuesta(problema: Problema, headers: Mapping[str, str] | None = None) -> JSONResponse:
+    return JSONResponse(problema.model_dump(), status_code=problema.status, headers=headers, media_type=MEDIA_TYPE)
+
+
+def _a_problema(documento: dict[str, Any]) -> None:
+    """Pasa a `application/problem+json` con `Problema` las respuestas de error que FastAPI declara como JSON.
+
+    - Las respuestas que declaran `model=Problema` salen con la clave `application/json`: se renombra.
+    - La 422 que FastAPI añade sola (`HTTPValidationError`) se sustituye por la de `validacion`, que es la que de
+      verdad devuelve `registrar_errores`; `HTTPValidationError` y `ValidationError` salen de los esquemas.
+    Es idempotente.
+    """
+    esquemas = documento.setdefault("components", {}).setdefault("schemas", {})
+    esquemas.setdefault("Problema", Problema.model_json_schema(ref_template="#/components/schemas/{model}"))
+    for operaciones in documento.get("paths", {}).values():
+        for operacion in operaciones.values():
+            respuestas = operacion.get("responses", {})
+            if "422" in respuestas:
+                respuestas["422"] = {
+                    "description": "Petición inválida",
+                    "content": {MEDIA_TYPE: {"schema": REFERENCIA_PROBLEMA}},
+                }
+            for respuesta in respuestas.values():
+                contenido = respuesta.get("content", {})
+                if contenido.get("application/json", {}).get("schema") == REFERENCIA_PROBLEMA:
+                    contenido[MEDIA_TYPE] = contenido.pop("application/json")
+    for nombre in ("HTTPValidationError", "ValidationError"):
+        esquemas.pop(nombre, None)
 
 
 def registrar_errores(app: FastAPI) -> None:
-    """Todos los errores de la aplicación salen como problemas."""
+    """Todos los errores de la aplicación salen como problemas, y el OpenAPI los declara como tales."""
 
     @app.exception_handler(ProblemaError)
     async def _problema(_: Request, error: ProblemaError) -> JSONResponse:
@@ -59,7 +89,7 @@ def registrar_errores(app: FastAPI) -> None:
             status=error.status_code,
             detail=str(error.detail),
         )
-        return _respuesta(problema)
+        return _respuesta(problema, error.headers)
 
     @app.exception_handler(RequestValidationError)
     async def _validacion(_: Request, error: RequestValidationError) -> JSONResponse:
@@ -68,3 +98,24 @@ def registrar_errores(app: FastAPI) -> None:
             type=f"{BASE_TIPO}validacion", title="Petición inválida", status=422, detail=f"Campos inválidos: {campos}."
         )
         return _respuesta(problema)
+
+    @app.exception_handler(Exception)
+    async def _inesperado(_: Request, __: Exception) -> JSONResponse:
+        # Sin detalles: la causa no sale al cliente. Starlette vuelve a lanzar la excepción tras responder, y es
+        # el servidor el que la registra con su traza.
+        problema = Problema(
+            type=f"{BASE_TIPO}error-interno",
+            title="Error interno",
+            status=500,
+            detail="Ocurrió un error inesperado. Inténtalo de nuevo.",
+        )
+        return _respuesta(problema)
+
+    openapi_original = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        documento = openapi_original()  # FastAPI lo guarda en `app.openapi_schema`; `_a_problema` lo retoca en el sitio
+        _a_problema(documento)
+        return documento
+
+    app.openapi = openapi  # type: ignore[method-assign]

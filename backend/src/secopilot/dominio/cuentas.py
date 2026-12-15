@@ -4,8 +4,10 @@ import base64
 import hashlib
 import hmac
 import secrets
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
+from functools import cache
 from typing import NewType
 from uuid import UUID
 
@@ -23,6 +25,34 @@ class Perfil(StrEnum):
 
     ADMINISTRACION = "administracion"
     EMPRESA = "empresa"
+
+
+class CuentaExistente(Exception):
+    """Ya hay una cuenta con ese usuario o esa empresa."""
+
+
+@dataclass(frozen=True)
+class RegistroCuenta:
+    """Una cuenta tal como la guarda el almacén. `clave_hash` es el resultado de `hashear_clave`."""
+
+    id: UUID
+    usuario: str
+    clave_hash: str
+    perfil: Perfil
+    empresa_id: UUID | None
+    activa: bool
+
+
+@dataclass(frozen=True)
+class RegistroSesion:
+    """Una sesión tal como la guarda el almacén. Las horas son UTC sin zona; `token_hash` es el SHA-256 del token."""
+
+    token_hash: str
+    cuenta_id: UUID
+    creada_en: datetime
+    ultimo_uso_en: datetime
+    expira_en: datetime
+    cerrada_en: datetime | None
 
 
 def comprobar_cuenta(perfil: Perfil, empresa_id: UUID | None) -> None:
@@ -44,8 +74,13 @@ def hashear_clave(clave: str) -> str:
     return f"scrypt${_N}${_R}${_P}${base64.b64encode(sal).decode()}${base64.b64encode(resumen).decode()}"
 
 
-# Se verifica contra él cuando el usuario no existe, para que el tiempo no delate si existe.
-HASH_FICTICIO = hashear_clave(secrets.token_urlsafe(16))
+@cache
+def hash_ficticio() -> str:
+    """Hash de una clave aleatoria que nadie conoce, calculado la primera vez que se pide y no al importar.
+
+    Se verifica contra él cuando el usuario no existe, para que el tiempo no delate si existe.
+    """
+    return hashear_clave(secrets.token_urlsafe(16))
 
 
 def verificar_clave(clave: str, almacenado: str) -> bool:

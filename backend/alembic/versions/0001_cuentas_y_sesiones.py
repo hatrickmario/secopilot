@@ -18,7 +18,8 @@ def upgrade() -> None:
     op.create_table(
         "cuentas",
         sa.Column("id", sa.Uuid(native_uuid=True), primary_key=True),
-        sa.Column("usuario", sa.String(100), nullable=False, unique=True),
+        # `utf8mb4_bin`: el usuario distingue mayúsculas y se compara byte a byte.
+        sa.Column("usuario", sa.String(100, collation="utf8mb4_bin"), nullable=False, unique=True),
         sa.Column("clave_hash", sa.String(255), nullable=False),
         sa.Column("perfil", sa.String(20), nullable=False),
         sa.Column("empresa_id", sa.Uuid(native_uuid=True), unique=True),

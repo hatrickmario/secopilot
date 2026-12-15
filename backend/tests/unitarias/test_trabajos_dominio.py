@@ -1,6 +1,6 @@
 """Reglas puras de trabajos: estado de un documento, encadenado y huella (ADR-008 §3.7)."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from secopilot.dominio.trabajos import (
@@ -11,8 +11,10 @@ from secopilot.dominio.trabajos import (
     NuevoTrabajo,
     TipoPropietario,
     Trabajo,
+    crear_trabajo,
     estado_documento,
     etapa_siguiente,
+    hora_utc_sin_zona,
     huella_trabajo,
 )
 
@@ -128,3 +130,29 @@ def test_la_huella_depende_de_cada_componente() -> None:
 
 def test_sin_etapas_registradas_despues_no_encadena_al_final_del_orden() -> None:
     assert etapa_siguiente(Ambito.repositorio, Etapa.lectura, {Etapa.lectura}) is None
+
+
+def test_hora_utc_sin_zona_convierte_y_deja_pasar_la_que_no_tiene_zona() -> None:
+    con_zona = datetime(2026, 12, 15, 5, 0, tzinfo=timezone(timedelta(hours=-5)))
+    sin_zona = datetime(2026, 12, 15, 10, 0)  # noqa: DTZ001
+
+    assert hora_utc_sin_zona(con_zona) == sin_zona
+    assert hora_utc_sin_zona(sin_zona) is sin_zona
+
+
+def test_crear_trabajo_nace_pendiente_y_sin_intentos() -> None:
+    nuevo = NuevoTrabajo(TipoPropietario.empresa, UNO, Ambito.repositorio, UNO, Etapa.lectura, UNO, "v2", 3, "tp")
+    ahora = datetime(2026, 12, 15, 10, 0)  # noqa: DTZ001
+
+    trabajo = crear_trabajo(nuevo, UNO, ahora)
+
+    assert (trabajo.id, trabajo.estado, trabajo.intentos, trabajo.token_reclamo, trabajo.latido) == (
+        UNO,
+        EstadoTrabajo.pendiente,
+        0,
+        None,
+        None,
+    )
+    assert (trabajo.version_prompt, trabajo.version_ambito, trabajo.traceparent) == ("v2", 3, "tp")
+    assert trabajo.huella_trabajo == huella_trabajo(nuevo)
+    assert trabajo.creado_en == trabajo.actualizado_en == ahora

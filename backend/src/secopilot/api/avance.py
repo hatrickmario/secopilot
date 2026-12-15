@@ -5,10 +5,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Response
 
-from secopilot.api.dependencias import administracion_actual, contenedor_actual, declarar, empresa_actual
+from secopilot.api.dependencias import (
+    administracion_actual,
+    contenedor_actual,
+    declarar,
+    empresa_actual,
+    respuesta_problema,
+)
 from secopilot.api.errores import ambito_no_encontrado
 from secopilot.contrato.avance import Avance
-from secopilot.contrato.sesion import Problema
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import Ambito
 from secopilot.servicios.avance import AmbitoNoEncontrado, obtener_avance
@@ -27,7 +32,7 @@ def _declarar(perfil: str) -> dict[str, Any]:
         **argumentos["responses"],
         200: {"description": "Avance del ámbito", "headers": CABECERA_ETAG},
         304: {"description": "Nada cambió desde el `ETag` recibido"},
-        404: {"model": Problema, "description": "El ámbito no existe"},
+        404: respuesta_problema("El ámbito no existe"),
     }
     return argumentos
 

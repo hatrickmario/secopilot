@@ -1,4 +1,4 @@
-"""Contrato de la sesión y de los errores (ADR-008 §3.8, RFC 9457)."""
+"""Contrato de la sesión (ADR-008 §3.8)."""
 
 from uuid import UUID
 
@@ -20,12 +20,3 @@ class Cuenta(BaseModel):
     usuario: str
     perfil: Perfil
     empresa_id: UUID | None
-
-
-class Problema(BaseModel):
-    """Error de la API según RFC 9457 (`application/problem+json`)."""
-
-    type: str
-    title: str
-    status: int
-    detail: str

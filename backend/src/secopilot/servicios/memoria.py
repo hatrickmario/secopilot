@@ -1,0 +1,168 @@
+"""Implementaciones en memoria de los puertos, deterministas y sin E/S, para las pruebas de G1 (ADR-008 §3.14).
+
+Reproducen las restricciones que da la base real (unicidad), para que lo que pasa en G1 pase también en G2.
+"""
+
+import threading
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
+from datetime import datetime, timedelta
+from uuid import UUID, uuid4
+
+from secopilot.dominio.cuentas import CuentaExistente, RegistroCuenta, RegistroSesion
+from secopilot.dominio.trabajos import (
+    Ambito,
+    EstadoTrabajo,
+    Etapa,
+    NuevoTrabajo,
+    Trabajo,
+    crear_trabajo,
+    hora_utc_sin_zona,
+    huella_trabajo,
+)
+
+
+class AlmacenCuentasMemoria:
+    """`AlmacenCuentas` sobre diccionarios. Los registros son inmutables, así que no hace falta copiarlos."""
+
+    def __init__(self) -> None:
+        self._cuentas: dict[UUID, RegistroCuenta] = {}
+        self._sesiones: dict[str, RegistroSesion] = {}
+
+    def cuenta_por_usuario(self, usuario: str) -> RegistroCuenta | None:
+        return next((c for c in self._cuentas.values() if c.usuario == usuario), None)
+
+    def cuenta_por_id(self, cuenta_id: UUID) -> RegistroCuenta | None:
+        return self._cuentas.get(cuenta_id)
+
+    def guardar_cuenta(self, cuenta: RegistroCuenta) -> None:
+        for otra in self._cuentas.values():
+            if otra.id != cuenta.id and (
+                otra.usuario == cuenta.usuario
+                or (cuenta.empresa_id is not None and otra.empresa_id == cuenta.empresa_id)
+            ):
+                raise CuentaExistente(cuenta.usuario)
+        self._cuentas[cuenta.id] = cuenta
+
+    def sesion_por_token(self, token_hash: str) -> RegistroSesion | None:
+        return self._sesiones.get(token_hash)
+
+    def guardar_sesion(self, sesion: RegistroSesion) -> None:
+        self._sesiones[sesion.token_hash] = sesion
+
+
+class AlmacenTrabajosMemoria:
+    """`AlmacenTrabajos` sobre un diccionario, con el reloj inyectado y un cerrojo (el worker usa hilos).
+
+    El orden de reclamo es el de creación y, a igual hora, el de encolado: no depende de los identificadores.
+    """
+
+    def __init__(self, reloj: Callable[[], datetime]) -> None:
+        self._reloj = reloj
+        self._cerrojo = threading.RLock()
+        self._trabajos: dict[UUID, Trabajo] = {}  # los diccionarios conservan el orden de inserción
+        self._por_huella: dict[str, UUID] = {}
+
+    def _ahora(self) -> datetime:
+        return hora_utc_sin_zona(self._reloj())
+
+    def _insertar(self, nuevo: NuevoTrabajo) -> UUID:
+        huella = huella_trabajo(nuevo)
+        existente = self._por_huella.get(huella)
+        if existente is not None:
+            return existente
+        trabajo = crear_trabajo(nuevo, uuid4(), self._ahora())
+        self._trabajos[trabajo.id] = trabajo
+        self._por_huella[huella] = trabajo.id
+        return trabajo.id
+
+    def encolar(self, nuevo: NuevoTrabajo) -> UUID:
+        with self._cerrojo:
+            return self._insertar(nuevo)
+
+    def obtener(self, trabajo_id: UUID) -> Trabajo | None:
+        with self._cerrojo:
+            return self._trabajos.get(trabajo_id)
+
+    def listar_ambito(self, ambito: Ambito, ambito_id: UUID, *, owner_id: UUID | None = None) -> list[Trabajo]:
+        with self._cerrojo:
+            propios = [
+                t
+                for t in self._trabajos.values()
+                if t.ambito is ambito and t.ambito_id == ambito_id and (owner_id is None or t.owner_id == owner_id)
+            ]
+        return sorted(propios, key=lambda t: t.creado_en)  # estable: a igual hora, el orden de encolado
+
+    def reclamar(self, etapas: Collection[Etapa]) -> Trabajo | None:
+        with self._cerrojo:
+            candidatos = [
+                t for t in self._trabajos.values() if t.estado is EstadoTrabajo.pendiente and t.etapa in etapas
+            ]
+            if not candidatos:
+                return None
+            primero = min(candidatos, key=lambda t: t.creado_en)  # estable: a igual hora, el primero encolado
+            ahora = self._ahora()
+            reclamado = replace(
+                primero,
+                estado=EstadoTrabajo.en_curso,
+                intentos=primero.intentos + 1,
+                token_reclamo=uuid4(),
+                latido=ahora,
+                actualizado_en=ahora,
+            )
+            self._trabajos[reclamado.id] = reclamado
+            return reclamado
+
+    def latir(self, tokens: Collection[UUID]) -> int:
+        with self._cerrojo:
+            ahora = self._ahora()
+            vivos = [
+                t for t in self._trabajos.values() if t.estado is EstadoTrabajo.en_curso and t.token_reclamo in tokens
+            ]
+            for trabajo in vivos:
+                self._trabajos[trabajo.id] = replace(trabajo, latido=ahora)
+            return len(vivos)
+
+    def cerrar(
+        self,
+        trabajo_id: UUID,
+        token_reclamo: UUID,
+        estado: EstadoTrabajo,
+        causa: str | None = None,
+        siguientes: Sequence[NuevoTrabajo] = (),
+    ) -> bool:
+        with self._cerrojo:
+            trabajo = self._trabajos.get(trabajo_id)
+            if (
+                trabajo is None
+                or trabajo.estado is not EstadoTrabajo.en_curso
+                or trabajo.token_reclamo != token_reclamo
+            ):
+                return False
+            self._trabajos[trabajo_id] = replace(
+                trabajo, estado=estado, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=self._ahora()
+            )
+            for nuevo in siguientes:
+                self._insertar(nuevo)
+            return True
+
+    def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
+        with self._cerrojo:
+            ahora = self._ahora()
+            limite = ahora - timedelta(seconds=vencimiento_s)
+            vencidos = [
+                t
+                for t in self._trabajos.values()
+                if t.estado is EstadoTrabajo.en_curso and t.latido is not None and t.latido < limite
+            ]
+            for trabajo in vencidos:
+                agotado = trabajo.intentos >= intentos_max
+                self._trabajos[trabajo.id] = replace(
+                    trabajo,
+                    estado=EstadoTrabajo.fallido if agotado else EstadoTrabajo.pendiente,
+                    causa_fallo="infraestructura:LatidoVencido" if agotado else trabajo.causa_fallo,
+                    token_reclamo=None,
+                    latido=None,
+                    actualizado_en=ahora,
+                )
+            return len(vencidos)

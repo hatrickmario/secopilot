@@ -70,3 +70,19 @@ def test_toda_operacion_declara_su_perfil_y_las_que_no_son_publicas_el_401_y_el_
 
     assert sin_perfil == []
     assert sin_errores == []
+
+
+def test_las_respuestas_de_error_son_problem_json_con_problema() -> None:
+    """Toda respuesta 4xx declarada es `application/problem+json` con `Problema` (RFC 9457; ADR-008 §3.5)."""
+    referencia = {"$ref": "#/components/schemas/Problema"}
+    mal = [
+        f"{nombre} {codigo}"
+        for nombre, operacion in _operaciones()
+        for codigo, respuesta in operacion["responses"].items()
+        if codigo.startswith("4") and respuesta.get("content") != {"application/problem+json": {"schema": referencia}}
+    ]
+
+    assert mal == []
+    esquemas = _generado()["components"]["schemas"]
+    assert "Problema" in esquemas
+    assert {"HTTPValidationError", "ValidationError"}.isdisjoint(esquemas)

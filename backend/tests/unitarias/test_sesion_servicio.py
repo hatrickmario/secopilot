@@ -1,6 +1,8 @@
 """Servicio de sesiones, dependencias de perfil, errores RFC 9457 y `crear_cuenta`, con reloj inyectado."""
 
+import hashlib
 import warnings
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -108,25 +110,26 @@ def test_sin_token_no_hay_sesion(contenedor: Contenedor) -> None:
     assert contenedor.sesiones.resolver("") is None
 
 
+def test_un_token_desconocido_no_es_sesion(contenedor: Contenedor) -> None:
+    assert contenedor.sesiones.resolver("no-lo-emitimos") is None
+
+
 def test_el_token_no_se_guarda_en_claro(contenedor: Contenedor) -> None:
     resultado = contenedor.sesiones.iniciar("admin", "SINT-admin")
     assert resultado is not None
 
-    from sqlalchemy import text
-
-    with contenedor.motor.connect() as conexion:
-        guardado = conexion.execute(text("select token_hash from sesiones")).scalar_one()
-    assert guardado != resultado[0]
-    assert len(guardado) == 64
+    assert contenedor.almacen_cuentas.sesion_por_token(resultado[0]) is None
+    guardada = contenedor.almacen_cuentas.sesion_por_token(hashlib.sha256(resultado[0].encode()).hexdigest())
+    assert guardada is not None
+    assert len(guardada.token_hash) == 64
 
 
 def test_una_cuenta_inactiva_no_inicia_sesion_ni_conserva_la_sesion(contenedor: Contenedor) -> None:
-    from sqlalchemy import text
-
     resultado = contenedor.sesiones.iniciar("SINT-A", "SINT-a")
     assert resultado is not None
-    with contenedor.motor.begin() as conexion:
-        conexion.execute(text("update cuentas set activa = 0"))
+    cuenta = contenedor.almacen_cuentas.cuenta_por_usuario("SINT-A")
+    assert cuenta is not None
+    contenedor.almacen_cuentas.guardar_cuenta(replace(cuenta, activa=False))
 
     assert contenedor.sesiones.resolver(resultado[0]) is None
     assert contenedor.sesiones.iniciar("SINT-A", "SINT-a") is None
@@ -154,12 +157,21 @@ def test_perfil_y_empresa_deben_ser_coherentes(contenedor: Contenedor) -> None:
         contenedor.crear_cuenta("SINT-C", "SINT-x", "empresa")
 
 
+def test_el_usuario_distingue_mayusculas(contenedor: Contenedor) -> None:
+    assert contenedor.sesiones.iniciar("ADMIN", "SINT-admin") is None
+    contenedor.crear_cuenta("ADMIN", "SINT-otra", "administracion")
+    assert contenedor.sesiones.iniciar("ADMIN", "SINT-admin") is None
+    assert contenedor.sesiones.iniciar("admin", "SINT-admin") is not None
+
+
 def test_desde_config_no_conecta() -> None:
     from secopilot.config import Config
+    from secopilot.persistencia.cuentas import AlmacenCuentasSql
 
-    contenedor = Contenedor.desde_config(Config(base_datos_url="sqlite://"))
+    config = Config(base_datos_url="mariadb+pymysql://u:p@127.0.0.1:3306/x")  # no se conecta hasta la primera consulta
+    contenedor = Contenedor.desde_config(config)
 
-    assert contenedor.sesiones is not None
+    assert isinstance(contenedor.almacen_cuentas, AlmacenCuentasSql)
 
 
 # --- perfiles: rutas de prueba con la misma dependencia de producción -------------------------------------------
@@ -257,6 +269,48 @@ def test_404_405_y_422_son_problemas(contenedor: Contenedor) -> None:
     assert "usuario" not in invalido.json()["detail"] or "clave" in invalido.json()["detail"]
 
 
+def test_el_405_lleva_allow(contenedor: Contenedor) -> None:
+    respuesta = _cliente(contenedor).post("/api/v1/salud")
+
+    assert respuesta.status_code == 405
+    assert "GET" in respuesta.headers["allow"]
+
+
+def test_un_error_http_conserva_las_cabeceras_que_trae(contenedor: Contenedor) -> None:
+    app = crear_app(contenedor)
+    from fastapi import HTTPException
+
+    @app.get("/api/v1/prueba/limite")
+    def limite() -> None:
+        raise HTTPException(429, "despacio", headers={"Retry-After": "7"})
+
+    respuesta = TestClient(app).get("/api/v1/prueba/limite")
+
+    assert respuesta.status_code == 429
+    assert respuesta.headers["retry-after"] == "7"
+    assert respuesta.headers["content-type"] == "application/problem+json"
+
+
+def test_un_error_inesperado_es_un_problema_sin_detalles(contenedor: Contenedor) -> None:
+    app = crear_app(contenedor)
+
+    @app.get("/api/v1/prueba/falla")
+    def falla() -> None:
+        raise RuntimeError("SINT-secreto: no debe salir")
+
+    respuesta = TestClient(app, raise_server_exceptions=False).get("/api/v1/prueba/falla")
+
+    assert respuesta.status_code == 500
+    assert respuesta.headers["content-type"] == "application/problem+json"
+    assert respuesta.json() == {
+        "type": "https://secopilot.local/problemas/error-interno",
+        "title": "Error interno",
+        "status": 500,
+        "detail": "Ocurrió un error inesperado. Inténtalo de nuevo.",
+    }
+    assert "SINT-secreto" not in respuesta.text
+
+
 def test_otro_error_http_conserva_su_estado(contenedor: Contenedor) -> None:
     app = crear_app(contenedor)
     from fastapi import HTTPException
@@ -339,3 +393,57 @@ def test_main_sin_argumentos_es_un_error_de_uso(capsys: pytest.CaptureFixture[st
 
     assert salida.value.code == 2
     assert "--usuario" in capsys.readouterr().err
+
+
+# --- el OpenAPI declara los errores como application/problem+json -----------------------------------------------
+
+
+def _respuestas(contenedor: Contenedor) -> dict[str, dict[str, Any]]:
+    documento = _app_con_rutas(contenedor).openapi()
+    return {
+        f"{metodo.upper()} {ruta}": operacion["responses"]
+        for ruta, item in documento["paths"].items()
+        for metodo, operacion in item.items()
+    }
+
+
+def test_401_403_y_422_son_problemas_en_el_openapi(contenedor: Contenedor) -> None:
+    referencia = {"$ref": "#/components/schemas/Problema"}
+    for nombre, respuestas in _respuestas(contenedor).items():
+        for codigo in ("401", "403", "422"):
+            if codigo in respuestas:
+                assert respuestas[codigo]["content"] == {"application/problem+json": {"schema": referencia}}, (
+                    nombre,
+                    codigo,
+                )
+    respuestas = _respuestas(contenedor)
+    for nombre in ("GET /api/v1/sesion", "DELETE /api/v1/sesion", "POST /api/v1/sesion", "GET /api/v1/prueba/admin"):
+        assert {"401", "403"} <= set(respuestas[nombre]), nombre
+
+
+def test_la_422_por_defecto_de_fastapi_ya_no_esta(contenedor: Contenedor) -> None:
+    documento = _app_con_rutas(contenedor).openapi()
+
+    assert {"HTTPValidationError", "ValidationError"}.isdisjoint(documento["components"]["schemas"])
+    assert documento["components"]["schemas"]["Problema"]["required"] == ["type", "title", "status", "detail"]
+    assert "422" in _respuestas(contenedor)["POST /api/v1/sesion"]
+
+
+def test_pedir_el_openapi_dos_veces_da_lo_mismo(contenedor: Contenedor) -> None:
+    app = crear_app(contenedor)
+
+    assert app.openapi() == app.openapi()
+    assert app.openapi() is app.openapi_schema
+
+
+def test_iniciar_sesion_describe_sus_propios_401_y_403(contenedor: Contenedor) -> None:
+    respuestas = _respuestas(contenedor)["POST /api/v1/sesion"]
+
+    assert respuestas["401"]["description"] == "Credenciales inválidas"
+    assert respuestas["403"]["description"] == "Falta la cabecera CSRF"
+
+
+def test_el_problema_vive_en_contrato() -> None:
+    from secopilot.contrato.problema import Problema
+
+    assert Problema.model_fields.keys() == {"type", "title", "status", "detail"}

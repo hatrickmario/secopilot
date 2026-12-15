@@ -3,7 +3,7 @@
 import hashlib
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import UUID
 
@@ -112,6 +112,11 @@ class Trabajo:
     actualizado_en: datetime
 
 
+def hora_utc_sin_zona(momento: datetime) -> datetime:
+    """La hora en UTC y sin zona: así la guardan y la comparan todos los almacenes de trabajos."""
+    return momento.astimezone(UTC).replace(tzinfo=None) if momento.tzinfo else momento
+
+
 def huella_trabajo(nuevo: NuevoTrabajo) -> str:
     """SHA-256 de (ámbito, etapa, unidad, versión del prompt, versión del ámbito)."""
     partes = (
@@ -123,6 +128,30 @@ def huella_trabajo(nuevo: NuevoTrabajo) -> str:
         str(nuevo.version_ambito),
     )
     return hashlib.sha256("|".join(partes).encode()).hexdigest()
+
+
+def crear_trabajo(nuevo: NuevoTrabajo, trabajo_id: UUID, ahora: datetime) -> Trabajo:
+    """El `Trabajo` `pendiente` y sin intentos que resulta de encolar `nuevo` a las `ahora`."""
+    return Trabajo(
+        id=trabajo_id,
+        tipo_propietario=nuevo.tipo_propietario,
+        owner_id=nuevo.owner_id,
+        ambito=nuevo.ambito,
+        ambito_id=nuevo.ambito_id,
+        version_ambito=nuevo.version_ambito,
+        etapa=nuevo.etapa,
+        unidad_id=nuevo.unidad_id,
+        version_prompt=nuevo.version_prompt,
+        estado=EstadoTrabajo.pendiente,
+        intentos=0,
+        token_reclamo=None,
+        latido=None,
+        huella_trabajo=huella_trabajo(nuevo),
+        causa_fallo=None,
+        traceparent=nuevo.traceparent,
+        creado_en=ahora,
+        actualizado_en=ahora,
+    )
 
 
 def etapa_siguiente(ambito: Ambito, etapa: Etapa, registradas: Collection[Etapa]) -> Etapa | None:

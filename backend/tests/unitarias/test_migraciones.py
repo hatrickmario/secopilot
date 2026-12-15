@@ -1,34 +1,95 @@
-"""La migración 0001 sube y baja, y deja el esquema igual a los modelos (el equivalente de `alembic check`)."""
+"""Las migraciones cubren los modelos, sin base de datos (ADR-008 §3.14: SQLite está descartado también en G1).
 
-from pathlib import Path
+Alembic en modo `--sql` (sin conexión) genera el DDL de MariaDB que `alembic upgrade head` ejecutaría. Ejecutarlo de
+verdad (`upgrade` → `downgrade base` → `upgrade` y `alembic check`) es G2: `backend/tests/integracion/`, base
+`secopilot_test_migraciones`.
+"""
 
-from alembic.autogenerate import compare_metadata
+import io
+import re
+
 from alembic.config import Config as AlembicConfig
-from alembic.migration import MigrationContext
-from sqlalchemy import create_engine, inspect
 
 from alembic import command
-from secopilot.persistencia.cuentas import Base
+from secopilot.persistencia.base import Base, importar_modelos
 from tests.rutas import BACKEND
 
+URL = "mariadb+pymysql://u:p@127.0.0.1:3306/no-se-conecta"
 
-def _config(base: Path) -> AlembicConfig:
-    config = AlembicConfig(str(BACKEND / "alembic.ini"))
+
+def _ddl(rango: str, *, bajar: bool = False) -> str:
+    salida = io.StringIO()
+    config = AlembicConfig(str(BACKEND / "alembic.ini"), output_buffer=salida)
     config.set_main_option("script_location", str(BACKEND / "alembic"))
-    config.set_main_option("sqlalchemy.url", f"sqlite:///{base}")
-    return config
+    config.set_main_option("sqlalchemy.url", URL)
+    (command.downgrade if bajar else command.upgrade)(config, rango, sql=True)
+    return salida.getvalue()
 
 
-def test_subir_bajar_y_subir(tmp_path: Path) -> None:
-    config = _config(tmp_path / "m.db")
-    motor = create_engine(config.get_main_option("sqlalchemy.url") or "")
+def test_importar_modelos_registra_todas_las_tablas() -> None:
+    importar_modelos()
 
-    command.upgrade(config, "head")
-    assert {"cuentas", "sesiones"} <= set(inspect(motor).get_table_names())
-    with motor.connect() as conexion:
-        assert compare_metadata(MigrationContext.configure(conexion), Base.metadata) == []
+    assert {"cuentas", "sesiones", "trabajos"} <= set(Base.metadata.tables)
 
-    command.downgrade(config, "base")
-    assert not {"cuentas", "sesiones"} & set(inspect(motor).get_table_names())
-    command.upgrade(config, "head")
-    assert "cuentas" in inspect(motor).get_table_names()
+
+def test_toda_tabla_de_los_modelos_se_crea_en_las_migraciones() -> None:
+    importar_modelos()
+    creadas = set(re.findall(r"CREATE TABLE (\w+)", _ddl("head"))) - {"alembic_version"}
+
+    assert creadas == set(Base.metadata.tables)
+
+
+def test_toda_tabla_creada_se_borra_al_bajar() -> None:
+    importar_modelos()
+    borradas = set(re.findall(r"DROP TABLE (\w+)", _ddl("head:base", bajar=True)))
+
+    assert borradas == set(Base.metadata.tables)
+
+
+def test_el_usuario_se_compara_en_binario() -> None:
+    ddl = _ddl("head")
+
+    assert re.search(r"usuario VARCHAR\(100\) COLLATE utf8mb4_bin NOT NULL", ddl)
+
+
+def test_el_perfil_y_la_empresa_son_coherentes_en_la_base() -> None:
+    assert "CONSTRAINT ck_cuentas_perfil_empresa CHECK" in _ddl("head")
+
+
+def test_la_migracion_y_el_modelo_dicen_lo_mismo_de_cada_columna() -> None:
+    """Cada columna y cada índice del modelo está en el DDL de la migración (el `alembic check` real es de G2)."""
+    importar_modelos()
+    ddl = _ddl("head")
+    faltan = [
+        f"{tabla.name}.{columna.name}"
+        for tabla in Base.metadata.sorted_tables
+        for columna in tabla.columns
+        if not re.search(rf"\b{columna.name} ", ddl)
+    ]
+
+    assert faltan == []
+    assert "CREATE INDEX ix_sesiones_cuenta_id ON sesiones (cuenta_id)" in ddl
+
+
+def test_env_py_importa_los_modelos_con_importar_modelos() -> None:
+    texto = (BACKEND / "alembic" / "env.py").read_text()
+
+    assert "importar_modelos()" in texto
+
+
+def test_trabajos_tiene_la_huella_unica_y_sus_indices() -> None:
+    ddl = _ddl("0001:0002")
+
+    assert re.search(r"CREATE TABLE trabajos \(", ddl)
+    assert re.search(r"huella_trabajo VARCHAR\(64\) NOT NULL", ddl)
+    assert re.search(r"UNIQUE \(huella_trabajo\)", ddl)
+    for indice in ("ix_trabajos_estado_creado_en", "ix_trabajos_ambito", "ix_trabajos_propietario"):
+        assert f"CREATE INDEX {indice} ON trabajos" in ddl
+
+
+def test_bajar_la_migracion_de_trabajos_no_toca_las_cuentas() -> None:
+    ddl = _ddl("0002:0001", bajar=True)
+
+    assert "DROP TABLE trabajos" in ddl
+    assert "cuentas" not in ddl
+    assert "sesiones" not in ddl

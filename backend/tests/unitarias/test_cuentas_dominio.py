@@ -6,9 +6,12 @@ from uuid import uuid4
 import pytest
 
 from secopilot.dominio.cuentas import (
-    HASH_FICTICIO,
+    CuentaExistente,
     Perfil,
+    RegistroCuenta,
+    RegistroSesion,
     comprobar_cuenta,
+    hash_ficticio,
     hashear_clave,
     sesion_vigente,
     verificar_clave,
@@ -54,7 +57,39 @@ def test_un_hash_mal_formado_no_verifica(almacenado: str) -> None:
 
 
 def test_el_hash_ficticio_no_verifica_nada() -> None:
-    assert not verificar_clave("SINT-clave", HASH_FICTICIO)
+    assert not verificar_clave("SINT-clave", hash_ficticio())
+
+
+def test_el_hash_ficticio_se_calcula_una_vez() -> None:
+    assert hash_ficticio() is hash_ficticio()
+
+
+def test_importar_el_dominio_no_calcula_scrypt() -> None:
+    """Importar `dominio.cuentas` no debe gastar un scrypt (cada arranque y cada prueba lo importan)."""
+    import subprocess
+    import sys
+
+    codigo = (
+        "import hashlib\n"
+        "llamadas = []\n"
+        "original = hashlib.scrypt\n"
+        "hashlib.scrypt = lambda *a, **k: llamadas.append(1) or original(*a, **k)\n"
+        "import secopilot.dominio.cuentas\n"
+        "raise SystemExit(len(llamadas))\n"
+    )
+    resultado = subprocess.run([sys.executable, "-I", "-c", codigo], check=False, capture_output=True)  # noqa: S603
+
+    assert resultado.returncode == 0, resultado.stderr
+
+
+def test_los_registros_son_inmutables_y_la_cuenta_existente_nombra_el_usuario() -> None:
+    cuenta = RegistroCuenta(uuid4(), "SINT-A", "hash", Perfil.EMPRESA, uuid4(), True)
+    sesion = RegistroSesion("h", cuenta.id, INICIO, INICIO, INICIO + timedelta(hours=24), None)
+
+    with pytest.raises(AttributeError):
+        cuenta.activa = False  # type: ignore[misc]
+    assert sesion.cerrada_en is None
+    assert "SINT-A" in str(CuentaExistente("SINT-A"))
 
 
 def _vigente(ahora: datetime, *, ultimo_uso: datetime = INICIO, cerrada: datetime | None = None) -> bool:
