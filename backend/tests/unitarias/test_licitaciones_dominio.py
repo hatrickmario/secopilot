@@ -15,6 +15,7 @@ from secopilot.dominio.licitaciones import (
     filas_del_codigo,
     leer_fecha,
     leer_presupuesto,
+    normalizar_codigo,
     normalizar_decimal,
     texto_informado,
     url_de_fila,
@@ -87,6 +88,50 @@ def test_un_presupuesto_que_no_es_un_numero_no_esta_informado(valor: object) -> 
 def test_normalizar_decimal_no_usa_notacion_cientifica() -> None:
     assert str(normalizar_decimal(Decimal("170000000.00"))) == "170000000"
     assert str(normalizar_decimal(Decimal("1.50"))) == "1.5"
+
+
+@pytest.mark.parametrize(
+    "valor", ["1E+30", "12345678901234567890123456789", "1E+22", "-1E+22", "1E+99999999999999999999"]
+)
+def test_un_presupuesto_que_no_cabe_en_la_columna_no_esta_informado(valor: str) -> None:
+    assert leer_presupuesto(valor) is None
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [("9999999999999999999999.99", "9999999999999999999999.99"), ("-5", "-5"), ("1E+3", "1000"), ("0.000", "0")],
+)
+def test_un_presupuesto_dentro_del_limite_se_lee(valor: str, esperado: str) -> None:
+    leido = leer_presupuesto(valor)
+
+    assert leido == Decimal(esperado)
+    assert "E" not in str(leido)
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [(170000000, "170000000"), (0, "0"), (1500.5, "1500.5"), (100.0, "100"), (1e30, None), (float("nan"), None)],
+)
+def test_el_presupuesto_puede_ser_un_numero_json(valor: object, esperado: str | None) -> None:
+    assert leer_presupuesto(valor) == (Decimal(esperado) if esperado is not None else None)
+
+
+@pytest.mark.parametrize("valor", [True, False, float("inf"), 10**22, [1], {"a": 1}])
+def test_un_booleano_o_un_numero_fuera_de_limite_no_es_presupuesto(valor: object) -> None:
+    assert leer_presupuesto(valor) is None
+
+
+def test_normalizar_decimal_no_falla_con_muchos_digitos() -> None:
+    assert normalizar_decimal(Decimal("12345678901234567890123456789")) == Decimal("12345678901234567890123456789")
+    assert str(normalizar_decimal(Decimal("1E+30"))) == "1000000000000000000000000000000"
+
+
+@pytest.mark.parametrize(
+    ("codigo", "esperado"),
+    [("co1.ntc.10633812", "CO1.NTC.10633812"), ("  sint-001\t", "SINT-001"), ("CO1.NTC.1", "CO1.NTC.1")],
+)
+def test_el_codigo_se_normaliza_sin_espacios_y_en_mayusculas(codigo: str, esperado: str) -> None:
+    assert normalizar_codigo(codigo) == esperado
 
 
 def test_la_fecha_sin_zona_es_hora_de_bogota() -> None:

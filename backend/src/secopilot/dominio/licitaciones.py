@@ -17,6 +17,7 @@ from uuid import UUID
 ZONA_BOGOTA = timezone(timedelta(hours=-5), "America/Bogota")
 
 NO_DEFINIDO = "no definido"
+PRESUPUESTO_MAXIMO = Decimal(10) ** 22  # `Numeric(24, 2)`: 22 cifras enteras
 _CODIGO_VALIDO = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]{0,63}")
 
 
@@ -58,6 +59,15 @@ class LicitacionExistente(Exception):
     """Ya hay una licitación con ese código."""
 
 
+def normalizar_codigo(codigo: str) -> str:
+    """El código como se busca y se guarda: sin espacios en los extremos y en mayúsculas.
+
+    Así la memoria (distingue mayúsculas) y MariaDB (su collation no las distingue) tratan igual `co1.ntc.1` y
+    `CO1.NTC.1`.
+    """
+    return codigo.strip().upper()
+
+
 def codigo_valido(codigo: str) -> bool:
     """Un código de proceso: letras, cifras, puntos y guiones, sin espacios ni comillas ni comodines."""
     return _CODIGO_VALIDO.fullmatch(codigo) is not None
@@ -79,22 +89,36 @@ def texto_informado(valor: Any) -> str | None:
 
 
 def normalizar_decimal(valor: Decimal) -> Decimal:
-    """Sin ceros a la derecha ni notación científica: `170000000.00` es `170000000`."""
+    """Sin ceros a la derecha ni notación científica: `170000000.00` es `170000000`.
+
+    Un entero se reconstruye desde `int`, que no depende de la precisión del contexto (con más de 28 dígitos,
+    `quantize` lanzaría `InvalidOperation`).
+    """
     if valor == valor.to_integral_value():
-        return valor.quantize(Decimal(1))
+        return Decimal(int(valor))
     return valor.normalize()
 
 
 def leer_presupuesto(valor: Any) -> Decimal | None:
-    """El presupuesto de la fuente; `None` si no lo informa o no es un número. Un 0 es un 0."""
-    texto = texto_informado(valor)
+    """El presupuesto de la fuente (texto o número JSON); `None` si no lo informa o no se puede guardar.
+
+    No se informa lo que no es un número, no es finito o no cabe en la columna (`|valor| >= 10**22`). Un 0 es un 0.
+    """
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, int | float):
+        texto: str | None = repr(valor)
+    else:
+        texto = texto_informado(valor)
     if texto is None:
         return None
     try:
         numero = Decimal(texto)
-    except InvalidOperation:
+        if not numero.is_finite() or abs(numero) >= PRESUPUESTO_MAXIMO:
+            return None
+        return normalizar_decimal(numero)
+    except (InvalidOperation, OverflowError, ValueError):
         return None
-    return normalizar_decimal(numero) if numero.is_finite() else None
 
 
 def leer_fecha(valor: Any) -> datetime | None:

@@ -3,7 +3,9 @@
 Cada historia añade sus piezas. `en_memoria()` da implementaciones deterministas para G1 y `desde_config()` las reales.
 """
 
+import os
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID
 
 from secopilot.config import Config
@@ -19,6 +21,20 @@ from secopilot.servicios.etapas import RegistroEtapas
 from secopilot.servicios.memoria import AlmacenCuentasMemoria, AlmacenTrabajosMemoria, LicitacionRepositorioMemoria
 from secopilot.servicios.puertos import AlmacenCuentas, AlmacenTrabajos, RepositorioLicitaciones
 from secopilot.servicios.sesiones import Reloj, ServicioSesiones
+
+# Las grabaciones del repositorio (`backend/tests/grabaciones/secop`), resueltas desde este archivo: no dependen del
+# directorio actual. Son la fuente por defecto de `Contenedor.en_memoria()`.
+GRABACIONES_SECOP = Path(__file__).resolve().parents[3] / "tests" / "grabaciones" / "secop"
+
+
+def _grabaciones_secop() -> Path:
+    """La carpeta de grabaciones de `en_memoria()`.
+
+    Es `SECOPILOT_GRABACIONES_SECOP_DIR` si está en el entorno del proceso (así se apunta a otra carpeta) y, si no, la
+    del repositorio. No lee `Config` ni `.env`, y el directorio actual no cuenta.
+    """
+    directorio = os.environ.get("SECOPILOT_GRABACIONES_SECOP_DIR")
+    return Path(directorio) if directorio else GRABACIONES_SECOP
 
 
 def _ahora_utc() -> datetime:
@@ -71,14 +87,15 @@ class Contenedor:
 
         `etapas` limita las etapas que el worker ejecuta y a las que encadena la cola; `reloj` es el de todos los
         almacenes y servicios. `cliente_secop` sustituye a la fuente de SECOP II, que por defecto es el reproductor de las
-        grabaciones de `SECOPILOT_GRABACIONES_SECOP_DIR` (nunca la red).
+        grabaciones de `SECOPILOT_GRABACIONES_SECOP_DIR` si está en el entorno o, si no, las del repositorio (nunca la red;
+        no lee `Config` ni `.env`).
         """
         reloj = reloj or _ahora_utc
         return cls(
             AlmacenCuentasMemoria(),
             AlmacenTrabajosMemoria(reloj),
             LicitacionRepositorioMemoria(),
-            cliente_secop or ClienteSecopReproductor(Config().grabaciones_secop_dir),
+            cliente_secop or ClienteSecopReproductor(_grabaciones_secop()),
             umbrales or cargar_umbrales(),
             reloj,
             etapas,
@@ -96,6 +113,12 @@ class Contenedor:
             crear_cliente_secop(config),
             cargar_umbrales(),
         )
+
+    def cerrar(self) -> None:
+        """Libera lo que abrió el contenedor (hoy, las conexiones del cliente de SECOP II). Se puede llamar dos veces."""
+        cerrar_cliente = getattr(self.cliente_secop, "close", None)
+        if callable(cerrar_cliente):
+            cerrar_cliente()
 
     def crear_cuenta(
         self, usuario: str, clave: str, perfil: str | Perfil, empresa_id: UUID | str | None = None
