@@ -46,7 +46,8 @@ def test_telecomunicaciones_falla_y_sin_comprobar_avisa() -> None:
     procesos = (replace(c.PROCESOS[0], telecomunicaciones=True), *c.PROCESOS[1:])
     fallos, avisos = c.comprobar(procesos, c.PERFILES)
     assert any("telecomunicaciones" in f for f in fallos)
-    _, avisos = c.comprobar(c.PROCESOS, c.PERFILES)
+    sin_comprobar = (replace(c.PROCESOS[0], telecomunicaciones=None), *c.PROCESOS[1:])
+    _, avisos = c.comprobar(sin_comprobar, c.PERFILES)
     assert any("telecomunicaciones" in a for a in avisos)
 
 

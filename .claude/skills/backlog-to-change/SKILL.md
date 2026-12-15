@@ -10,6 +10,8 @@ argument-hint: "<LINEAR-ID>"
    historia será `$ARGUMENTS/<change-id>`.
 3. Crea el change con OpenSpec (`/openspec-propose`) y completa:
    - `proposal.md`: por qué, qué cambia y qué queda fuera; enlace al issue.
+     Si la historia implementa un paso del flujo de administración o de empresa, enlaza también su sección de
+     `docs/workflows/tender-management.md`; si el issue no la cita, añádela y dilo en el PR de planning.
    - `specs/<capacidad>/spec.md`: `## ADDED|MODIFIED Requirements`, con un `#### Scenario:` por criterio de
      aceptación, en formato WHEN/THEN. El título del escenario será su slug en las pruebas.
    - `design.md` con una sección `## Public interface`: firmas, endpoints o esquemas que usarán las pruebas de

@@ -60,7 +60,7 @@ Al perfil real solo se le quitan documentos: no se fabrican documentos reales. L
 1. Todos los procesos son de licitación o selección abreviada.
 2. Al menos 1 mayoritariamente escaneado (decisión del autor del 11-dic).
 3. Al menos 2 con proyecto y definitivo.
-4. Ninguno de telecomunicaciones (regla 8). **Pendiente:** solo 10633812 está comprobado (software, `docs/spikes/secop-ficha.md`). El script avisa por los otros cinco hasta que un ingeniero revise su objeto en SECOP II.
+4. Ninguno de telecomunicaciones (regla 8). Comprobado: 10633812 por el spike S0-07 (software, `docs/spikes/secop-ficha.md`) y los otros cinco por MJ en SECOP II el 15-dic.
 5. Particiones sin procesos ni perfiles base compartidos; un solo perfil real; perfiles con y sin RUP.
 6. Adendas: ninguno de los seis las trae. Si entra un reemplazo con adendas, se declara.
 

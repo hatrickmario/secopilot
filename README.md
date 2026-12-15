@@ -2,7 +2,7 @@
 
 > **Documento vivo.** Se actualiza al cerrar cada sprint, en el paso 5 de `/sprint-close` («Documentos vivos», [ADR-007 §7.3](docs/adr/ADR-007-agentic-software-factory.md)). No inventa nada: resume y enlaza los documentos del repositorio y de Linear. Lo que todavía no tiene fuente dice **«En construcción»**.
 >
-> **Última actualización:** cierre del Sprint 0 (2026-12-14).
+> **Última actualización:** cierre del Sprint 0 (2026-12-15).
 
 ## Contenido
 
@@ -35,7 +35,7 @@ SECOPilot recibe los documentos de un proceso de contratación pública de SECOP
 - **Contexto:** TFM con entrega el 5 de enero de 2027, desarrollado por dos ingenieros con asistentes de IA. El código lo implementa una factory de agentes con barreras de calidad y aprobación humana ([ADR-007](docs/adr/ADR-007-agentic-software-factory.md)).
 
 **Estado actual:**
-- El Sprint 0 (preparación) está terminado; falta su cierre (S0-12).
+- El Sprint 0 (preparación) está cerrado y pasó la puerta de salida: [S0-review](backlog/sprints/S0-review.md) e [informe](backlog/sprints/S0-report.md).
 - El backend solo expone `GET /api/v1/salud`, la historia de arranque `S0-boot`.
 - La funcionalidad de producto empieza en el Sprint 1.
 
@@ -208,7 +208,7 @@ Convenciones (ADR-008 §3.1, §3.5 y §3.6):
 Fuentes:
 - Features: issues padre del proyecto SECOPilot en Linear, equipo Ebis, por milestone.
 - Prioridad y orden de recorte: [PRD §10](docs/PRD_SECOPilot.md).
-- Estados a 2026-12-14.
+- Estados a 2026-12-15.
 
 ### Sprint 0: preparación
 
@@ -218,7 +218,7 @@ Fuentes:
 | [EBI-7 · Spikes de viabilidad](https://linear.app/ebis-lab/issue/EBI-7) | S0-04, S0-05, S0-06, S0-07 | Done |
 | [EBI-8 · Piloto de anotación](https://linear.app/ebis-lab/issue/EBI-8) | S0-08 | Done |
 | [EBI-9 · Decisiones y acuerdos de trabajo](https://linear.app/ebis-lab/issue/EBI-9) | S0-09, S0-10, S0-11, S0-13, S0-14 | Done |
-| [EBI-10 · Ciclo del sprint](https://linear.app/ebis-lab/issue/EBI-10) | S0-12 (cierre) | Backlog |
+| [EBI-10 · Ciclo del sprint](https://linear.app/ebis-lab/issue/EBI-10) | S0-12 (cierre) | Done al fusionar el PR de cierre |
 
 ### Sprint 1
 
