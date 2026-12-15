@@ -124,3 +124,24 @@ def test_al_bajar_no_se_borra_el_indice_de_la_clave_foranea_antes_de_la_tabla() 
 
     assert "DROP INDEX ix_sesiones_cuenta_id" not in ddl
     assert ddl.index("DROP TABLE sesiones") < ddl.index("DROP TABLE cuentas")
+
+
+def test_ejecuciones_tiene_una_por_ambito_y_version_y_las_llamadas_cuelgan_de_ella() -> None:
+    ddl = _ddl("0003:0004")
+
+    assert re.search(r"CREATE TABLE ejecuciones \(", ddl)
+    assert "CONSTRAINT uq_ejecuciones_ambito_version UNIQUE (ambito, ambito_id, version_ambito)" in ddl
+    assert "CREATE INDEX ix_ejecuciones_propietario ON ejecuciones (tipo_propietario, owner_id)" in ddl
+    assert re.search(r"CREATE TABLE llamadas_modelo \(", ddl)
+    assert "FOREIGN KEY(ejecucion_id) REFERENCES ejecuciones (id)" in ddl
+    assert "coste_usd FLOAT," in ddl or "coste_usd DOUBLE" in ddl or "coste_usd FLOAT(53)" in ddl
+    for columna in ("iniciada_en DATETIME(6) NOT NULL", "terminada_en DATETIME(6)", "creada_en DATETIME(6) NOT NULL"):
+        assert columna in ddl
+
+
+def test_bajar_la_migracion_de_ejecuciones_borra_primero_las_llamadas() -> None:
+    ddl = _ddl("0004:0003", bajar=True)
+
+    assert ddl.index("DROP TABLE llamadas_modelo") < ddl.index("DROP TABLE ejecuciones")
+    assert "DROP INDEX ix_llamadas_modelo_ejecucion" not in ddl
+    assert "licitaciones" not in ddl

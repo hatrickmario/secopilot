@@ -5,10 +5,12 @@ vive en `persistencia`. Los puertos solo hablan con tipos de `dominio`, nunca co
 """
 
 from collections.abc import Collection, Sequence
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
+from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion, ResumenEtapa
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
@@ -130,4 +132,42 @@ class RepositorioLicitaciones(Protocol):
 
     def listar(self, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None) -> list[Licitacion]:
         """Las licitaciones de ese propietario por orden de creación; con `estado`, solo las de ese estado."""
+        ...
+
+
+class AlmacenEjecuciones(Protocol):
+    """Ejecuciones y llamadas al modelo (ADR-008 §3.10 y §3.12). Cada método es atómico.
+
+    Las lecturas reciben el propietario (`tipo_propietario` y `owner_id`, de palabra clave y obligatorios). Una
+    ejecución de administración es siempre de `OWNER_ADMINISTRACION` (`propietario_de_ejecucion`).
+    """
+
+    def abrir(self, nueva: NuevaEjecucion) -> UUID:
+        """Abre la ejecución de `(ámbito, ambito_id, version_ambito)`; si ya existe, devuelve su identificador."""
+        ...
+
+    def actualizar_resumen(
+        self, ejecucion_id: UUID, etapas: Sequence[ResumenEtapa], terminada_en: datetime | None
+    ) -> None:
+        """Guarda el resumen por etapa y la hora de término (`None` la deja abierta)."""
+        ...
+
+    def registrar_llamada(self, llamada: LlamadaModelo, *, precios_fecha: str | None) -> None:
+        """Guarda la llamada; `precios_fecha` queda en la ejecución la primera vez que llega una no nula."""
+        ...
+
+    def obtener(self, ejecucion_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId) -> Ejecucion | None:
+        """La ejecución de ese propietario, o `None`."""
+        ...
+
+    def ultima(
+        self, ambito: Ambito, ambito_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
+    ) -> Ejecucion | None:
+        """La ejecución más reciente (mayor `version_ambito`) del ámbito de ese propietario, o `None`."""
+        ...
+
+    def listar_llamadas(
+        self, ejecucion_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
+    ) -> list[LlamadaModelo]:
+        """Las llamadas de la ejecución de ese propietario, por orden de registro."""
         ...

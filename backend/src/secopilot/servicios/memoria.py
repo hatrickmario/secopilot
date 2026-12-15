@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
+from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion, ResumenEtapa
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente
 from secopilot.dominio.trabajos import (
     Ambito,
@@ -206,3 +207,86 @@ class LicitacionRepositorioMemoria:
         return sorted(
             (x for x in propias if estado is None or x.estado is estado), key=lambda x: x.creada_en
         )  # estable: a igual hora, el orden de creación
+
+
+class AlmacenEjecucionesMemoria:
+    """`AlmacenEjecuciones` sobre diccionarios, con un cerrojo (el worker usa hilos).
+
+    Reproduce la unicidad de `(ambito, ambito_id, version_ambito)` de la tabla.
+    """
+
+    def __init__(self) -> None:
+        self._cerrojo = threading.RLock()
+        self._ejecuciones: dict[UUID, Ejecucion] = {}
+        self._llamadas: list[LlamadaModelo] = []
+
+    def abrir(self, nueva: NuevaEjecucion) -> UUID:
+        with self._cerrojo:
+            for existente in self._ejecuciones.values():
+                if (existente.ambito, existente.ambito_id, existente.version_ambito) == (
+                    nueva.ambito,
+                    nueva.ambito_id,
+                    nueva.version_ambito,
+                ):
+                    return existente.id
+            ejecucion = Ejecucion(
+                id=uuid4(),
+                tipo_propietario=nueva.tipo_propietario,
+                owner_id=nueva.owner_id,
+                ambito=nueva.ambito,
+                ambito_id=nueva.ambito_id,
+                version_ambito=nueva.version_ambito,
+                commit=nueva.commit,
+                hash_prompts=nueva.hash_prompts,
+                hash_umbrales=nueva.hash_umbrales,
+                hash_precios=nueva.hash_precios,
+                iniciada_en=hora_utc_sin_zona(nueva.iniciada_en),
+                terminada_en=None,
+                etapas=(),
+                precios_fecha=None,
+            )
+            self._ejecuciones[ejecucion.id] = ejecucion
+            return ejecucion.id
+
+    def actualizar_resumen(
+        self, ejecucion_id: UUID, etapas: Sequence[ResumenEtapa], terminada_en: datetime | None
+    ) -> None:
+        with self._cerrojo:
+            actual = self._ejecuciones[ejecucion_id]
+            hora = hora_utc_sin_zona(terminada_en) if terminada_en is not None else None
+            self._ejecuciones[ejecucion_id] = replace(actual, etapas=tuple(etapas), terminada_en=hora)
+
+    def registrar_llamada(self, llamada: LlamadaModelo, *, precios_fecha: str | None) -> None:
+        with self._cerrojo:
+            actual = self._ejecuciones[llamada.ejecucion_id]
+            self._llamadas.append(replace(llamada, creada_en=hora_utc_sin_zona(llamada.creada_en)))
+            if actual.precios_fecha is None and precios_fecha is not None:
+                self._ejecuciones[actual.id] = replace(actual, precios_fecha=precios_fecha)
+
+    def obtener(self, ejecucion_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId) -> Ejecucion | None:
+        with self._cerrojo:
+            ejecucion = self._ejecuciones.get(ejecucion_id)
+        if ejecucion is None or (ejecucion.tipo_propietario, ejecucion.owner_id) != (tipo_propietario, owner_id):
+            return None
+        return ejecucion
+
+    def ultima(
+        self, ambito: Ambito, ambito_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
+    ) -> Ejecucion | None:
+        with self._cerrojo:
+            propias = [
+                e
+                for e in self._ejecuciones.values()
+                if (e.ambito, e.ambito_id, e.tipo_propietario, e.owner_id)
+                == (ambito, ambito_id, tipo_propietario, owner_id)
+            ]
+        return max(propias, key=lambda e: e.version_ambito, default=None)
+
+    def listar_llamadas(
+        self, ejecucion_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
+    ) -> list[LlamadaModelo]:
+        if self.obtener(ejecucion_id, tipo_propietario=tipo_propietario, owner_id=owner_id) is None:
+            return []
+        with self._cerrojo:
+            propias = [x for x in self._llamadas if x.ejecucion_id == ejecucion_id]
+        return sorted(propias, key=lambda x: x.creada_en)  # estable: a igual hora, el orden de registro
