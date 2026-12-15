@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import Depends, Request
 
 from secopilot.api.errores import csrf, no_autenticado, perfil_no_autorizado
-from secopilot.contrato.sesion import Problema
+from secopilot.contrato.problema import Problema
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.sesiones import SesionActual
@@ -66,9 +66,14 @@ def empresa_actual(sesion: SesionActual = Depends(_exigir_empresa)) -> OwnerId: 
     return OwnerId(sesion.cuenta.empresa_id)
 
 
+def respuesta_problema(descripcion: str) -> dict[str, Any]:
+    """Una respuesta de error del OpenAPI con el modelo `Problema` (`registrar_errores` la pasa a `problem+json`)."""
+    return {"model": Problema, "description": descripcion}
+
+
 RESPUESTAS_PROBLEMA: dict[int | str, dict[str, Any]] = {
-    401: {"model": Problema, "description": "Sin sesión, o sesión cerrada o vencida"},
-    403: {"model": Problema, "description": "Perfil no autorizado o falta la cabecera CSRF"},
+    401: respuesta_problema("Sin sesión, o sesión cerrada o vencida"),
+    403: respuesta_problema("Perfil no autorizado o falta la cabecera CSRF"),
 }
 
 

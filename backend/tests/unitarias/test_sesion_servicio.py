@@ -269,6 +269,48 @@ def test_404_405_y_422_son_problemas(contenedor: Contenedor) -> None:
     assert "usuario" not in invalido.json()["detail"] or "clave" in invalido.json()["detail"]
 
 
+def test_el_405_lleva_allow(contenedor: Contenedor) -> None:
+    respuesta = _cliente(contenedor).post("/api/v1/salud")
+
+    assert respuesta.status_code == 405
+    assert "GET" in respuesta.headers["allow"]
+
+
+def test_un_error_http_conserva_las_cabeceras_que_trae(contenedor: Contenedor) -> None:
+    app = crear_app(contenedor)
+    from fastapi import HTTPException
+
+    @app.get("/api/v1/prueba/limite")
+    def limite() -> None:
+        raise HTTPException(429, "despacio", headers={"Retry-After": "7"})
+
+    respuesta = TestClient(app).get("/api/v1/prueba/limite")
+
+    assert respuesta.status_code == 429
+    assert respuesta.headers["retry-after"] == "7"
+    assert respuesta.headers["content-type"] == "application/problem+json"
+
+
+def test_un_error_inesperado_es_un_problema_sin_detalles(contenedor: Contenedor) -> None:
+    app = crear_app(contenedor)
+
+    @app.get("/api/v1/prueba/falla")
+    def falla() -> None:
+        raise RuntimeError("SINT-secreto: no debe salir")
+
+    respuesta = TestClient(app, raise_server_exceptions=False).get("/api/v1/prueba/falla")
+
+    assert respuesta.status_code == 500
+    assert respuesta.headers["content-type"] == "application/problem+json"
+    assert respuesta.json() == {
+        "type": "https://secopilot.local/problemas/error-interno",
+        "title": "Error interno",
+        "status": 500,
+        "detail": "Ocurrió un error inesperado. Inténtalo de nuevo.",
+    }
+    assert "SINT-secreto" not in respuesta.text
+
+
 def test_otro_error_http_conserva_su_estado(contenedor: Contenedor) -> None:
     app = crear_app(contenedor)
     from fastapi import HTTPException
@@ -351,3 +393,57 @@ def test_main_sin_argumentos_es_un_error_de_uso(capsys: pytest.CaptureFixture[st
 
     assert salida.value.code == 2
     assert "--usuario" in capsys.readouterr().err
+
+
+# --- el OpenAPI declara los errores como application/problem+json -----------------------------------------------
+
+
+def _respuestas(contenedor: Contenedor) -> dict[str, dict[str, Any]]:
+    documento = _app_con_rutas(contenedor).openapi()
+    return {
+        f"{metodo.upper()} {ruta}": operacion["responses"]
+        for ruta, item in documento["paths"].items()
+        for metodo, operacion in item.items()
+    }
+
+
+def test_401_403_y_422_son_problemas_en_el_openapi(contenedor: Contenedor) -> None:
+    referencia = {"$ref": "#/components/schemas/Problema"}
+    for nombre, respuestas in _respuestas(contenedor).items():
+        for codigo in ("401", "403", "422"):
+            if codigo in respuestas:
+                assert respuestas[codigo]["content"] == {"application/problem+json": {"schema": referencia}}, (
+                    nombre,
+                    codigo,
+                )
+    respuestas = _respuestas(contenedor)
+    for nombre in ("GET /api/v1/sesion", "DELETE /api/v1/sesion", "POST /api/v1/sesion", "GET /api/v1/prueba/admin"):
+        assert {"401", "403"} <= set(respuestas[nombre]), nombre
+
+
+def test_la_422_por_defecto_de_fastapi_ya_no_esta(contenedor: Contenedor) -> None:
+    documento = _app_con_rutas(contenedor).openapi()
+
+    assert {"HTTPValidationError", "ValidationError"}.isdisjoint(documento["components"]["schemas"])
+    assert documento["components"]["schemas"]["Problema"]["required"] == ["type", "title", "status", "detail"]
+    assert "422" in _respuestas(contenedor)["POST /api/v1/sesion"]
+
+
+def test_pedir_el_openapi_dos_veces_da_lo_mismo(contenedor: Contenedor) -> None:
+    app = crear_app(contenedor)
+
+    assert app.openapi() == app.openapi()
+    assert app.openapi() is app.openapi_schema
+
+
+def test_iniciar_sesion_describe_sus_propios_401_y_403(contenedor: Contenedor) -> None:
+    respuestas = _respuestas(contenedor)["POST /api/v1/sesion"]
+
+    assert respuestas["401"]["description"] == "Credenciales inválidas"
+    assert respuestas["403"]["description"] == "Falta la cabecera CSRF"
+
+
+def test_el_problema_vive_en_contrato() -> None:
+    from secopilot.contrato.problema import Problema
+
+    assert Problema.model_fields.keys() == {"type", "title", "status", "detail"}

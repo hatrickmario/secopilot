@@ -51,19 +51,6 @@
         "title": "Cuenta",
         "type": "object"
       },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "title": "Detail",
-            "type": "array"
-          }
-        },
-        "title": "HTTPValidationError",
-        "type": "object"
-      },
       "Perfil": {
         "description": "Perfil de una cuenta: quien administra las licitaciones o una empresa que se postula.",
         "enum": [
@@ -74,7 +61,7 @@
         "type": "string"
       },
       "Problema": {
-        "description": "Error de la API según RFC 9457 (`application/problem+json`).",
+        "description": "Cuerpo de toda respuesta de error. `type` es `https://secopilot.local/problemas/<codigo>`.",
         "properties": {
           "detail": {
             "title": "Detail",
@@ -116,46 +103,6 @@
         ],
         "title": "Salud",
         "type": "object"
-      },
-      "ValidationError": {
-        "properties": {
-          "ctx": {
-            "title": "Context",
-            "type": "object"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "title": "Location",
-            "type": "array"
-          },
-          "msg": {
-            "title": "Message",
-            "type": "string"
-          },
-          "type": {
-            "title": "Error Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError",
-        "type": "object"
       }
     }
   },
@@ -195,7 +142,7 @@
           },
           "401": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problema"
                 }
@@ -205,7 +152,7 @@
           },
           "403": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problema"
                 }
@@ -233,7 +180,7 @@
           },
           "401": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problema"
                 }
@@ -243,7 +190,7 @@
           },
           "403": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problema"
                 }
@@ -281,33 +228,33 @@
           },
           "401": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problema"
                 }
               }
             },
-            "description": "Sin sesión, o sesión cerrada o vencida"
+            "description": "Credenciales inválidas"
           },
           "403": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problema"
                 }
               }
             },
-            "description": "Perfil no autorizado o falta la cabecera CSRF"
+            "description": "Falta la cabecera CSRF"
           },
           "422": {
             "content": {
-              "application/json": {
+              "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/Problema"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Petición inválida"
           }
         },
         "summary": "Iniciar sesión",

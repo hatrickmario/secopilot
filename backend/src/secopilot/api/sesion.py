@@ -4,10 +4,10 @@ from fastapi import APIRouter, Depends, Response
 
 from secopilot.api.dependencias import (
     COOKIE,
-    RESPUESTAS_PROBLEMA,
     contenedor_actual,
     declarar,
     exigir_csrf,
+    respuesta_problema,
     sesion_actual,
 )
 from secopilot.api.errores import credenciales_invalidas
@@ -23,7 +23,10 @@ router = APIRouter()
     summary="Iniciar sesión",
     dependencies=[Depends(exigir_csrf)],
     openapi_extra={"x-perfil": "publico"},
-    responses=RESPUESTAS_PROBLEMA,
+    responses={
+        401: respuesta_problema("Credenciales inválidas"),
+        403: respuesta_problema("Falta la cabecera CSRF"),
+    },
 )
 def iniciar(
     credenciales: CredencialesSesion,
