@@ -83,3 +83,17 @@ def test_salud_en_el_openapi() -> None:
     contenido = operacion["responses"]["200"]["content"]["application/json"]
     esquema = _resolver(documento, contenido["schema"])
     assert "estado" in esquema.get("properties", {})
+
+
+@pytest.mark.fr("FR-33")
+@pytest.mark.scenario("sesion-perfiles:salud-con-sesion-cerrada")
+def test_salud_con_sesion_cerrada(cliente_admin: Any, nuevo_cliente: Any) -> None:
+    valor = cliente_admin.cookies["secopilot_sesion"]
+    assert cliente_admin.delete("/api/v1/sesion").status_code == 204
+
+    anonimo = nuevo_cliente()
+    anonimo.headers["Cookie"] = f"secopilot_sesion={valor}"
+    respuesta = anonimo.get(RUTA)
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {"estado": "ok"}
