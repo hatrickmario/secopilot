@@ -1,5 +1,7 @@
 """Registro de ejecuciones y de llamadas al modelo (S1-12b, ADR-008 §3.10 y §3.12).
 
+`ejecuciones` no guarda el resumen por etapa ni la hora de término: se derivan de `trabajos` al leer.
+
 Revision ID: 0004
 Revises: 0003
 """
@@ -32,9 +34,8 @@ def upgrade() -> None:
         sa.Column("hash_umbrales", sa.String(64)),
         sa.Column("hash_precios", sa.String(64)),
         sa.Column("precios_fecha", sa.String(10)),
-        sa.Column("etapas", sa.Text),
+        sa.Column("parametros", sa.Text),
         sa.Column("iniciada_en", HORA, nullable=False),
-        sa.Column("terminada_en", HORA),
         sa.UniqueConstraint("ambito", "ambito_id", "version_ambito", name="uq_ejecuciones_ambito_version"),
     )
     op.create_index("ix_ejecuciones_propietario", "ejecuciones", ["tipo_propietario", "owner_id"])

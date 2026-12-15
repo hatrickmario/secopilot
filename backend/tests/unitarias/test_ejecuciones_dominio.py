@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
@@ -10,7 +11,9 @@ from secopilot.dominio.ejecuciones import (
     LlamadaModelo,
     ResumenEtapa,
     componer_registro,
+    coste_de_llamada_fallida,
     ejecucion_terminada,
+    fin_de_ejecucion,
     propietario_de_ejecucion,
     resumir_etapas,
 )
@@ -40,7 +43,9 @@ def _trabajo(
     return replace(trabajo, estado=estado, intentos=intentos, actualizado_en=INICIO + timedelta(seconds=segundos))
 
 
-def _ejecucion(terminada_en: datetime | None = None, etapas: tuple[ResumenEtapa, ...] = ()) -> Ejecucion:
+def _ejecucion(
+    hash_umbrales: str | None = None, hash_precios: str | None = None, parametros: dict[str, Any] | None = None
+) -> Ejecucion:
     return Ejecucion(
         id=uuid4(),
         tipo_propietario=TipoPropietario.administracion,
@@ -50,12 +55,11 @@ def _ejecucion(terminada_en: datetime | None = None, etapas: tuple[ResumenEtapa,
         version_ambito=1,
         commit="SINT-commit",
         hash_prompts="h",
-        hash_umbrales=None,
-        hash_precios=None,
+        hash_umbrales=hash_umbrales,
+        hash_precios=hash_precios,
         iniciada_en=INICIO,
-        terminada_en=terminada_en,
-        etapas=etapas,
         precios_fecha="2026-12-15",
+        parametros=parametros or {},
     )
 
 
@@ -102,9 +106,9 @@ def test_sin_trabajos_no_hay_etapas() -> None:
 
 
 def test_el_registro_suma_tokens_y_coste_y_agrupa_modelos_y_prompts() -> None:
-    fin = INICIO + timedelta(seconds=30)
+    trabajos = [_trabajo(segundos=30)]
     registro = componer_registro(
-        _ejecucion(fin), [_llamada("a", "v1", "m2"), _llamada("b", "v2", "m1"), _llamada("a", "v3", "m1")]
+        _ejecucion(), [_llamada("a", "v1", "m2"), _llamada("b", "v2", "m1"), _llamada("a", "v3", "m1")], trabajos
     )
 
     assert registro.modelos == ("m1", "m2")
@@ -114,19 +118,61 @@ def test_el_registro_suma_tokens_y_coste_y_agrupa_modelos_y_prompts() -> None:
     assert registro.duracion_s == 30.0
     assert (registro.inicio, registro.fin, registro.commit, registro.precios_fecha) == (
         INICIO,
-        fin,
+        INICIO + timedelta(seconds=30),
         "SINT-commit",
         "2026-12-15",
     )
+    assert registro.etapas == resumir_etapas(trabajos)
 
 
-def test_el_coste_es_nulo_sin_llamadas_o_si_alguna_no_tiene_precio() -> None:
-    assert componer_registro(_ejecucion(), []).coste_usd is None
-    assert componer_registro(_ejecucion(), [_llamada(), _llamada(coste=None)]).coste_usd is None
+def test_sin_llamadas_el_coste_es_cero_y_solo_es_nulo_si_a_una_llamada_le_falta_el_precio() -> None:
+    assert componer_registro(_ejecucion(), [], []).coste_usd == 0.0
+    assert componer_registro(_ejecucion(), [_llamada(coste=0.0)], []).coste_usd == 0.0
+    assert componer_registro(_ejecucion(), [_llamada(), _llamada(coste=None)], []).coste_usd is None
 
 
-def test_una_ejecucion_abierta_no_tiene_fin_ni_duracion() -> None:
-    registro = componer_registro(_ejecucion(), [])
+def test_una_ejecucion_sin_trabajos_o_con_alguno_en_marcha_no_tiene_fin_ni_duracion() -> None:
+    for trabajos in (
+        [],
+        [_trabajo(), _trabajo(estado=EstadoTrabajo.pendiente)],
+        [_trabajo(estado=EstadoTrabajo.en_curso)],
+    ):
+        registro = componer_registro(_ejecucion(), [], trabajos)
 
-    assert (registro.fin, registro.duracion_s) == (None, None)
-    assert (registro.tokens_entrada, registro.modelos, registro.prompts) == (0, (), {})
+        assert (registro.fin, registro.duracion_s) == (None, None)
+
+
+def test_sin_llamadas_no_hay_tokens_modelos_ni_prompts() -> None:
+    registro = componer_registro(_ejecucion(), [], [])
+
+    assert (registro.tokens_entrada, registro.tokens_salida, registro.modelos, registro.prompts) == (0, 0, (), {})
+
+
+def test_el_fin_es_la_ultima_actualizacion_sea_cual_sea_el_orden_de_los_cierres() -> None:
+    cerrados = [_trabajo(segundos=9), _trabajo(estado=EstadoTrabajo.fallido, segundos=3), _trabajo(segundos=5)]
+
+    assert fin_de_ejecucion(cerrados) == INICIO + timedelta(seconds=9)
+    assert fin_de_ejecucion(list(reversed(cerrados))) == INICIO + timedelta(seconds=9)
+    assert fin_de_ejecucion([]) is None
+    assert fin_de_ejecucion([*cerrados, _trabajo(estado=EstadoTrabajo.pendiente, segundos=99)]) is None
+
+
+def test_la_duracion_nunca_es_negativa() -> None:
+    assert componer_registro(_ejecucion(), [], [_trabajo(segundos=-5)]).duracion_s == 0.0
+
+
+def test_los_parametros_llevan_los_hashes_presentes_y_los_umbrales_guardados() -> None:
+    umbrales = {"intentos_max": 2, "modelo_timeout_s": 120}
+
+    completo = componer_registro(_ejecucion("u" * 64, "p" * 64, {"umbrales": umbrales}), [], [])
+    vacio = componer_registro(_ejecucion(), [], [])
+
+    assert completo.parametros == {"hash_umbrales": "u" * 64, "hash_precios": "p" * 64, "umbrales": umbrales}
+    assert vacio.parametros == {}
+
+
+def test_un_fallo_sin_coste_ni_tokens_cuesta_cero_y_con_tokens_sin_precio_sigue_sin_coste() -> None:
+    assert coste_de_llamada_fallida(None, (0, 0, 0, 0)) == 0.0
+    assert coste_de_llamada_fallida(None, (0, 3, 0, 0)) is None
+    assert coste_de_llamada_fallida(0.5, (7, 0, 0, 0)) == 0.5
+    assert coste_de_llamada_fallida(0.0, (0, 0, 0, 0)) == 0.0

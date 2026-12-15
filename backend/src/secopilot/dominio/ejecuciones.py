@@ -1,18 +1,24 @@
 """Ejecuciones y llamadas al modelo (ADR-008 §3.10 y §3.12). Reglas puras, sin E/S.
 
 Una ejecución agrupa los trabajos de un ámbito con una misma `version_ambito`. Nace al encolar el primero y termina
-cuando ninguno queda `pendiente` ni `en_curso`.
+cuando ninguno queda `pendiente` ni `en_curso`. El resumen por etapa, el término y la duración no se guardan: se
+calculan al leer desde los trabajos de la versión, así que ningún cierre ni reencolado los deja viejos.
 """
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario, Trabajo
 
 _ORDEN_ETAPAS = {etapa: posicion for posicion, etapa in enumerate(Etapa)}
+
+
+class EjecucionAjena(Exception):
+    """El ámbito y la versión ya tienen una ejecución, pero de otro propietario."""
 
 
 @dataclass(frozen=True)
@@ -40,11 +46,13 @@ class NuevaEjecucion:
     hash_umbrales: str | None
     hash_precios: str | None
     iniciada_en: datetime
+    precios_fecha: str | None = None
+    parametros: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class Ejecucion:
-    """Fila de `ejecuciones`, con el resumen por etapa que la cola actualiza al cerrar cada trabajo."""
+    """Fila de `ejecuciones`: lo que se fija al abrirla. Etapas y término se derivan de los trabajos al leer."""
 
     id: UUID
     tipo_propietario: TipoPropietario
@@ -57,9 +65,8 @@ class Ejecucion:
     hash_umbrales: str | None
     hash_precios: str | None
     iniciada_en: datetime
-    terminada_en: datetime | None
-    etapas: tuple[ResumenEtapa, ...]
     precios_fecha: str | None
+    parametros: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -91,6 +98,7 @@ class RegistroEjecucion:
     modelos: tuple[str, ...]
     prompts: dict[str, str]
     hash_prompts: str
+    parametros: dict[str, Any]
     inicio: datetime
     fin: datetime | None
     duracion_s: float | None
@@ -137,21 +145,47 @@ def resumir_etapas(trabajos: Sequence[Trabajo]) -> tuple[ResumenEtapa, ...]:
     return tuple(resumen)
 
 
-def componer_registro(ejecucion: Ejecucion, llamadas: Sequence[LlamadaModelo]) -> RegistroEjecucion:
-    """El registro que ve el harness. `coste_usd` es `None` si no hay llamadas o alguna no tiene precio."""
+def fin_de_ejecucion(trabajos: Sequence[Trabajo]) -> datetime | None:
+    """La hora del último cambio de los trabajos si ya no queda ninguno en marcha; `None` si sigue abierta o está vacía."""
+    if not trabajos or not ejecucion_terminada(trabajos):
+        return None
+    return max(t.actualizado_en for t in trabajos)
+
+
+def coste_de_llamada_fallida(coste_usd: float | None, tokens: Iterable[int]) -> float | None:
+    """Un fallo que no gastó nada (por ejemplo, de transporte) cuesta `0.0`; con tokens y sin coste, falta el precio."""
+    if coste_usd is None and not any(tokens):
+        return 0.0
+    return coste_usd
+
+
+def componer_registro(
+    ejecucion: Ejecucion, llamadas: Sequence[LlamadaModelo], trabajos: Sequence[Trabajo]
+) -> RegistroEjecucion:
+    """El registro que ve el harness, con etapas, término y duración calculados desde `trabajos`.
+
+    `coste_usd` es `0.0` sin llamadas y `None` solo si alguna llamada no tiene precio.
+    """
     costes = [x.coste_usd for x in llamadas]
-    coste = None if not costes or any(c is None for c in costes) else sum(c for c in costes if c is not None)
-    fin = ejecucion.terminada_en
+    coste = None if any(c is None for c in costes) else sum(c for c in costes if c is not None)
+    fin = fin_de_ejecucion(trabajos)
+    parametros: dict[str, Any] = {
+        nombre: valor
+        for nombre, valor in (("hash_umbrales", ejecucion.hash_umbrales), ("hash_precios", ejecucion.hash_precios))
+        if valor is not None
+    }
+    parametros.update(ejecucion.parametros)
     return RegistroEjecucion(
         id=ejecucion.id,
         commit=ejecucion.commit,
         modelos=tuple(sorted({x.modelo for x in llamadas})),
         prompts={x.prompt_id: x.prompt_version for x in llamadas},
         hash_prompts=ejecucion.hash_prompts,
+        parametros=parametros,
         inicio=ejecucion.iniciada_en,
         fin=fin,
         duracion_s=None if fin is None else max((fin - ejecucion.iniciada_en).total_seconds(), 0.0),
-        etapas=ejecucion.etapas,
+        etapas=resumir_etapas(trabajos),
         tokens_entrada=sum(x.tokens_entrada for x in llamadas),
         tokens_salida=sum(x.tokens_salida for x in llamadas),
         coste_usd=coste,

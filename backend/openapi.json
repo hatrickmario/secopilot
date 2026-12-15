@@ -209,7 +209,7 @@
                 "type": "null"
               }
             ],
-            "description": "`null` si alguna llamada no tiene precio.",
+            "description": "`0.0` sin llamadas; `null` solo si alguna llamada no tiene precio.",
             "title": "Coste Usd"
           },
           "duracion_s": {
@@ -266,6 +266,7 @@
           },
           "parametros": {
             "additionalProperties": true,
+            "description": "Con qué corrió: `hash_umbrales`, `hash_precios` y los `umbrales` que aplicaron al abrirla.",
             "title": "Parametros",
             "type": "object"
           },

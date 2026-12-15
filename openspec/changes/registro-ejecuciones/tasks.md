@@ -1,9 +1,9 @@
 ## 1. Tareas
 
 - [x] 1.1 Migración de `ejecuciones` y `llamadas_modelo`
-- [x] 1.2 Precios con fecha en `secopilot.config` y cálculo del coste
-- [x] 1.3 Apertura y cierre de la ejecución desde la cola; agregados por etapa
-- [x] 1.4 Trazas del worker (`traceparent`, span raíz, atributos `secopilot.*`)
+- [x] 1.2 Coste con precios fechados: lo calcula `ClienteValidado` con `prompts/precios.yaml` (S1-16); la ejecución fija `precios_fecha` y `hash_precios` al abrirse (lectura en frío, resp. 2)
+- [x] 1.3 Apertura de la ejecución desde la cola; etapas, término y duración derivados de `trabajos` al leer
+- [x] 1.4 Trazas del worker (`traceparent`, span raíz, atributos `secopilot.*`; `TracerProvider` con exportador OTLP y filtro de ADR-009 §3.3.3 en `main`)
 - [x] 1.5 Ruta de la ejecución y `ultima_ejecucion_id`; regenerar `backend/openapi.json`
 - [ ] 1.6 Dejar en el PR los comandos `make humo` y `make humo-observabilidad` para el ingeniero (G6, lectura en frío resp. 7)
 

@@ -4,23 +4,27 @@ Implementa `AlmacenEjecuciones` (`servicios.puertos`). Cada método abre su prop
 """
 
 import json
-from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid, select, update
+from sqlalchemy import Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid, select
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion, ResumenEtapa
-from secopilot.dominio.trabajos import Ambito, Etapa, TipoPropietario, hora_utc_sin_zona
+from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
+from secopilot.dominio.trabajos import Ambito, TipoPropietario, hora_utc_sin_zona
 from secopilot.persistencia.base import Base
 from secopilot.persistencia.trabajos import HORA
 
 
 class EjecucionFila(Base):
-    """Fila de `ejecuciones`. Una por `(ambito, ambito_id, version_ambito)`."""
+    """Fila de `ejecuciones`. Una por `(ambito, ambito_id, version_ambito)`.
+
+    Solo guarda lo que se fija al abrirla. Las etapas, el término y la duración se derivan de `trabajos` al leer.
+    `parametros` es el JSON de los umbrales con los que se abrió.
+    """
 
     __tablename__ = "ejecuciones"
     __table_args__ = (
@@ -39,9 +43,8 @@ class EjecucionFila(Base):
     hash_umbrales: Mapped[str | None] = mapped_column(String(64))
     hash_precios: Mapped[str | None] = mapped_column(String(64))
     precios_fecha: Mapped[str | None] = mapped_column(String(10))
-    etapas: Mapped[str | None] = mapped_column(Text)
+    parametros: Mapped[str | None] = mapped_column(Text)
     iniciada_en: Mapped[datetime] = mapped_column(HORA)
-    terminada_en: Mapped[datetime | None] = mapped_column(HORA)
 
 
 class LlamadaModeloFila(Base):
@@ -66,28 +69,8 @@ class LlamadaModeloFila(Base):
     creada_en: Mapped[datetime] = mapped_column(HORA)
 
 
-def _etapas_a_texto(etapas: Sequence[ResumenEtapa]) -> str:
-    return json.dumps(
-        [
-            {
-                "etapa": e.etapa.value,
-                "elementos": e.elementos,
-                "duracion_s": e.duracion_s,
-                "reintentos": e.reintentos,
-                "fallidos": e.fallidos,
-            }
-            for e in etapas
-        ]
-    )
-
-
-def _etapas_desde_texto(texto: str | None) -> tuple[ResumenEtapa, ...]:
-    if not texto:
-        return ()
-    return tuple(
-        ResumenEtapa(Etapa(x["etapa"]), x["elementos"], x["duracion_s"], x["reintentos"], x["fallidos"])
-        for x in json.loads(texto)
-    )
+def _parametros_desde_texto(texto: str | None) -> dict[str, Any]:
+    return dict(json.loads(texto)) if texto else {}
 
 
 def a_ejecucion(fila: EjecucionFila) -> Ejecucion:
@@ -103,9 +86,8 @@ def a_ejecucion(fila: EjecucionFila) -> Ejecucion:
         hash_umbrales=fila.hash_umbrales,
         hash_precios=fila.hash_precios,
         iniciada_en=fila.iniciada_en,
-        terminada_en=fila.terminada_en,
-        etapas=_etapas_desde_texto(fila.etapas),
         precios_fecha=fila.precios_fecha,
+        parametros=_parametros_desde_texto(fila.parametros),
     )
 
 
@@ -154,7 +136,10 @@ class AlmacenEjecucionesSql:
         self._fabrica = fabrica
 
     def abrir(self, nueva: NuevaEjecucion) -> UUID:
-        """`INSERT ... ON DUPLICATE KEY UPDATE id = id` y relectura por la clave única: idempotente y sin carreras."""
+        """`INSERT ... ON DUPLICATE KEY UPDATE id = id` y relectura por la clave única: idempotente y sin carreras.
+
+        La relectura trae también el propietario: si la ejecución que ya existe es de otro, lanza `EjecucionAjena`.
+        """
         tabla = Base.metadata.tables[EjecucionFila.__tablename__]
         valores = {
             "id": uuid4(),
@@ -167,41 +152,54 @@ class AlmacenEjecucionesSql:
             "hash_prompts": nueva.hash_prompts,
             "hash_umbrales": nueva.hash_umbrales,
             "hash_precios": nueva.hash_precios,
+            "precios_fecha": nueva.precios_fecha,
+            "parametros": json.dumps(nueva.parametros, sort_keys=True),
             "iniciada_en": hora_utc_sin_zona(nueva.iniciada_en),
         }
         with self._fabrica.begin() as sesion:
             sesion.execute(mysql.insert(tabla).values(valores).on_duplicate_key_update(id=tabla.c.id))
-            return sesion.execute(
-                select(EjecucionFila.id)
+            fila = sesion.execute(
+                select(EjecucionFila.id, EjecucionFila.tipo_propietario, EjecucionFila.owner_id)
                 .where(
                     EjecucionFila.ambito == nueva.ambito.value,
                     EjecucionFila.ambito_id == nueva.ambito_id,
                     EjecucionFila.version_ambito == nueva.version_ambito,
                 )
                 .with_for_update()
-            ).scalar_one()
+            ).one()
+            if (fila.tipo_propietario, fila.owner_id) != (nueva.tipo_propietario.value, nueva.owner_id):
+                raise EjecucionAjena(str(fila.id))
+            identificador: UUID = fila.id
+            return identificador
 
-    def actualizar_resumen(
-        self, ejecucion_id: UUID, etapas: Sequence[ResumenEtapa], terminada_en: datetime | None
-    ) -> None:
-        hora = hora_utc_sin_zona(terminada_en) if terminada_en is not None else None
-        with self._fabrica.begin() as sesion:
-            sesion.execute(
-                update(EjecucionFila)
-                .where(EjecucionFila.id == ejecucion_id)
-                .values(etapas=_etapas_a_texto(etapas), terminada_en=hora)
-            )
+    def buscar(
+        self,
+        ambito: Ambito,
+        ambito_id: UUID,
+        version_ambito: int,
+        *,
+        tipo_propietario: TipoPropietario,
+        owner_id: OwnerId,
+    ) -> Ejecucion | None:
+        consulta = select(EjecucionFila).where(
+            EjecucionFila.ambito == ambito.value,
+            EjecucionFila.ambito_id == ambito_id,
+            EjecucionFila.version_ambito == version_ambito,
+            EjecucionFila.tipo_propietario == tipo_propietario.value,
+            EjecucionFila.owner_id == owner_id,
+        )
+        with self._fabrica() as sesion:
+            fila = sesion.execute(consulta).scalars().first()
+            return a_ejecucion(fila) if fila is not None else None
 
-    def registrar_llamada(self, llamada: LlamadaModelo, *, precios_fecha: str | None) -> None:
+    def registrar_llamada(self, llamada: LlamadaModelo) -> None:
+        """Solo inserta.
+
+        El INSERT toma un bloqueo compartido sobre la fila padre (clave foránea): un UPDATE posterior del padre desde
+        dos transacciones se interbloquea (1213), así que la ejecución no se toca aquí.
+        """
         with self._fabrica.begin() as sesion:
             sesion.add(a_fila_llamada(llamada))
-            if precios_fecha is not None:
-                sesion.flush()  # la llamada referencia la ejecución: si no existe, falla aquí
-                sesion.execute(
-                    update(EjecucionFila)
-                    .where(EjecucionFila.id == llamada.ejecucion_id, EjecucionFila.precios_fecha.is_(None))
-                    .values(precios_fecha=precios_fecha)
-                )
 
     def obtener(self, ejecucion_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId) -> Ejecucion | None:
         consulta = select(EjecucionFila).where(

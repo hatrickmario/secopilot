@@ -28,14 +28,16 @@ class Ejecucion(BaseModel):
     modelos: list[str]
     prompts: dict[str, str] = Field(description="Versión de cada prompt usado, por `prompt_id`.")
     hash_prompts: str
-    parametros: dict[str, Any]
+    parametros: dict[str, Any] = Field(
+        description="Con qué corrió: `hash_umbrales`, `hash_precios` y los `umbrales` que aplicaron al abrirla."
+    )
     inicio: datetime
     fin: datetime | None = Field(description="`null` mientras queden trabajos `pendiente` o `en_curso`.")
     duracion_s: float | None
     etapas: list[EtapaEjecucion]
     tokens_entrada: int
     tokens_salida: int
-    coste_usd: float | None = Field(description="`null` si alguna llamada no tiene precio.")
+    coste_usd: float | None = Field(description="`0.0` sin llamadas; `null` solo si alguna llamada no tiene precio.")
     precios_fecha: str | None = Field(description="Fecha de los precios con los que se calculó el coste.")
 
     @classmethod
@@ -46,7 +48,7 @@ class Ejecucion(BaseModel):
             modelos=list(registro.modelos),
             prompts=registro.prompts,
             hash_prompts=registro.hash_prompts,
-            parametros={},
+            parametros=registro.parametros,
             inicio=en_utc(registro.inicio),
             fin=en_utc(registro.fin) if registro.fin is not None else None,
             duracion_s=registro.duracion_s,
