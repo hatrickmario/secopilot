@@ -239,3 +239,25 @@ def test_reintentos_http_por_defecto_cero(tmp_path: Path) -> None:
     cliente = ClienteValidado(ClienteSimulado([{"valor": 1}]), concurrencia_max=1, precios=_precios(tmp_path))
     assert cliente.completar_json(_peticion()).reintentos_http == 0
     assert FalloModelo("x", prompt_id="p", huella="h").reintentos_http == 0
+
+
+class _CrudoQueRechazaAlReintentar(ClienteSimulado):
+    """Primer intento con JSON inválido; en el reintento el crudo lanza `FalloModelo` con su propio consumo."""
+
+    def completar(self, peticion: PeticionModelo, intento: int = 0) -> Cruda:
+        if intento == 0:
+            return super().completar(peticion, intento)
+        raise FalloModelo(
+            "rechazo", prompt_id=peticion.prompt_id, huella="h", reintentos=intento, tokens_entrada=7, tokens_salida=3
+        )
+
+
+def test_fallo_del_crudo_en_el_reintento_suma_el_consumo_del_primer_intento(tmp_path: Path) -> None:
+    cliente = ClienteValidado(
+        _CrudoQueRechazaAlReintentar(["no es json"]), concurrencia_max=1, precios=_precios(tmp_path)
+    )
+    with pytest.raises(FalloModelo) as info:
+        cliente.completar_json(_peticion())
+    assert info.value.causa == "rechazo"
+    assert (info.value.tokens_entrada, info.value.tokens_salida) == (107, 53)
+    assert info.value.coste_usd == pytest.approx((107 * 1.0 + 53 * 2.0) / 1_000_000)
