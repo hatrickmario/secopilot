@@ -148,6 +148,131 @@
         "title": "DocumentoAvance",
         "type": "object"
       },
+      "Ejecucion": {
+        "description": "Registro de una ejecución: qué código, modelos y prompts la hicieron y cuánto costó.",
+        "properties": {
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "coste_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`0.0` sin llamadas; `null` solo si alguna llamada no tiene precio.",
+            "title": "Coste Usd"
+          },
+          "duracion_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duracion S"
+          },
+          "etapas": {
+            "items": {
+              "$ref": "#/components/schemas/EtapaEjecucion"
+            },
+            "title": "Etapas",
+            "type": "array"
+          },
+          "fin": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` mientras queden trabajos `pendiente` o `en_curso`.",
+            "title": "Fin"
+          },
+          "hash_prompts": {
+            "title": "Hash Prompts",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "inicio": {
+            "format": "date-time",
+            "title": "Inicio",
+            "type": "string"
+          },
+          "modelos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Modelos",
+            "type": "array"
+          },
+          "parametros": {
+            "additionalProperties": true,
+            "description": "Con qué corrió: `hash_umbrales`, `hash_precios` y los `umbrales` que aplicaron al abrirla.",
+            "title": "Parametros",
+            "type": "object"
+          },
+          "precios_fecha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fecha de los precios con los que se calculó el coste.",
+            "title": "Precios Fecha"
+          },
+          "prompts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Versión de cada prompt usado, por `prompt_id`.",
+            "title": "Prompts",
+            "type": "object"
+          },
+          "tokens_entrada": {
+            "title": "Tokens Entrada",
+            "type": "integer"
+          },
+          "tokens_salida": {
+            "title": "Tokens Salida",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "commit",
+          "modelos",
+          "prompts",
+          "hash_prompts",
+          "parametros",
+          "inicio",
+          "fin",
+          "duracion_s",
+          "etapas",
+          "tokens_entrada",
+          "tokens_salida",
+          "coste_usd",
+          "precios_fecha"
+        ],
+        "title": "Ejecucion",
+        "type": "object"
+      },
       "EstadoDocumento": {
         "description": "Estado de procesamiento de un documento, derivado de sus trabajos.",
         "enum": [
@@ -229,6 +354,42 @@
           "fallidos"
         ],
         "title": "EtapaAvance",
+        "type": "object"
+      },
+      "EtapaEjecucion": {
+        "description": "Lo que una etapa hizo en la ejecución.",
+        "properties": {
+          "duracion_s": {
+            "title": "Duracion S",
+            "type": "number"
+          },
+          "elementos": {
+            "description": "Trabajos de la etapa que terminaron `hecho`.",
+            "title": "Elementos",
+            "type": "integer"
+          },
+          "etapa": {
+            "title": "Etapa",
+            "type": "string"
+          },
+          "fallidos": {
+            "title": "Fallidos",
+            "type": "integer"
+          },
+          "reintentos": {
+            "description": "Ejecuciones de más que tuvieron los trabajos de la etapa.",
+            "title": "Reintentos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "etapa",
+          "elementos",
+          "duracion_s",
+          "reintentos",
+          "fallidos"
+        ],
+        "title": "EtapaEjecucion",
         "type": "object"
       },
       "FalloAvance": {
@@ -409,6 +570,19 @@
               }
             ],
             "title": "Publicada En"
+          },
+          "ultima_ejecucion_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo para administración: la ejecución más reciente de la licitación, si hay.",
+            "title": "Ultima Ejecucion Id"
           }
         },
         "required": [
@@ -716,7 +890,7 @@
     },
     "/api/v1/licitaciones/{licitacion_id}": {
       "get": {
-        "description": "La licitación con su ficha. Una empresa recibe 404 si está en borrador.",
+        "description": "La licitación con su ficha. Una empresa recibe 404 si está en borrador.\n\nAdministración recibe además `ultima_ejecucion_id`.",
         "operationId": "consultar_api_v1_licitaciones__licitacion_id__get",
         "parameters": [
           {
@@ -882,6 +1056,88 @@
           }
         },
         "summary": "Avance de una licitación",
+        "x-perfil": "administracion"
+      }
+    },
+    "/api/v1/licitaciones/{licitacion_id}/ejecuciones/{ejecucion_id}": {
+      "get": {
+        "description": "Commit, modelos, prompts, duración, elementos por etapa, tokens y coste de una ejecución de la licitación.",
+        "operationId": "consultar_ejecucion_de_licitacion_api_v1_licitaciones__licitacion_id__ejecuciones__ejecucion_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "ejecucion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ejecucion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ejecucion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no tiene esa ejecución"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Consultar el registro de una ejecución",
         "x-perfil": "administracion"
       }
     },

@@ -17,6 +17,7 @@ from secopilot.dominio.trabajos import (
     etapa_siguiente,
 )
 from secopilot.servicios.contenedor import Contenedor
+from secopilot.servicios.ejecuciones import abrir_ejecucion
 
 F = TypeVar("F", bound=Callable[..., object])
 
@@ -45,19 +46,21 @@ def encolar(
     traceparent: str | None = None,
 ) -> UUID:
     """Encola un trabajo; encolar dos veces lo mismo devuelve el mismo identificador."""
-    return contenedor.trabajos.encolar(
-        NuevoTrabajo(
-            tipo_propietario=TipoPropietario(tipo_propietario),
-            owner_id=owner_id,
-            ambito=ambito,
-            ambito_id=ambito_id,
-            etapa=Etapa(etapa),
-            unidad_id=unidad_id,
-            version_prompt=version_prompt,
-            version_ambito=version_ambito,
-            traceparent=traceparent,
-        )
+    nuevo = NuevoTrabajo(
+        tipo_propietario=TipoPropietario(tipo_propietario),
+        owner_id=owner_id,
+        ambito=ambito,
+        ambito_id=ambito_id,
+        etapa=Etapa(etapa),
+        unidad_id=unidad_id,
+        version_prompt=version_prompt,
+        version_ambito=version_ambito,
+        traceparent=traceparent,
     )
+    abrir_ejecucion(
+        contenedor, nuevo
+    )  # idempotente: solo el primer trabajo de la versión la abre; antes, por si es ajena
+    return contenedor.trabajos.encolar(nuevo)
 
 
 @acceso_global

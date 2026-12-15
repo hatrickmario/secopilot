@@ -65,6 +65,10 @@ def licitacion_no_encontrada() -> ProblemaError:
     return ProblemaError(404, "licitacion-no-encontrada", "Licitación no encontrada", "No existe esa licitación.")
 
 
+def ejecucion_no_encontrada() -> ProblemaError:
+    return ProblemaError(404, "ejecucion-no-encontrada", "Ejecución no encontrada", "No existe esa ejecución.")
+
+
 def _respuesta(problema: Problema, headers: Mapping[str, str] | None = None) -> JSONResponse:
     return JSONResponse(problema.model_dump(), status_code=problema.status, headers=headers, media_type=MEDIA_TYPE)
 

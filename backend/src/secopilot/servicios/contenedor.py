@@ -5,21 +5,33 @@ Cada historia añade sus piezas. `en_memoria()` da implementaciones determinista
 
 import os
 from datetime import UTC, datetime
+from functools import cached_property
 from pathlib import Path
 from uuid import UUID
 
+from opentelemetry import trace
+from opentelemetry.trace import Tracer, TracerProvider
+
 from secopilot.config import Config
+from secopilot.contrato.huellas import huella_archivo, huella_prompts
 from secopilot.contrato.sesion import Cuenta
 from secopilot.dominio.cuentas import Perfil
-from secopilot.ia.umbrales import Umbrales, cargar_umbrales
+from secopilot.ia.modelo import ClienteModelo, ClienteSimulado, ClienteValidado, crear_cliente_modelo
+from secopilot.ia.umbrales import RUTA_UMBRALES, Umbrales, cargar_umbrales
 from secopilot.persistencia.base import crear_fabrica, crear_motor
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
+from secopilot.persistencia.ejecuciones import AlmacenEjecucionesSql
 from secopilot.persistencia.licitaciones import CatalogoPublicado, LicitacionRepositorio
 from secopilot.persistencia.secop import ClienteSecop, ClienteSecopReal, ClienteSecopReproductor
 from secopilot.persistencia.trabajos import AlmacenTrabajosSql
 from secopilot.servicios.etapas import RegistroEtapas
-from secopilot.servicios.memoria import AlmacenCuentasMemoria, AlmacenTrabajosMemoria, LicitacionRepositorioMemoria
-from secopilot.servicios.puertos import AlmacenCuentas, AlmacenTrabajos, RepositorioLicitaciones
+from secopilot.servicios.memoria import (
+    AlmacenCuentasMemoria,
+    AlmacenEjecucionesMemoria,
+    AlmacenTrabajosMemoria,
+    LicitacionRepositorioMemoria,
+)
+from secopilot.servicios.puertos import AlmacenCuentas, AlmacenEjecuciones, AlmacenTrabajos, RepositorioLicitaciones
 from secopilot.servicios.sesiones import Reloj, ServicioSesiones
 
 # Las grabaciones del repositorio (`backend/tests/grabaciones/secop`), resueltas desde este archivo: no dependen del
@@ -39,6 +51,11 @@ def _grabaciones_secop() -> Path:
 
 def _ahora_utc() -> datetime:
     return datetime.now(UTC)
+
+
+def directorio_de_prompts(config: Config) -> Path:
+    """`SECOPILOT_PROMPTS_DIR`, resuelto contra el directorio actual si es relativo."""
+    return config.prompts_dir if config.prompts_dir.is_absolute() else Path.cwd() / config.prompts_dir
 
 
 def crear_cliente_secop(config: Config) -> ClienteSecop:
@@ -61,6 +78,12 @@ class Contenedor:
         umbrales: Umbrales,
         reloj: Reloj = _ahora_utc,
         etapas: set[str] | None = None,
+        *,
+        ejecuciones: AlmacenEjecuciones | None = None,
+        cliente_modelo: ClienteModelo | None = None,
+        tracer_provider: TracerProvider | None = None,
+        commit: str = "desconocido",
+        directorio_prompts: Path = RUTA_UMBRALES.parent,
     ) -> None:
         self.almacen_cuentas = almacen_cuentas
         self.umbrales = umbrales
@@ -73,6 +96,29 @@ class Contenedor:
         self.licitaciones = licitaciones
         self.catalogo = CatalogoPublicado(licitaciones)
         self.cliente_secop = cliente_secop
+        self.ejecuciones: AlmacenEjecuciones = ejecuciones or AlmacenEjecucionesMemoria()
+        # Asignable: las pruebas ponen un modelo simulado; el worker lo da a cada etapa (`Contexto.modelo`).
+        self.cliente_modelo: ClienteModelo = cliente_modelo or ClienteValidado(
+            ClienteSimulado([]),
+            concurrencia_max=umbrales.MODELO_CONCURRENCIA_MAX,
+            precios=directorio_prompts / "precios.yaml",
+        )
+        self.tracer: Tracer = (tracer_provider or trace.get_tracer_provider()).get_tracer("secopilot.trabajos")
+        self.commit = commit
+        self.directorio_prompts = directorio_prompts
+
+    @cached_property
+    def huella_prompts(self) -> str:
+        """`secopilot.prompts.sha256` (ADR-009 §4.4): se calcula una vez por proceso."""
+        return huella_prompts(self.directorio_prompts)
+
+    @cached_property
+    def huella_umbrales(self) -> str | None:
+        return huella_archivo(self.directorio_prompts / "umbrales.yaml")
+
+    @cached_property
+    def huella_precios(self) -> str | None:
+        return huella_archivo(self.directorio_prompts / "precios.yaml")
 
     @classmethod
     def en_memoria(
@@ -82,13 +128,15 @@ class Contenedor:
         umbrales: Umbrales | None = None,
         etapas: set[str] | None = None,
         cliente_secop: ClienteSecop | None = None,
+        tracer_provider: TracerProvider | None = None,
     ) -> "Contenedor":
         """Almacenes en memoria (`servicios.memoria`); sin red, sin servicios y sin base de datos.
 
         `etapas` limita las etapas que el worker ejecuta y a las que encadena la cola; `reloj` es el de todos los
         almacenes y servicios. `cliente_secop` sustituye a la fuente de SECOP II, que por defecto es el reproductor de las
         grabaciones de `SECOPILOT_GRABACIONES_SECOP_DIR` si está en el entorno o, si no, las del repositorio (nunca la red;
-        no lee `Config` ni `.env`).
+        no lee `Config` ni `.env`). `tracer_provider` es el de los spans del worker (por defecto, el global); el modelo es
+        un `ClienteSimulado` vacío que la prueba sustituye en `cliente_modelo`, y el commit sale de `SECOPILOT_COMMIT`.
         """
         reloj = reloj or _ahora_utc
         return cls(
@@ -99,11 +147,18 @@ class Contenedor:
             umbrales or cargar_umbrales(),
             reloj,
             etapas,
+            tracer_provider=tracer_provider,
+            commit=os.environ.get("SECOPILOT_COMMIT", "desconocido"),
         )
 
     @classmethod
-    def desde_config(cls, config: Config | None = None) -> "Contenedor":
-        """Almacenes de `persistencia` sobre MariaDB (`SECOPILOT_BASE_DATOS_URL`). No conecta hasta la primera consulta."""
+    def desde_config(
+        cls, config: Config | None = None, *, tracer_provider: TracerProvider | None = None
+    ) -> "Contenedor":
+        """Almacenes de `persistencia` sobre MariaDB (`SECOPILOT_BASE_DATOS_URL`). No conecta hasta la primera consulta.
+
+        `tracer_provider` es el de los spans del worker; sin él se usa el global.
+        """
         config = config or Config()
         fabrica = crear_fabrica(crear_motor(config.base_datos_url))
         return cls(
@@ -112,6 +167,11 @@ class Contenedor:
             LicitacionRepositorio(fabrica),
             crear_cliente_secop(config),
             cargar_umbrales(),
+            ejecuciones=AlmacenEjecucionesSql(fabrica),
+            cliente_modelo=crear_cliente_modelo(config),
+            tracer_provider=tracer_provider,
+            commit=config.commit,
+            directorio_prompts=directorio_de_prompts(config),
         )
 
     def cerrar(self) -> None:

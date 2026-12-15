@@ -12,10 +12,17 @@ from secopilot.api.dependencias import (
     respuesta_problema,
     sesion_actual,
 )
-from secopilot.api.errores import ficha_no_coincide, fuente_no_disponible, licitacion_no_encontrada
+from secopilot.api.errores import (
+    ejecucion_no_encontrada,
+    ficha_no_coincide,
+    fuente_no_disponible,
+    licitacion_no_encontrada,
+)
+from secopilot.contrato.ejecuciones import Ejecucion
 from secopilot.contrato.licitaciones import Licitacion, LicitacionResumen, ListaLicitaciones, NuevaLicitacion
-from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.cuentas import OwnerId, Perfil
 from secopilot.servicios.contenedor import Contenedor
+from secopilot.servicios.ejecuciones import consultar_ejecucion, ultima_ejecucion_id
 from secopilot.servicios.licitaciones import (
     FichaNoCoincide,
     FuenteSecopNoDisponible,
@@ -92,8 +99,31 @@ def consultar(
     sesion: SesionActual = Depends(sesion_actual),  # noqa: B008
     contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
 ) -> Licitacion:
-    """La licitación con su ficha. Una empresa recibe 404 si está en borrador."""
+    """La licitación con su ficha. Una empresa recibe 404 si está en borrador.
+
+    Administración recibe además `ultima_ejecucion_id`.
+    """
     licitacion = obtener_licitacion(contenedor, sesion.cuenta.perfil, licitacion_id)
     if licitacion is None:
         raise licitacion_no_encontrada()
-    return Licitacion.desde_dominio(licitacion)
+    ultima = ultima_ejecucion_id(contenedor, licitacion_id) if sesion.cuenta.perfil is Perfil.ADMINISTRACION else None
+    return Licitacion.desde_dominio(licitacion, ultima)
+
+
+@router.get(
+    "/licitaciones/{licitacion_id}/ejecuciones/{ejecucion_id}",
+    summary="Consultar el registro de una ejecución",
+    response_model=Ejecucion,
+    **_declarar("administracion", {404: respuesta_problema("La licitación no tiene esa ejecución")}),
+)
+def consultar_ejecucion_de_licitacion(
+    licitacion_id: UUID,
+    ejecucion_id: UUID,
+    _: OwnerId = Depends(administracion_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Ejecucion:
+    """Commit, modelos, prompts, duración, elementos por etapa, tokens y coste de una ejecución de la licitación."""
+    registro = consultar_ejecucion(contenedor, licitacion_id, ejecucion_id)
+    if registro is None:
+        raise ejecucion_no_encontrada()
+    return Ejecucion.desde_dominio(registro)

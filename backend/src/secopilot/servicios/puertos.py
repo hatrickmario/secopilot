@@ -9,6 +9,7 @@ from typing import Protocol
 from uuid import UUID
 
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
+from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
@@ -64,6 +65,17 @@ class AlmacenTrabajos(Protocol):
         self, ambito: Ambito, ambito_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
     ) -> list[Trabajo]:
         """Los trabajos de un ámbito que son de ese propietario, por orden de creación."""
+        ...
+
+    def listar_version(
+        self, ambito: Ambito, ambito_id: UUID, version_ambito: int, *, tipo_propietario: TipoPropietario
+    ) -> list[Trabajo]:
+        """Los trabajos de esa versión del ámbito de ese tipo de propietario, de cualquier `owner_id`, por orden de creación.
+
+        Es la lectura del registro de ejecuciones: la ejecución (única por ámbito y versión) ya comprobó al
+        propietario, y los trabajos de administración no siempre llevan `OWNER_ADMINISTRACION`. El filtro por versión
+        va en la consulta.
+        """
         ...
 
     def listar_ambito_global(self, ambito: Ambito, ambito_id: UUID) -> list[Trabajo]:
@@ -130,4 +142,55 @@ class RepositorioLicitaciones(Protocol):
 
     def listar(self, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None) -> list[Licitacion]:
         """Las licitaciones de ese propietario por orden de creación; con `estado`, solo las de ese estado."""
+        ...
+
+
+class AlmacenEjecuciones(Protocol):
+    """Ejecuciones y llamadas al modelo (ADR-008 §3.10 y §3.12). Cada método es atómico.
+
+    Las lecturas reciben el propietario (`tipo_propietario` y `owner_id`, de palabra clave y obligatorios). Una
+    ejecución de administración es siempre de `OWNER_ADMINISTRACION` (`propietario_de_ejecucion`).
+    """
+
+    def abrir(self, nueva: NuevaEjecucion) -> UUID:
+        """Abre la ejecución de `(ámbito, ambito_id, version_ambito)`; si ya existe, devuelve su identificador.
+
+        La fecha de los precios y los parámetros se fijan aquí, una sola vez: la primera apertura manda. Lanza
+        `EjecucionAjena` si la que ya existe es de otro propietario.
+        """
+        ...
+
+    def buscar(
+        self,
+        ambito: Ambito,
+        ambito_id: UUID,
+        version_ambito: int,
+        *,
+        tipo_propietario: TipoPropietario,
+        owner_id: OwnerId,
+    ) -> Ejecucion | None:
+        """La ejecución de esa versión del ámbito si es de ese propietario; solo lee, nunca abre."""
+        ...
+
+    def registrar_llamada(self, llamada: LlamadaModelo) -> None:
+        """Guarda la llamada. Solo inserta: no toca la fila de la ejecución (evita interbloqueos con la clave foránea).
+
+        Falla si la ejecución no existe.
+        """
+        ...
+
+    def obtener(self, ejecucion_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId) -> Ejecucion | None:
+        """La ejecución de ese propietario, o `None`."""
+        ...
+
+    def ultima(
+        self, ambito: Ambito, ambito_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
+    ) -> Ejecucion | None:
+        """La ejecución más reciente (mayor `version_ambito`) del ámbito de ese propietario, o `None`."""
+        ...
+
+    def listar_llamadas(
+        self, ejecucion_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
+    ) -> list[LlamadaModelo]:
+        """Las llamadas de la ejecución de ese propietario, por orden de registro."""
         ...
