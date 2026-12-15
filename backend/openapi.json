@@ -1,6 +1,94 @@
 {
   "components": {
     "schemas": {
+      "CredencialesSesion": {
+        "description": "Cuerpo de `POST /api/v1/sesion`.",
+        "properties": {
+          "clave": {
+            "title": "Clave",
+            "type": "string"
+          },
+          "usuario": {
+            "title": "Usuario",
+            "type": "string"
+          }
+        },
+        "required": [
+          "usuario",
+          "clave"
+        ],
+        "title": "CredencialesSesion",
+        "type": "object"
+      },
+      "Cuenta": {
+        "description": "Cuenta con la que se inició sesión; `empresa_id` solo existe en las cuentas de empresa.",
+        "properties": {
+          "empresa_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empresa Id"
+          },
+          "perfil": {
+            "$ref": "#/components/schemas/Perfil"
+          },
+          "usuario": {
+            "title": "Usuario",
+            "type": "string"
+          }
+        },
+        "required": [
+          "usuario",
+          "perfil",
+          "empresa_id"
+        ],
+        "title": "Cuenta",
+        "type": "object"
+      },
+      "Perfil": {
+        "description": "Perfil de una cuenta: quien administra las licitaciones o una empresa que se postula.",
+        "enum": [
+          "administracion",
+          "empresa"
+        ],
+        "title": "Perfil",
+        "type": "string"
+      },
+      "Problema": {
+        "description": "Cuerpo de toda respuesta de error. `type` es `https://secopilot.local/problemas/<codigo>`.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail"
+        ],
+        "title": "Problema",
+        "type": "object"
+      },
       "Salud": {
         "description": "Estado del proceso del API.",
         "properties": {
@@ -41,6 +129,135 @@
           }
         },
         "summary": "Salud del API",
+        "x-perfil": "publico"
+      }
+    },
+    "/api/v1/sesion": {
+      "delete": {
+        "description": "Marca la sesión como cerrada y borra la cookie.",
+        "operationId": "cerrar_api_v1_sesion_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          }
+        },
+        "summary": "Cerrar sesión",
+        "x-perfil": "cualquiera"
+      },
+      "get": {
+        "description": "Usuario, perfil y, en una empresa, su identificador.",
+        "operationId": "consultar_api_v1_sesion_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cuenta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          }
+        },
+        "summary": "Cuenta de la sesión",
+        "x-perfil": "cualquiera"
+      },
+      "post": {
+        "description": "Con credenciales válidas deja la cookie `secopilot_sesion` y devuelve la cuenta. Si no, 401 sin decir qué falló.",
+        "operationId": "iniciar_api_v1_sesion_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredencialesSesion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cuenta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenciales inválidas"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Falta la cabecera CSRF"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Iniciar sesión",
         "x-perfil": "publico"
       }
     }

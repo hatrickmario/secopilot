@@ -2,14 +2,19 @@
 
 from fastapi import FastAPI
 
-from secopilot.api import salud
+from secopilot.api import salud, sesion
+from secopilot.api.errores import registrar_errores
+from secopilot.servicios.contenedor import Contenedor
 
 PREFIJO = "/api/v1"
 
 
-def crear_app() -> FastAPI:
-    """Crea la aplicación con todas las rutas bajo `/api/v1`."""
+def crear_app(contenedor: Contenedor | None = None) -> FastAPI:
+    """Crea la aplicación con todas las rutas bajo `/api/v1`. Sin `contenedor`, usa `Contenedor.desde_config()`."""
     # Sin páginas de documentación: `/api/v1/docs` según `SECOPILOT_ENTORNO` es de otra historia.
     app = FastAPI(title="SECOPilot", openapi_url=f"{PREFIJO}/openapi.json", docs_url=None, redoc_url=None)
+    app.state.contenedor = contenedor or Contenedor.desde_config()
+    registrar_errores(app)
     app.include_router(salud.router, prefix=PREFIJO)
+    app.include_router(sesion.router, prefix=PREFIJO)
     return app

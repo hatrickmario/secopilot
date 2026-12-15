@@ -1,0 +1,85 @@
+"""Las migraciones cubren los modelos, sin base de datos (ADR-008 §3.14: SQLite está descartado también en G1).
+
+Alembic en modo `--sql` (sin conexión) genera el DDL de MariaDB que `alembic upgrade head` ejecutaría. Ejecutarlo de
+verdad (`upgrade` → `downgrade base` → `upgrade` y `alembic check`) es G2: `backend/tests/integracion/`, base
+`secopilot_test_migraciones`.
+"""
+
+import io
+import re
+
+from alembic.config import Config as AlembicConfig
+
+from alembic import command
+from secopilot.persistencia.base import Base, importar_modelos
+from tests.rutas import BACKEND
+
+URL = "mariadb+pymysql://u:p@127.0.0.1:3306/no-se-conecta"
+
+
+def _ddl(rango: str, *, bajar: bool = False) -> str:
+    salida = io.StringIO()
+    config = AlembicConfig(str(BACKEND / "alembic.ini"), output_buffer=salida)
+    config.set_main_option("script_location", str(BACKEND / "alembic"))
+    config.set_main_option("sqlalchemy.url", URL)
+    (command.downgrade if bajar else command.upgrade)(config, rango, sql=True)
+    return salida.getvalue()
+
+
+def test_importar_modelos_registra_todas_las_tablas() -> None:
+    importar_modelos()
+
+    assert {"cuentas", "sesiones"} <= set(Base.metadata.tables)
+
+
+def test_toda_tabla_de_los_modelos_se_crea_en_las_migraciones() -> None:
+    importar_modelos()
+    creadas = set(re.findall(r"CREATE TABLE (\w+)", _ddl("head"))) - {"alembic_version"}
+
+    assert creadas == set(Base.metadata.tables)
+
+
+def test_toda_tabla_creada_se_borra_al_bajar() -> None:
+    importar_modelos()
+    borradas = set(re.findall(r"DROP TABLE (\w+)", _ddl("0001:base", bajar=True)))
+
+    assert borradas == set(Base.metadata.tables)
+
+
+def test_el_usuario_se_compara_en_binario() -> None:
+    ddl = _ddl("head")
+
+    assert re.search(r"usuario VARCHAR\(100\) COLLATE utf8mb4_bin NOT NULL", ddl)
+
+
+def test_el_perfil_y_la_empresa_son_coherentes_en_la_base() -> None:
+    assert "CONSTRAINT ck_cuentas_perfil_empresa CHECK" in _ddl("head")
+
+
+def test_la_migracion_y_el_modelo_dicen_lo_mismo_de_cada_columna() -> None:
+    """Cada columna y cada índice del modelo está en el DDL de la migración (el `alembic check` real es de G2)."""
+    importar_modelos()
+    ddl = _ddl("head")
+    faltan = [
+        f"{tabla.name}.{columna.name}"
+        for tabla in Base.metadata.sorted_tables
+        for columna in tabla.columns
+        if not re.search(rf"\b{columna.name} ", ddl)
+    ]
+
+    assert faltan == []
+    assert "CREATE INDEX ix_sesiones_cuenta_id ON sesiones (cuenta_id)" in ddl
+
+
+def test_env_py_importa_los_modelos_con_importar_modelos() -> None:
+    texto = (BACKEND / "alembic" / "env.py").read_text()
+
+    assert "importar_modelos()" in texto
+
+
+def test_al_bajar_no_se_borra_el_indice_de_la_clave_foranea_antes_de_la_tabla() -> None:
+    """MariaDB rechaza `DROP INDEX` si lo necesita una clave foránea (error 1553): el índice cae con la tabla."""
+    ddl = _ddl("0001:base", bajar=True)
+
+    assert "DROP INDEX ix_sesiones_cuenta_id" not in ddl
+    assert ddl.index("DROP TABLE sesiones") < ddl.index("DROP TABLE cuentas")
