@@ -1,6 +1,73 @@
 {
   "components": {
     "schemas": {
+      "Ambito": {
+        "description": "Conjunto de trabajos que se sigue junto: un proceso, el repositorio de una empresa o una postulación.",
+        "enum": [
+          "licitacion",
+          "repositorio",
+          "postulacion"
+        ],
+        "title": "Ambito",
+        "type": "string"
+      },
+      "Avance": {
+        "description": "Avance de una licitación, un repositorio o una postulación.",
+        "properties": {
+          "actualizado_en": {
+            "format": "date-time",
+            "title": "Actualizado En",
+            "type": "string"
+          },
+          "ambito": {
+            "$ref": "#/components/schemas/Ambito"
+          },
+          "ambito_id": {
+            "format": "uuid",
+            "title": "Ambito Id",
+            "type": "string"
+          },
+          "documentos": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentoAvance"
+            },
+            "title": "Documentos",
+            "type": "array"
+          },
+          "etapa_en_curso": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Etapa"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "etapas": {
+            "items": {
+              "$ref": "#/components/schemas/EtapaAvance"
+            },
+            "title": "Etapas",
+            "type": "array"
+          },
+          "version_ambito": {
+            "title": "Version Ambito",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ambito",
+          "ambito_id",
+          "version_ambito",
+          "actualizado_en",
+          "etapa_en_curso",
+          "etapas",
+          "documentos"
+        ],
+        "title": "Avance",
+        "type": "object"
+      },
       "CredencialesSesion": {
         "description": "Cuerpo de `POST /api/v1/sesion`.",
         "properties": {
@@ -49,6 +116,130 @@
           "empresa_id"
         ],
         "title": "Cuenta",
+        "type": "object"
+      },
+      "DocumentoAvance": {
+        "description": "Estado de procesamiento de un documento y, si falló, la causa del trabajo fallido.",
+        "properties": {
+          "causa": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causa"
+          },
+          "documento_id": {
+            "format": "uuid",
+            "title": "Documento Id",
+            "type": "string"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoDocumento"
+          }
+        },
+        "required": [
+          "documento_id",
+          "estado"
+        ],
+        "title": "DocumentoAvance",
+        "type": "object"
+      },
+      "EstadoDocumento": {
+        "description": "Estado de procesamiento de un documento, derivado de sus trabajos.",
+        "enum": [
+          "en_cola",
+          "en_procesamiento",
+          "procesado",
+          "error_lectura",
+          "sin_clasificar",
+          "extraccion_fallida",
+          "indexacion_fallida"
+        ],
+        "title": "EstadoDocumento",
+        "type": "string"
+      },
+      "Etapa": {
+        "description": "Etapas de trabajo, en el orden global de ADR-008 §3.7.",
+        "enum": [
+          "lectura",
+          "clasificacion",
+          "extraccion",
+          "validacion",
+          "indexacion",
+          "valoracion",
+          "resumen"
+        ],
+        "title": "Etapa",
+        "type": "string"
+      },
+      "EtapaAvance": {
+        "description": "Trabajos de una etapa por estado.",
+        "properties": {
+          "en_curso": {
+            "title": "En Curso",
+            "type": "integer"
+          },
+          "etapa": {
+            "$ref": "#/components/schemas/Etapa"
+          },
+          "fallido": {
+            "title": "Fallido",
+            "type": "integer"
+          },
+          "fallidos": {
+            "items": {
+              "$ref": "#/components/schemas/FalloAvance"
+            },
+            "title": "Fallidos",
+            "type": "array"
+          },
+          "hecho": {
+            "title": "Hecho",
+            "type": "integer"
+          },
+          "pendiente": {
+            "title": "Pendiente",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "etapa",
+          "pendiente",
+          "en_curso",
+          "hecho",
+          "fallido",
+          "total",
+          "fallidos"
+        ],
+        "title": "EtapaAvance",
+        "type": "object"
+      },
+      "FalloAvance": {
+        "description": "Una unidad cuyo trabajo falló, con la causa (nunca el texto del error).",
+        "properties": {
+          "causa": {
+            "title": "Causa",
+            "type": "string"
+          },
+          "unidad_id": {
+            "format": "uuid",
+            "title": "Unidad Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unidad_id",
+          "causa"
+        ],
+        "title": "FalloAvance",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -165,6 +356,204 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/licitaciones/{licitacion_id}/avance": {
+      "get": {
+        "description": "Etapa en curso, trabajos por estado y estado de cada documento. Con `If-None-Match` igual, 304.",
+        "operationId": "avance_licitacion_api_v1_licitaciones__licitacion_id__avance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Avance"
+                }
+              }
+            },
+            "description": "Avance del ámbito",
+            "headers": {
+              "ETag": {
+                "description": "Huella del avance; repítela en `If-None-Match`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Nada cambió desde el `ETag` recibido"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "El ámbito no existe"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Avance de una licitación",
+        "x-perfil": "administracion"
+      }
+    },
+    "/api/v1/postulaciones/{postulacion_id}/avance": {
+      "get": {
+        "description": "Etapa en curso y trabajos por estado de la postulación de la empresa de la sesión. Con `If-None-Match`, 304.",
+        "operationId": "avance_postulacion_api_v1_postulaciones__postulacion_id__avance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "postulacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Postulacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Avance"
+                }
+              }
+            },
+            "description": "Avance del ámbito",
+            "headers": {
+              "ETag": {
+                "description": "Huella del avance; repítela en `If-None-Match`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Nada cambió desde el `ETag` recibido"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "El ámbito no existe"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Avance de una postulación",
+        "x-perfil": "empresa"
+      }
+    },
     "/api/v1/salud": {
       "get": {
         "description": "Responde sin sesión mientras el proceso atienda peticiones.",

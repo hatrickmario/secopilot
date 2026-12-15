@@ -35,6 +35,10 @@ def csrf() -> ProblemaError:
     return ProblemaError(403, "csrf", "Cabecera obligatoria", "Falta la cabecera `X-Requested-With: secopilot-web`.")
 
 
+def ambito_no_encontrado() -> ProblemaError:
+    return ProblemaError(404, "ambito-no-encontrado", "Ámbito no encontrado", "No hay trabajos para ese ámbito.")
+
+
 def _respuesta(problema: Problema) -> JSONResponse:
     return JSONResponse(problema.model_dump(), status_code=problema.status, media_type=MEDIA_TYPE)
 
