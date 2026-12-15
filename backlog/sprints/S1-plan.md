@@ -42,7 +42,7 @@ toca `ai_sensitive_paths` o `ai_sensitive_packages` y por tanto necesita HITL-4.
 S1-01 (planning) y S1-15 (close) no son de código: no llevan change ni puntos.
 
 **Puntos.** Provisionales (`dor-dod.md`): se calibran en los closes de los Sprints 1 y 2. Suma propuesta antes de
-dividir: 117 puntos en 14 historias de código.
+dividir: 117 puntos en 14 historias de código. Tras dividir (P4): 18 historias, ninguna de más de 8 puntos.
 
 ### 2.1 Camino crítico
 
@@ -84,6 +84,7 @@ Una a una; la respuesta queda aquí.
 | P1 | ¿Se mueve la fecha de cierre o se recorta el alcance? Con 117 puntos provisionales, una cadena de diez historias y los pasos humanos de grabación y HITL-4, el sprint no cabe en el 15-dic | **Mover la fecha, mismo alcance** (MJ, 15-dic). Revierte B4. La nueva fecha sale del plan de lotes (§4) y se escribe en el milestone. El close (S1-15) replanifica los sprints 2 a 8 con las horas reales |
 | P2 | ¿Quién prepara las rutas protegidas que piden las historias (objetivos del `Makefile`, `tools/humo.py`, `eval/comprobaciones-locales.md`, grabaciones de SECOP II)? | **El PR de planning** (MJ, 15-dic). Una sola revisión HITL-3; los objetivos lanzan los módulos que fija cada change, y fallan hasta que la historia se fusiona |
 | P3 | ¿Qué mide S1-14 sin `piloto/gold.json` (B1)? | **B1: gold opcional** (MJ, 15-dic), con una condición: la precisión y el recall de extracción se siguen midiendo a medida que avanza la anotación. `make eval` los calcula siempre que exista gold para un tramo (el del piloto, o los de S2-11 en adelante) y, si no lo hay, da los recuentos, la validación por agente y la coincidencia entre dos ejecuciones, y dice en el informe que falta el gold. S0-08 sale de los bloqueantes de S1-14 |
+| P4 | ¿Se dividen así las cuatro historias de 13 puntos? | **Sí, las cuatro** (MJ, 15-dic). S1-09a (EBI-94, carga y lectura, 5) y S1-09b ([EBI-131](https://linear.app/ebis-lab/issue/EBI-131), indexación, 8, IA); S1-11a (EBI-98, confirmar y política de estado sin modelo, 5) y S1-11b ([EBI-132](https://linear.app/ebis-lab/issue/EBI-132), valoración con el modelo, 8, IA); S1-12a (EBI-100, cola, worker y avance, 8) y S1-12b ([EBI-133](https://linear.app/ebis-lab/issue/EBI-133), registro, trazas y `make humo`, 5); S1-13a (EBI-113, proyecto, sesión y administración, 8) y S1-13b ([EBI-134](https://linear.app/ebis-lab/issue/EBI-134), empresa, 5). Los criterios se reparten sin cambiar ninguno; las relaciones de bloqueo están en Linear |
 
 ## 4. Lotes (paso 8)
 
