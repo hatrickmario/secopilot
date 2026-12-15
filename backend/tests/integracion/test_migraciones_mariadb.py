@@ -49,7 +49,7 @@ def test_subir_bajar_y_volver_a_subir_deja_el_esquema_de_los_modelos(recrear_bas
                         "AND COLUMN_NAME IN ('latido', 'creado_en', 'actualizado_en')"
                     ),
                     {"base": BASE_MIGRACIONES},
-                ).tuples()
+                )
             )
         assert precision == {"latido": 6, "creado_en": 6, "actualizado_en": 6}
     finally:
