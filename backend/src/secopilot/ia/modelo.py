@@ -4,7 +4,7 @@ import hashlib
 import json
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from importlib import metadata
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -52,6 +52,8 @@ class RespuestaModelo(BaseModel):
     duracion_s: float
     reintentos: int
     coste_usd: float | None = None
+    reintentos_http: int = 0
+    precios_fecha: str | None = None
 
 
 class Cruda(BaseModel):
@@ -83,6 +85,7 @@ class FalloModelo(Exception):
         tokens_cache_lectura: int = 0,
         tokens_cache_creacion: int = 0,
         coste_usd: float | None = None,
+        reintentos_http: int = 0,
     ) -> None:
         super().__init__(f"{causa} (prompt {prompt_id}, huella {huella}){': ' + detalle if detalle else ''}")
         self.causa = causa
@@ -94,6 +97,7 @@ class FalloModelo(Exception):
         self.tokens_cache_lectura = tokens_cache_lectura
         self.tokens_cache_creacion = tokens_cache_creacion
         self.coste_usd = coste_usd
+        self.reintentos_http = reintentos_http
 
 
 def _contenido_huella(peticion: PeticionModelo) -> dict[str, Any]:
@@ -291,7 +295,12 @@ class ClienteValidado:
     def __init__(self, crudo: ClienteCrudo, *, concurrencia_max: int, precios: Path) -> None:
         self._crudo = crudo
         self._semaforo = threading.BoundedSemaphore(concurrencia_max)
-        self._precios: dict[str, Any] = (yaml.safe_load(precios.read_text(encoding="utf-8")) or {}).get("modelos") or {}
+        contenido: dict[str, Any] = yaml.safe_load(precios.read_text(encoding="utf-8")) or {}
+        self._precios: dict[str, Any] = contenido.get("modelos") or {}
+        fecha = contenido.get("fecha")
+        self.precios_fecha: str | None = (
+            None if fecha is None else (fecha.isoformat() if isinstance(fecha, date) else str(fecha))
+        )
         self._tracer = trace.get_tracer("secopilot.ia")
 
     def completar_json(self, peticion: PeticionModelo) -> RespuestaModelo:
@@ -317,6 +326,7 @@ class ClienteValidado:
                         "tokens_salida": consumo.tokens_salida + cruda.tokens_salida,
                         "tokens_cache_lectura": consumo.tokens_cache_lectura + cruda.tokens_cache_lectura,
                         "tokens_cache_creacion": consumo.tokens_cache_creacion + cruda.tokens_cache_creacion,
+                        "reintentos_http": consumo.reintentos_http + cruda.reintentos_http,
                     }
                 )
                 coste = _coste(consumo, self._precios)
@@ -339,6 +349,8 @@ class ClienteValidado:
                     duracion_s=time.monotonic() - inicio,
                     reintentos=intento,
                     coste_usd=coste,
+                    reintentos_http=consumo.reintentos_http,
+                    precios_fecha=self.precios_fecha,
                 )
             span.set_attribute("causa", causa)
             raise FalloModelo(
@@ -351,6 +363,7 @@ class ClienteValidado:
                 tokens_cache_lectura=consumo.tokens_cache_lectura,
                 tokens_cache_creacion=consumo.tokens_cache_creacion,
                 coste_usd=coste,
+                reintentos_http=consumo.reintentos_http,
             )
 
 

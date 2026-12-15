@@ -4,7 +4,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from secopilot.dominio.ejecuciones import LlamadaModelo
-from secopilot.ia.modelo import ClienteModelo, FalloModelo, PeticionModelo, RespuestaModelo
+from secopilot.ia.modelo import ClienteModelo, ClienteValidado, FalloModelo, PeticionModelo, RespuestaModelo
 from secopilot.servicios.puertos import AlmacenEjecuciones
 from secopilot.servicios.sesiones import Reloj
 
@@ -13,7 +13,7 @@ class ClienteRegistrado:
     """Envuelve `contenedor.cliente_modelo` y guarda en `llamadas_modelo` los datos de cada llamada, sin texto.
 
     También registra las llamadas que fallan: gastaron tokens. La fecha de los precios es la que declare el cliente
-    envuelto en su atributo `precios_fecha`, si la tiene.
+    de la respuesta (`RespuestaModelo.precios_fecha`) o, si la llamada falla, la de `ClienteValidado`.
     """
 
     def __init__(
@@ -40,7 +40,8 @@ class ClienteRegistrado:
                 ),
                 coste_usd=fallo.coste_usd,
                 duracion_s=0.0,
-                reintentos=fallo.reintentos,
+                reintentos_http=fallo.reintentos_http,
+                precios_fecha=self._fecha_precios(),
             )
             raise
         self._guardar(
@@ -54,9 +55,13 @@ class ClienteRegistrado:
             ),
             coste_usd=respuesta.coste_usd,
             duracion_s=respuesta.duracion_s,
-            reintentos=respuesta.reintentos,
+            reintentos_http=respuesta.reintentos_http,
+            precios_fecha=respuesta.precios_fecha,
         )
         return respuesta
+
+    def _fecha_precios(self) -> str | None:
+        return self._modelo.precios_fecha if isinstance(self._modelo, ClienteValidado) else None
 
     def _guardar(
         self,
@@ -66,10 +71,10 @@ class ClienteRegistrado:
         tokens: tuple[int, int, int, int],
         coste_usd: float | None,
         duracion_s: float,
-        reintentos: int,
+        reintentos_http: int,
+        precios_fecha: str | None,
     ) -> None:
         momento: datetime = self._reloj()
-        fecha: str | None = getattr(self._modelo, "precios_fecha", None)
         self._almacen.registrar_llamada(
             LlamadaModelo(
                 id=uuid4(),
@@ -84,8 +89,8 @@ class ClienteRegistrado:
                 tokens_cache_creacion=tokens[3],
                 coste_usd=coste_usd,
                 duracion_s=duracion_s,
-                reintentos_http=reintentos,
+                reintentos_http=reintentos_http,
                 creada_en=momento,
             ),
-            precios_fecha=fecha,
+            precios_fecha=precios_fecha,
         )

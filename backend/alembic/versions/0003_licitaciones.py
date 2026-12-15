@@ -5,6 +5,7 @@ Revises: 0002
 """
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import mysql
 
 from alembic import op
 
@@ -12,6 +13,9 @@ revision = "0003"
 down_revision = "0002"
 branch_labels = None
 depends_on = None
+
+# MariaDB redondea `DATETIME` a segundos si no se pide precisión. Igual que `persistencia.licitaciones.HORA`.
+HORA = sa.DateTime().with_variant(mysql.DATETIME(fsp=6), "mariadb")
 
 
 def upgrade() -> None:
@@ -25,13 +29,13 @@ def upgrade() -> None:
         sa.Column("nombre", sa.Text),
         sa.Column("descripcion", sa.Text),
         sa.Column("referencia", sa.Text),
-        sa.Column("entidad", sa.String(255)),
-        sa.Column("fase", sa.String(100)),
-        sa.Column("fecha_cierre", sa.DateTime),
+        sa.Column("entidad", sa.Text),
+        sa.Column("fase", sa.Text),
+        sa.Column("fecha_cierre", HORA),
         sa.Column("presupuesto_oficial", sa.Numeric(24, 2)),
         sa.Column("url", sa.String(1000), nullable=False),
-        sa.Column("creada_en", sa.DateTime, nullable=False),
-        sa.Column("publicada_en", sa.DateTime),
+        sa.Column("creada_en", HORA, nullable=False),
+        sa.Column("publicada_en", HORA),
     )
     op.create_index("ix_licitaciones_propietario", "licitaciones", ["tipo_propietario", "owner_id"])
 

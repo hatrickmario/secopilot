@@ -145,3 +145,36 @@ def test_bajar_la_migracion_de_ejecuciones_borra_primero_las_llamadas() -> None:
     assert ddl.index("DROP TABLE llamadas_modelo") < ddl.index("DROP TABLE ejecuciones")
     assert "DROP INDEX ix_llamadas_modelo_ejecucion" not in ddl
     assert "licitaciones" not in ddl
+
+
+def test_las_horas_de_licitaciones_son_datetime_6_en_la_migracion() -> None:
+    ddl = _ddl("0002:0003")
+
+    for columna in (
+        "fecha_cierre DATETIME(6)",
+        "creada_en DATETIME(6) NOT NULL",
+        "publicada_en DATETIME(6)",
+    ):
+        assert columna in ddl
+
+
+def test_las_horas_de_licitaciones_son_datetime_6_en_el_modelo() -> None:
+    from sqlalchemy.dialects.mysql.mariadb import MariaDBDialect
+
+    from secopilot.persistencia.licitaciones import LicitacionFila
+
+    dialecto = MariaDBDialect()
+    tipos = {
+        nombre: LicitacionFila.__table__.c[nombre].type.compile(dialect=dialecto)
+        for nombre in ("fecha_cierre", "creada_en", "publicada_en")
+    }
+
+    assert tipos == dict.fromkeys(tipos, "DATETIME(6)")
+
+
+def test_entidad_y_fase_no_tienen_limite_de_longitud() -> None:
+    """Un `VARCHAR` corto da error (o trunca) con un nombre largo de entidad: son `TEXT`, como el resto de la ficha."""
+    ddl = _ddl("0002:0003")
+
+    assert re.search(r"\bentidad TEXT\b", ddl)
+    assert re.search(r"\bfase TEXT\b", ddl)

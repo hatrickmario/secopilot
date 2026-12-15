@@ -69,6 +69,8 @@ class ModeloFalso:
             duracion_s=0.2,
             reintentos=0,
             coste_usd=0.01,
+            precios_fecha=self.precios_fecha,
+            reintentos_http=2,
         )
 
 

@@ -1,5 +1,6 @@
 """G2: una sola licitación por código y listados por perfil contra MariaDB (change `borrador-desde-secop`)."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import uuid4
@@ -72,3 +73,32 @@ def test_listados_por_perfil(fabrica: sessionmaker[Session]) -> None:
     assert catalogo.obtener(publicada.id) == publicada
     assert repositorio.listar(owner_id=EMPRESA) == []
     assert repositorio.obtener(borrador.id, owner_id=EMPRESA) is None
+
+
+def test_las_horas_guardan_microsegundos(fabrica: sessionmaker[Session]) -> None:
+    repositorio = LicitacionRepositorio(fabrica)
+    base = _licitacion("SINT-G2-005", EstadoLicitacion.publicada)
+    cierre = datetime(2027, 1, 15, 10, 0, 0, 123456, tzinfo=ZONA_BOGOTA)
+    licitacion = replace(
+        base,
+        ficha=replace(base.ficha, fecha_cierre=cierre),
+        creada_en=datetime(2026, 12, 15, 10, 0, 0, 654321, tzinfo=UTC),
+        publicada_en=datetime(2026, 12, 16, 8, 30, 0, 111111, tzinfo=UTC),
+    )
+
+    repositorio.crear(licitacion, owner_id=OWNER_ADMINISTRACION)
+
+    assert repositorio.obtener(licitacion.id, owner_id=OWNER_ADMINISTRACION) == licitacion
+
+
+def test_una_entidad_y_una_fase_largas_se_guardan_enteras(fabrica: sessionmaker[Session]) -> None:
+    repositorio = LicitacionRepositorio(fabrica)
+    base = _licitacion("SINT-G2-006")
+    ficha = replace(base.ficha, entidad="SINT-ENTIDAD " * 100, fase="SINT-FASE " * 100)
+    licitacion = replace(base, ficha=ficha)
+
+    repositorio.crear(licitacion, owner_id=OWNER_ADMINISTRACION)
+
+    leida = repositorio.obtener(licitacion.id, owner_id=OWNER_ADMINISTRACION)
+    assert leida is not None
+    assert (leida.ficha.entidad, leida.ficha.fase) == (ficha.entidad, ficha.fase)

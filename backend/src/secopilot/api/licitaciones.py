@@ -58,12 +58,12 @@ def _declarar(perfil: str, extra: dict[int | str, dict[str, Any]]) -> dict[str, 
 def crear(
     cuerpo: NuevaLicitacion,
     respuesta: Response,
-    _: OwnerId = Depends(administracion_actual),  # noqa: B008
+    owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
     contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
 ) -> Licitacion:
     """Vuelve a consultar la fuente y crea el borrador con la ficha de `url_proceso`; una sola licitación por código."""
     try:
-        licitacion, creada = crear_borrador(contenedor, cuerpo.codigo, cuerpo.url_proceso)
+        licitacion, creada = crear_borrador(contenedor, cuerpo.codigo, cuerpo.url_proceso, owner_id=owner_id)
     except FichaNoCoincide:
         raise ficha_no_coincide() from None
     except FuenteSecopNoDisponible:

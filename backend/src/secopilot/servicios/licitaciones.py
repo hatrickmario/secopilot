@@ -3,7 +3,7 @@
 from typing import Any
 from uuid import UUID, uuid4
 
-from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, Perfil
+from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
 from secopilot.dominio.licitaciones import (
     EstadoLicitacion,
     FichaSecop,
@@ -13,6 +13,7 @@ from secopilot.dominio.licitaciones import (
     en_utc,
     ficha_desde_fila,
     filas_del_codigo,
+    normalizar_codigo,
     url_de_fila,
 )
 from secopilot.persistencia.secop import FuenteNoDisponible
@@ -40,21 +41,23 @@ def _filas(contenedor: Contenedor, codigo: str) -> list[dict[str, Any]]:
 
 def consultar_fichas(contenedor: Contenedor, codigo: str) -> list[FichaSecop]:
     """Las fichas que la fuente devuelve para el código exacto, en su orden. No crea nada."""
-    codigo = codigo.strip()
+    codigo = normalizar_codigo(codigo)
     filas = _filas(contenedor, codigo) if codigo_valido(codigo) else []
     if not filas:
         raise ProcesoNoEncontrado(codigo)
     return [ficha_desde_fila(codigo, fila) for fila in filas]
 
 
-def crear_borrador(contenedor: Contenedor, codigo: str, url_proceso: str) -> tuple[Licitacion, bool]:
-    """Crea la licitación `borrador` del código con la ficha cuya URL es `url_proceso`.
+def crear_borrador(
+    contenedor: Contenedor, codigo: str, url_proceso: str, *, owner_id: OwnerId
+) -> tuple[Licitacion, bool]:
+    """Crea la licitación `borrador` de `owner_id` con el código normalizado y la ficha cuya URL es `url_proceso`.
 
     El servidor vuelve a consultar la fuente y no se fía de lo que traiga el cliente. Si el código ya tiene licitación
     devuelve la existente, sin consultar ni crear nada. El `bool` dice si se creó.
     """
-    codigo = codigo.strip()
-    existente = contenedor.licitaciones.obtener_por_codigo(codigo, owner_id=OWNER_ADMINISTRACION)
+    codigo = normalizar_codigo(codigo)
+    existente = contenedor.licitaciones.obtener_por_codigo(codigo, owner_id=owner_id)
     if existente is not None:
         return existente, False
     fila = (
@@ -73,9 +76,9 @@ def crear_borrador(contenedor: Contenedor, codigo: str, url_proceso: str) -> tup
         publicada_en=None,
     )
     try:
-        contenedor.licitaciones.crear(licitacion, owner_id=OWNER_ADMINISTRACION)
+        contenedor.licitaciones.crear(licitacion, owner_id=owner_id)
     except LicitacionExistente:  # otra petición la creó entre la consulta y la inserción
-        existente = contenedor.licitaciones.obtener_por_codigo(codigo, owner_id=OWNER_ADMINISTRACION)
+        existente = contenedor.licitaciones.obtener_por_codigo(codigo, owner_id=owner_id)
         assert existente is not None  # noqa: S101 - la excepción garantiza que existe
         return existente, False
     return licitacion, True
