@@ -1,10 +1,10 @@
 ## 1. Tareas
 
-- [ ] 1.1 `prompts/umbrales.yaml` con los valores de ADR-008 §3.8 y §3.12, y `cargar_umbrales()`
-- [ ] 1.2 `PeticionModelo`, `RespuestaModelo`, `FalloModelo`, `huella_peticion` y el `Protocol`
-- [ ] 1.3 Validación contra el esquema y reintento único
-- [ ] 1.4 `ClienteSimulado`, `ClienteReproductor`, `ClienteGrabador` y `ClienteAnthropic`
-- [ ] 1.5 Semáforo `MODELO_CONCURRENCIA_MAX` y `crear_cliente_modelo`
+- [x] 1.1 `prompts/umbrales.yaml` con los valores de ADR-008 §3.8 y §3.12, y `cargar_umbrales()`
+- [x] 1.2 `PeticionModelo`, `RespuestaModelo`, `FalloModelo`, `huella_peticion` y el `Protocol`
+- [x] 1.3 Validación contra el esquema y reintento único
+- [x] 1.4 `ClienteSimulado`, `ClienteReproductor`, `ClienteGrabador` y `ClienteAnthropic`
+- [x] 1.5 Semáforo `MODELO_CONCURRENCIA_MAX` y `crear_cliente_modelo`
 
 ## 2. Lista de pruebas
 
