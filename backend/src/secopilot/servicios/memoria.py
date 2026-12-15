@@ -16,6 +16,7 @@ from secopilot.dominio.trabajos import (
     EstadoTrabajo,
     Etapa,
     NuevoTrabajo,
+    TipoPropietario,
     Trabajo,
     crear_trabajo,
     hora_utc_sin_zona,
@@ -85,14 +86,24 @@ class AlmacenTrabajosMemoria:
         with self._cerrojo:
             return self._trabajos.get(trabajo_id)
 
-    def listar_ambito(self, ambito: Ambito, ambito_id: UUID, *, owner_id: UUID | None = None) -> list[Trabajo]:
+    def listar_ambito(
+        self, ambito: Ambito, ambito_id: UUID, *, tipo_propietario: TipoPropietario, owner_id: OwnerId
+    ) -> list[Trabajo]:
         with self._cerrojo:
             propios = [
                 t
                 for t in self._trabajos.values()
-                if t.ambito is ambito and t.ambito_id == ambito_id and (owner_id is None or t.owner_id == owner_id)
+                if t.ambito is ambito
+                and t.ambito_id == ambito_id
+                and t.tipo_propietario is tipo_propietario
+                and t.owner_id == owner_id
             ]
         return sorted(propios, key=lambda t: t.creado_en)  # estable: a igual hora, el orden de encolado
+
+    def listar_ambito_global(self, ambito: Ambito, ambito_id: UUID) -> list[Trabajo]:
+        with self._cerrojo:
+            todos = [t for t in self._trabajos.values() if t.ambito is ambito and t.ambito_id == ambito_id]
+        return sorted(todos, key=lambda t: t.creado_en)
 
     def reclamar(self, etapas: Collection[Etapa]) -> Trabajo | None:
         with self._cerrojo:

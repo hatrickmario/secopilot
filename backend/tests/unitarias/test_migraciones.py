@@ -109,3 +109,18 @@ def test_bajar_la_migracion_de_licitaciones_no_toca_la_cola() -> None:
 
     assert "DROP TABLE licitaciones" in ddl
     assert "trabajos" not in ddl
+
+
+def test_las_horas_de_trabajos_son_datetime_6() -> None:
+    ddl = _ddl("0001:0002")
+
+    for columna in ("latido DATETIME(6)", "creado_en DATETIME(6) NOT NULL", "actualizado_en DATETIME(6) NOT NULL"):
+        assert columna in ddl
+
+
+def test_al_bajar_no_se_borra_el_indice_de_la_clave_foranea_antes_de_la_tabla() -> None:
+    """MariaDB rechaza `DROP INDEX` si lo necesita una clave foránea (error 1553): el índice cae con la tabla."""
+    ddl = _ddl("0001:base", bajar=True)
+
+    assert "DROP INDEX ix_sesiones_cuenta_id" not in ddl
+    assert ddl.index("DROP TABLE sesiones") < ddl.index("DROP TABLE cuentas")

@@ -10,12 +10,13 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 from secopilot.servicios.memoria import AlmacenTrabajosMemoria
 from secopilot.servicios.puertos import AlmacenTrabajos
 
-OWNER = UUID("00000000-0000-4000-8000-0000000000f0")
-OTRO_OWNER = UUID("00000000-0000-4000-8000-0000000000f1")
+OWNER = OwnerId(UUID("00000000-0000-4000-8000-0000000000f0"))
+OTRO_OWNER = OwnerId(UUID("00000000-0000-4000-8000-0000000000f1"))
 AMBITO_ID = UUID("00000000-0000-4000-8000-0000000000c1")
 INICIO = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)
 
@@ -28,8 +29,23 @@ class Reloj:
         return self.ahora
 
 
-def _nuevo(etapa: Etapa = Etapa.lectura, unidad: UUID | None = None, owner: UUID = OWNER) -> NuevoTrabajo:
+def _nuevo(etapa: Etapa = Etapa.lectura, unidad: UUID | None = None, owner: OwnerId = OWNER) -> NuevoTrabajo:
     return NuevoTrabajo(TipoPropietario.administracion, owner, Ambito.licitacion, AMBITO_ID, etapa, unidad or uuid4())
+
+
+def _propios(almacen: AlmacenTrabajos, owner: OwnerId = OWNER) -> list[Trabajo]:
+    """Los trabajos del ámbito de prueba de la administración que tiene ese propietario."""
+    return almacen.listar_ambito(
+        Ambito.licitacion, AMBITO_ID, tipo_propietario=TipoPropietario.administracion, owner_id=owner
+    )
+
+
+def _encolar(almacen: AlmacenTrabajos, reloj: Reloj, nuevo: NuevoTrabajo) -> UUID:
+    """Encola y avanza el reloj un microsegundo: en MariaDB el orden de reclamo es el de `creado_en`, y a igual hora
+    lo decide el `id` (aleatorio). Con el reloj parado, dos trabajos empatarían."""
+    identificador = almacen.encolar(nuevo)
+    reloj.ahora += timedelta(microseconds=1)
+    return identificador
 
 
 @pytest.fixture
@@ -48,7 +64,7 @@ def contrato_encolar_es_idempotente(almacen: AlmacenTrabajos, reloj: Reloj) -> N
     primero = almacen.encolar(nuevo)
 
     assert almacen.encolar(nuevo) == primero
-    assert len(almacen.listar_ambito(Ambito.licitacion, AMBITO_ID)) == 1
+    assert len(_propios(almacen)) == 1
     trabajo = almacen.obtener(primero)
     assert trabajo is not None
     assert (trabajo.estado, trabajo.intentos, trabajo.token_reclamo, trabajo.latido) == (
@@ -69,23 +85,34 @@ def contrato_la_huella_distingue_la_version(almacen: AlmacenTrabajos, reloj: Rel
 
 
 def contrato_listar_ambito_filtra_y_ordena(almacen: AlmacenTrabajos, reloj: Reloj) -> None:
-    ids = []
-    for _ in range(3):  # a la misma hora: manda el orden de encolado
-        ids.append(almacen.encolar(_nuevo()))
-    ajeno = almacen.encolar(_nuevo(owner=OTRO_OWNER))
+    ids = [_encolar(almacen, reloj, _nuevo()) for _ in range(3)]
+    ajeno = _encolar(almacen, reloj, _nuevo(owner=OTRO_OWNER))
     reloj.ahora += timedelta(seconds=1)
-    ids.append(almacen.encolar(_nuevo()))
+    ids.append(_encolar(almacen, reloj, _nuevo()))
 
-    todos = [t.id for t in almacen.listar_ambito(Ambito.licitacion, AMBITO_ID)]
-    assert todos == [*ids[:3], ajeno, ids[3]]
-    assert [t.id for t in almacen.listar_ambito(Ambito.licitacion, AMBITO_ID, owner_id=OTRO_OWNER)] == [ajeno]
-    assert almacen.listar_ambito(Ambito.postulacion, AMBITO_ID) == []
+    assert [t.id for t in _propios(almacen)] == ids
+    assert [t.id for t in _propios(almacen, OTRO_OWNER)] == [ajeno]
+    assert [t.id for t in almacen.listar_ambito_global(Ambito.licitacion, AMBITO_ID)] == [*ids[:3], ajeno, ids[3]]
+    assert almacen.listar_ambito_global(Ambito.postulacion, AMBITO_ID) == []
+
+
+def contrato_listar_ambito_aisla_por_propietario_y_tipo(almacen: AlmacenTrabajos, reloj: Reloj) -> None:
+    propio = almacen.encolar(_nuevo())
+
+    def listar(tipo: TipoPropietario, owner: OwnerId, ambito: Ambito = Ambito.licitacion) -> list[Trabajo]:
+        return almacen.listar_ambito(ambito, AMBITO_ID, tipo_propietario=tipo, owner_id=owner)
+
+    assert [t.id for t in listar(TipoPropietario.administracion, OWNER)] == [propio]
+    assert listar(TipoPropietario.administracion, OTRO_OWNER) == []  # otro propietario del mismo ámbito
+    assert listar(TipoPropietario.empresa, OWNER) == []  # mismo `owner_id`, otro tipo de propietario
+    assert listar(TipoPropietario.administracion, OWNER, Ambito.postulacion) == []  # otro ámbito
 
 
 def contrato_reclamar(almacen: AlmacenTrabajos, reloj: Reloj) -> None:
-    primero = almacen.encolar(_nuevo(Etapa.lectura))
-    segundo = almacen.encolar(_nuevo(Etapa.lectura))
-    extraccion = almacen.encolar(_nuevo(Etapa.extraccion))
+    primero = _encolar(almacen, reloj, _nuevo(Etapa.lectura))
+    segundo = _encolar(almacen, reloj, _nuevo(Etapa.lectura))
+    extraccion = _encolar(almacen, reloj, _nuevo(Etapa.extraccion))
+    reclamada_en = reloj.ahora.replace(tzinfo=None)
 
     assert almacen.reclamar(set()) is None
     reclamado = almacen.reclamar({Etapa.lectura})
@@ -94,7 +121,7 @@ def contrato_reclamar(almacen: AlmacenTrabajos, reloj: Reloj) -> None:
     assert (reclamado.estado, reclamado.intentos, reclamado.latido) == (
         EstadoTrabajo.en_curso,
         1,
-        INICIO.replace(tzinfo=None),
+        reclamada_en,
     )
     assert reclamado.token_reclamo is not None
     assert almacen.obtener(primero) == reclamado
@@ -122,13 +149,13 @@ def contrato_cerrar_exige_el_token(almacen: AlmacenTrabajos, reloj: Reloj) -> No
     cerrado = almacen.obtener(identificador)
     assert cerrado is not None
     assert (cerrado.estado, cerrado.token_reclamo, cerrado.latido) == (EstadoTrabajo.hecho, None, None)
-    assert len(almacen.listar_ambito(Ambito.licitacion, AMBITO_ID)) == 2
+    assert len(_propios(almacen)) == 2
     # El token ya no vale: un segundo cierre no escribe ni encola.
     assert (
         almacen.cerrar(identificador, reclamado.token_reclamo, EstadoTrabajo.fallido, "x", [_nuevo(Etapa.extraccion)])
         is False
     )
-    assert len(almacen.listar_ambito(Ambito.licitacion, AMBITO_ID)) == 2
+    assert len(_propios(almacen)) == 2
 
 
 def contrato_cerrar_siguiente_ya_encolada(almacen: AlmacenTrabajos, reloj: Reloj) -> None:
@@ -142,8 +169,8 @@ def contrato_cerrar_siguiente_ya_encolada(almacen: AlmacenTrabajos, reloj: Reloj
     assert almacen.cerrar(
         reclamado.id, reclamado.token_reclamo, EstadoTrabajo.hecho, None, [_nuevo(Etapa.clasificacion, unidad)]
     )
-    assert [t.id for t in almacen.listar_ambito(Ambito.licitacion, AMBITO_ID)].count(existente) == 1
-    assert len(almacen.listar_ambito(Ambito.licitacion, AMBITO_ID)) == 2
+    assert [t.id for t in _propios(almacen)].count(existente) == 1
+    assert len(_propios(almacen)) == 2
 
 
 def contrato_latir_y_reencolar(almacen: AlmacenTrabajos, reloj: Reloj) -> None:
@@ -203,6 +230,7 @@ CONTRATOS = [
     contrato_encolar_es_idempotente,
     contrato_la_huella_distingue_la_version,
     contrato_listar_ambito_filtra_y_ordena,
+    contrato_listar_ambito_aisla_por_propietario_y_tipo,
     contrato_reclamar,
     contrato_cerrar_exige_el_token,
     contrato_cerrar_siguiente_ya_encolada,
@@ -217,6 +245,14 @@ def test_contrato_del_almacen(
     almacen: AlmacenTrabajos, reloj: Reloj, contrato: Callable[[AlmacenTrabajos, Reloj], None]
 ) -> None:
     contrato(almacen, reloj)
+
+
+def test_a_igual_hora_el_orden_de_reclamo_es_el_de_encolado(reloj: Reloj) -> None:
+    almacen = AlmacenTrabajosMemoria(reloj)
+    ids = [almacen.encolar(_nuevo()) for _ in range(5)]
+
+    assert [t.id for t in _propios(almacen)] == ids
+    assert [almacen.reclamar({Etapa.lectura}) for _ in ids] == [almacen.obtener(i) for i in ids]
 
 
 def test_dos_hilos_nunca_reclaman_el_mismo_trabajo(reloj: Reloj) -> None:

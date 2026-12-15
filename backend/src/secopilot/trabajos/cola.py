@@ -27,6 +27,7 @@ ACCESO_GLOBAL: set[str] = set()
 def acceso_global[F: Callable[..., object]](funcion: F) -> F:
     """Marca una función que opera sobre los trabajos de todos los propietarios."""
     ACCESO_GLOBAL.add(f"{funcion.__module__}.{funcion.__qualname__}")
+    vars(funcion)["acceso_global"] = True  # la prueba de arquitectura la busca en todos los módulos
     return funcion
 
 
@@ -90,7 +91,8 @@ def cerrar(contenedor: Contenedor, trabajo: Trabajo, estado: EstadoTrabajo, caus
                     ambito_id=trabajo.ambito_id,
                     etapa=siguiente,
                     unidad_id=trabajo.unidad_id,
-                    version_prompt=trabajo.version_prompt,
+                    # Sin `version_prompt`: la del trabajo anterior es la de su etapa, no la de la siguiente. Hasta que
+                    # `registrar_etapa` declare el prompt de cada etapa (S1-12b), vale el valor neutro `"-"`.
                     version_ambito=trabajo.version_ambito,
                     traceparent=trabajo.traceparent,
                 )

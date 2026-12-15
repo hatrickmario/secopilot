@@ -1,11 +1,15 @@
 """Rutas de avance: perfil, ETag, 304 y 404 (ADR-008 §3.5 y §3.9)."""
 
+import inspect
 import warnings
 from typing import Any
 from uuid import UUID
 
-from secopilot.dominio.trabajos import Ambito
-from secopilot.servicios.avance import AmbitoNoEncontrado, obtener_avance
+import pytest
+
+from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
+from secopilot.dominio.trabajos import Ambito, TipoPropietario
+from secopilot.servicios.avance import AmbitoNoEncontrado, obtener_avance, obtener_avance_de
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.trabajos import cola
 from secopilot.trabajos.etapas import registrar_etapa
@@ -133,3 +137,64 @@ def test_cada_ruta_exige_su_perfil() -> None:
 
     assert admin.get(f"/api/v1/postulaciones/{POSTULACION}/avance").status_code == 403
     assert empresa.get(f"/api/v1/licitaciones/{LICITACION}/avance").status_code == 403
+
+
+def _avance_de(contenedor: Contenedor, tipo: TipoPropietario, owner: OwnerId) -> Any:
+    return obtener_avance_de(
+        contenedor, Ambito.licitacion, LICITACION, tipo_propietario=tipo, owner_id=owner, si_no_coincide=None
+    )
+
+
+def test_el_servicio_con_propietario_exige_tipo_y_owner_de_palabra_clave() -> None:
+    parametros = inspect.signature(obtener_avance_de).parameters
+
+    for nombre in ("tipo_propietario", "owner_id", "si_no_coincide"):
+        assert parametros[nombre].kind is inspect.Parameter.KEYWORD_ONLY
+        assert parametros[nombre].default is inspect.Parameter.empty
+
+
+def test_el_servicio_con_propietario_solo_cuenta_lo_suyo() -> None:
+    contenedor = _contenedor()  # la licitación es de la administración
+
+    assert _avance_de(contenedor, TipoPropietario.administracion, OWNER_ADMINISTRACION).avance is not None
+    for tipo, owner in (
+        (TipoPropietario.administracion, OwnerId(UUID(EMPRESA_A))),  # otro propietario
+        (TipoPropietario.empresa, OWNER_ADMINISTRACION),  # mismo `owner_id`, otro tipo
+    ):
+        with pytest.raises(AmbitoNoEncontrado):
+            _avance_de(contenedor, tipo, owner)
+
+
+def test_la_licitacion_de_otro_propietario_es_404_para_la_administracion() -> None:
+    contenedor = _contenedor()
+    ajena = UUID("00000000-0000-4000-8000-0000000000c9")
+    cola.encolar(
+        contenedor,
+        tipo_propietario="empresa",
+        owner_id=UUID(EMPRESA_B),
+        ambito=Ambito.licitacion,
+        ambito_id=ajena,
+        etapa="lectura",
+        unidad_id=DOC,
+    )
+    cliente = _cliente(contenedor, "admin", "SINT-clave")
+
+    assert cliente.get(f"/api/v1/licitaciones/{ajena}/avance").status_code == 404
+
+
+def test_la_postulacion_con_el_mismo_owner_pero_otro_tipo_es_404() -> None:
+    contenedor = _contenedor()
+    otra = UUID("00000000-0000-4000-8000-0000000000c8")
+    cola.encolar(
+        contenedor,
+        tipo_propietario="administracion",
+        owner_id=UUID(EMPRESA_A),
+        ambito=Ambito.postulacion,
+        ambito_id=otra,
+        etapa="valoracion",
+        unidad_id=DOC,
+    )
+
+    respuesta = _cliente(contenedor, "SINT-A", "SINT-clave").get(f"/api/v1/postulaciones/{otra}/avance")
+
+    assert respuesta.status_code == 404
