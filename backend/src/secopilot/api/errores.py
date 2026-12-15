@@ -69,6 +69,25 @@ def ejecucion_no_encontrada() -> ProblemaError:
     return ProblemaError(404, "ejecucion-no-encontrada", "Ejecución no encontrada", "No existe esa ejecución.")
 
 
+def documento_no_encontrado() -> ProblemaError:
+    return ProblemaError(404, "documento-no-encontrado", "Documento no encontrado", "No existe ese documento.")
+
+
+def peticion_demasiado_grande() -> ProblemaError:
+    return ProblemaError(
+        413,
+        "peticion-demasiado-grande",
+        "Petición demasiado grande",
+        "La subida pasa del límite por petición. No se guardó ningún archivo.",
+    )
+
+
+def archivos_ausentes() -> ProblemaError:
+    return ProblemaError(
+        422, "validacion", "Petición inválida", "Campos inválidos: la petición debe traer al menos un `archivos`."
+    )
+
+
 def _respuesta(problema: Problema, headers: Mapping[str, str] | None = None) -> JSONResponse:
     return JSONResponse(problema.model_dump(), status_code=problema.status, headers=headers, media_type=MEDIA_TYPE)
 

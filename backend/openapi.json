@@ -68,6 +68,17 @@
         "title": "Avance",
         "type": "object"
       },
+      "Causa": {
+        "description": "Por qué se rechaza un archivo (valores del contrato de la API).",
+        "enum": [
+          "duplicado",
+          "formato_no_admitido",
+          "firma_no_coincide",
+          "tamano_excedido"
+        ],
+        "title": "Causa",
+        "type": "string"
+      },
       "CredencialesSesion": {
         "description": "Cuerpo de `POST /api/v1/sesion`.",
         "properties": {
@@ -116,6 +127,40 @@
           "empresa_id"
         ],
         "title": "Cuenta",
+        "type": "object"
+      },
+      "Documento": {
+        "description": "Un documento adjuntado, con su huella y su estado de procesamiento (`en_cola` al adjuntar).",
+        "properties": {
+          "estado": {
+            "$ref": "#/components/schemas/EstadoDocumento"
+          },
+          "huella_sha256": {
+            "title": "Huella Sha256",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "string"
+          },
+          "tamano_bytes": {
+            "title": "Tamano Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "nombre",
+          "huella_sha256",
+          "tamano_bytes",
+          "estado"
+        ],
+        "title": "Documento",
         "type": "object"
       },
       "DocumentoAvance": {
@@ -663,6 +708,28 @@
         "title": "LicitacionResumen",
         "type": "object"
       },
+      "ListaDocumentos": {
+        "description": "Documentos de una licitación, por orden de adjunto.",
+        "properties": {
+          "elementos": {
+            "items": {
+              "$ref": "#/components/schemas/Documento"
+            },
+            "title": "Elementos",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "elementos",
+          "total"
+        ],
+        "title": "ListaDocumentos",
+        "type": "object"
+      },
       "ListaLicitaciones": {
         "description": "Listado de licitaciones.",
         "properties": {
@@ -744,6 +811,50 @@
           "detail"
         ],
         "title": "Problema",
+        "type": "object"
+      },
+      "Rechazado": {
+        "description": "Un archivo que no se guardó, con su causa.",
+        "properties": {
+          "causa": {
+            "$ref": "#/components/schemas/Causa"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nombre",
+          "causa"
+        ],
+        "title": "Rechazado",
+        "type": "object"
+      },
+      "ResultadoSubida": {
+        "description": "Resultado de una subida: lo guardado y lo rechazado. Un rechazo no afecta a los demás archivos.",
+        "properties": {
+          "guardados": {
+            "items": {
+              "$ref": "#/components/schemas/Documento"
+            },
+            "title": "Guardados",
+            "type": "array"
+          },
+          "rechazados": {
+            "description": "Vacío si todo se guardó. Si todo se rechaza, `guardados` va vacío.",
+            "items": {
+              "$ref": "#/components/schemas/Rechazado"
+            },
+            "title": "Rechazados",
+            "type": "array"
+          }
+        },
+        "required": [
+          "guardados",
+          "rechazados"
+        ],
+        "title": "ResultadoSubida",
         "type": "object"
       },
       "Salud": {
@@ -1055,6 +1166,269 @@
           }
         },
         "summary": "Avance de una licitación",
+        "x-perfil": "administracion"
+      }
+    },
+    "/api/v1/licitaciones/{licitacion_id}/documentos": {
+      "get": {
+        "description": "Los documentos por orden de adjunto, con su estado de procesamiento.",
+        "operationId": "listar_api_v1_licitaciones__licitacion_id__documentos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaDocumentos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Listar los documentos de una licitación",
+        "x-perfil": "administracion"
+      },
+      "post": {
+        "description": "Guarda cada PDF tal cual, con su huella SHA-256, y lo deja en cola para la lectura.\n\nMultipart con uno o más campos `archivos`. Un rechazo (`duplicado`, `formato_no_admitido`, `firma_no_coincide`,\n`tamano_excedido`) no afecta a los demás archivos ni a los ya adjuntados; si se rechazan todos, la respuesta sigue\nsiendo 201 con `guardados` vacío. Los límites son los de `prompts/umbrales.yaml`.",
+        "operationId": "adjuntar_documentos_api_v1_licitaciones__licitacion_id__documentos_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "archivos": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "archivos"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoSubida"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La petición pasa del límite por petición (`peticion-demasiado-grande`)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Adjuntar documentos a un borrador",
+        "x-perfil": "administracion"
+      }
+    },
+    "/api/v1/licitaciones/{licitacion_id}/documentos/{documento_id}/contenido": {
+      "get": {
+        "description": "El original guardado, sin transformar: su SHA-256 es el de `huella_sha256`.",
+        "operationId": "contenido_api_v1_licitaciones__licitacion_id__documentos__documento_id__contenido_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documento_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Documento Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Los bytes del original, tal cual se subieron"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación o el documento no existen"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Descargar el original de un documento",
         "x-perfil": "administracion"
       }
     },
