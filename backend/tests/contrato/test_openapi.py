@@ -6,6 +6,7 @@ from typing import Any
 
 from tests.rutas import BACKEND
 
+PERFILES = {"publico", "cualquiera", "administracion", "empresa"}
 METODOS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 
@@ -35,15 +36,37 @@ def test_el_openapi_versionado_es_el_generado() -> None:
     )
 
 
-def test_cada_operacion_tiene_summary_y_esquema_del_200() -> None:
+def _respuesta_exitosa_incompleta(operacion: dict[str, Any]) -> bool:
+    """Toda operación tiene una respuesta 2xx; salvo la 204, con el esquema JSON del cuerpo."""
+    exitosas = {codigo: r for codigo, r in operacion["responses"].items() if codigo.startswith("2")}
+    return not exitosas or any(
+        codigo != "204" and not r.get("content", {}).get("application/json", {}).get("schema")
+        for codigo, r in exitosas.items()
+    )
+
+
+def test_cada_operacion_tiene_summary_y_esquema_de_su_respuesta_exitosa() -> None:
     operaciones = _operaciones()
     assert operaciones
 
     incompletas = [
         nombre
         for nombre, operacion in operaciones
-        if not operacion.get("summary")
-        or not operacion["responses"].get("200", {}).get("content", {}).get("application/json", {}).get("schema")
+        if not operacion.get("summary") or _respuesta_exitosa_incompleta(operacion)
     ]
 
     assert incompletas == []
+
+
+def test_toda_operacion_declara_su_perfil_y_las_que_no_son_publicas_el_401_y_el_403() -> None:
+    sin_perfil = []
+    sin_errores = []
+    for nombre, operacion in _operaciones():
+        perfil = operacion.get("x-perfil")
+        if perfil not in PERFILES:
+            sin_perfil.append(nombre)
+        elif perfil != "publico" and not {"401", "403"} <= set(operacion["responses"]):
+            sin_errores.append(nombre)
+
+    assert sin_perfil == []
+    assert sin_errores == []

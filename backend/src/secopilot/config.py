@@ -16,3 +16,4 @@ class Config(BaseSettings):
     grabaciones_dir: Path = Path("tests/grabaciones")
     prompts_dir: Path = Path("../prompts")
     commit: str = "desconocido"
+    base_datos_url: str = "mariadb+pymysql://secopilot:secopilot_dev@127.0.0.1:3306/secopilot"

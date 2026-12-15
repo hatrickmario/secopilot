@@ -1,12 +1,12 @@
 ## 1. Tareas
 
-- [ ] 1.1 Configuración de Alembic y migración de `cuentas` y `sesiones`
-- [ ] 1.2 Claves con scrypt y comparación en tiempo constante (con usuario inexistente también)
-- [ ] 1.3 `Contenedor` (`en_memoria`, `desde_config`) y `crear_app(contenedor)`
-- [ ] 1.4 Router `/sesion`, dependencias de perfil, CSRF y manejadores RFC 9457
-- [ ] 1.5 `crear_cuenta` y `--desarrollo` para `make cuentas`
-- [ ] 1.6 G4: 401 y 403 declarados en toda operación que no es `publico` (`backend/tests/contrato/test_openapi.py`)
-- [ ] 1.7 Regenerar `backend/openapi.json`
+- [x] 1.1 Configuración de Alembic y migración de `cuentas` y `sesiones`
+- [x] 1.2 Claves con scrypt y comparación en tiempo constante (con usuario inexistente también)
+- [x] 1.3 `Contenedor` (`en_memoria`, `desde_config`) y `crear_app(contenedor)`
+- [x] 1.4 Router `/sesion`, dependencias de perfil, CSRF y manejadores RFC 9457
+- [x] 1.5 `crear_cuenta` y `--desarrollo` para `make cuentas`
+- [x] 1.6 G4: 401 y 403 declarados en toda operación que no es `publico` (`backend/tests/contrato/test_openapi.py`)
+- [x] 1.7 Regenerar `backend/openapi.json`
 
 ## 2. Lista de pruebas
 
