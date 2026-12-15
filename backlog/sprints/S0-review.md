@@ -26,7 +26,7 @@ El Sprint 0 no tiene incremento de producto que demostrar con E2E ni con el gold
 | Memoria (S0-04) | Hecho: 10,17 GB libres como mínimo en el Mac de 48 GB, que es la máquina de referencia | — | — | — |
 | OCR medido y `OCR_CONCURRENCIA_MAX` (S0-05) | Hecho: valor 1; mejoras de tablas en S2-04 | — | — | — |
 | Kappa y minutos por requisito del piloto (S0-08) | **Decisión escrita, sin medir**: minutos estimados (4 y 3) y kappa en S3-09 | Confirmar en S2-01 que la estimación basta para planificar el Sprint 2 | MJ | 16-dic |
-| Gold set dimensionado y fecha de congelación (S0-11) | Hecho: mínimo del PRD, congelación el 3-ene-2027 | Comprobar los 5 procesos de telecomunicaciones (B2) | Un ingeniero | 16-dic |
+| Gold set dimensionado y fecha de congelación (S0-11) | Hecho: mínimo del PRD, congelación el 3-ene-2027 | ~~Comprobar los 5 procesos de telecomunicaciones (B2)~~ **Hecho:** MJ, 15-dic, ninguno lo es | MJ | 15-dic |
 | PRD 1.6 completo (S0-09) | Hecho (#36) | — | — | — |
 | ADR-002, ADR-003 y ADR-007 (S0-14) | Hecho (#29, #30) | — | — | — |
 | Definición de hecho v1 (S0-10) | Hecho (#41) | — | — | — |
@@ -52,7 +52,7 @@ Se proponen aquí y no se crean: en Linear no hay estado *Triage* ni etiqueta `a
 | # | Propuesta | Razón |
 |---|---|---|
 | B1 | **S1-14 (EBI-114):** mientras no exista `piloto/gold.json`, el informe de `make eval` da los recuentos, la validación y la coincidencia entre dos ejecuciones, pero no la precisión ni el recall. Se miden cuando haya un tramo anotado (S2-11 o la anotación del tramo del piloto). Quitar S0-08 de sus bloqueantes, o dejarlo como «gold opcional» | El piloto no se anotó (hallazgo 1) |
-| B2 | Comprobar a mano en SECOP II que 10203660, 7850126, 8064830, 9085292 y 8647934 no son de telecomunicaciones, y anotarlo en `eval/gold/plan.md` §4 | Regla 8 del PRD §7.1; datos.gov.co no responde desde las sesiones de Claude (hallazgo 4) |
+| B2 | **Hecho (MJ, 15-dic): ninguno es de telecomunicaciones.** Comprobar a mano en SECOP II que 10203660, 7850126, 8064830, 9085292 y 8647934 no son de telecomunicaciones, y anotarlo en `eval/gold/plan.md` §4 | Regla 8 del PRD §7.1; datos.gov.co no responde desde las sesiones de Claude (hallazgo 4) |
 | B3 | Crear el estado *Triage* y las etiquetas `agent-proposed` y `blocked` en Linear, y `needs-eval` en GitHub. Después, crear los issues de los 8 hallazgos de `S0-boot-findings.md`. **En parte (15-dic):** Claude creó las tres etiquetas a petición de MJ; activar *Triage* (Settings > Team > Triage) lo hace un ingeniero | Criterio de S0-03 sin cumplir (hallazgos 7 y 8) |
 | B4 | ~~Fijar las nuevas fechas del Sprint 1~~ **Resuelta (MJ, 15-dic): se mantienen las fechas del plan** | El Sprint 1 estaba previsto para el 14 y el 15 de diciembre (hallazgo 9) |
 | B5 | ~~Activar «Parent auto-close» en el equipo Ebis~~ **Hecho (MJ, 15-dic)** | Hallazgo 6, lección L1 |

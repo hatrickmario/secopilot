@@ -6,7 +6,7 @@ Close del Sprint 0 (S0-12, [EBI-99](https://linear.app/ebis-lab/issue/EBI-99)), 
 
 - **Puerta de salida, nivel A: pasa.** Cinco puntos con evidencia y S0-06 por decisión del autor: las citas quedaron al 94,7 % por el lector de tablas, con precisión humana de 20/20.
 - **Decisión: seguir** (MJ, 15-dic). El Sprint 1 arranca con el plan, a la espera de sus nuevas fechas (B4).
-- **Nivel B:** dos puntos pendientes con dueño y fecha 16-dic: confirmar los minutos estimados del piloto y comprobar los procesos de telecomunicaciones (`S0-review.md` §1).
+- **Nivel B:** un punto pendiente con dueño y fecha 16-dic: confirmar los minutos estimados del piloto (`S0-review.md` §1). Los procesos de telecomunicaciones ya están comprobados (MJ, 15-dic).
 - **Issues:** 14 de 15 en *Done*. S0-12 pasa a *Done* con este PR.
 
 ## Horas humanas

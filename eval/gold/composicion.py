@@ -46,15 +46,16 @@ class Perfil:
 
 
 # Lista elegida en eval/gold/plan.md §4 (PRD 1.6 §7.1, «Composición inicial»).
+# Telecomunicaciones: MJ revisó el objeto de los seis en SECOP II el 15-dic; ninguno lo es.
 PROCESOS: tuple[Proceso, ...] = (
     # SAMC-014-2026, objeto: adquisición de un software (docs/spikes/secop-ficha.md).
     Proceso("CO1.NTC.10633812", "dev", "seleccion_abreviada", False, True, False, False),
-    Proceso("CO1.NTC.10203660", "dev", "licitacion_o_seleccion_abreviada", False, True, False, None),
-    Proceso("CO1.NTC.7850126", "test", "licitacion_o_seleccion_abreviada", False, True, False, None),
-    Proceso("CO1.NTC.8064830", "test", "licitacion_o_seleccion_abreviada", False, False, False, None),
-    Proceso("CO1.NTC.9085292", "test", "licitacion_o_seleccion_abreviada", False, True, False, None),
+    Proceso("CO1.NTC.10203660", "dev", "licitacion_o_seleccion_abreviada", False, True, False, False),
+    Proceso("CO1.NTC.7850126", "test", "licitacion_o_seleccion_abreviada", False, True, False, False),
+    Proceso("CO1.NTC.8064830", "test", "licitacion_o_seleccion_abreviada", False, False, False, False),
+    Proceso("CO1.NTC.9085292", "test", "licitacion_o_seleccion_abreviada", False, True, False, False),
     # Escaneado al 98 %.
-    Proceso("CO1.NTC.8647934", "test", "licitacion_o_seleccion_abreviada", True, True, False, None),
+    Proceso("CO1.NTC.8647934", "test", "licitacion_o_seleccion_abreviada", True, True, False, False),
 )
 
 PERFILES: tuple[Perfil, ...] = (
