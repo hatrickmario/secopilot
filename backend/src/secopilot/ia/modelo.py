@@ -227,25 +227,77 @@ def _version_sdk() -> str:
         return "desconocida"
 
 
-class ClienteAnthropic:
-    """Llama al SDK de Anthropic. Los reintentos de red los hace el SDK (`max_retries=2`)."""
+def esquema_estricto(esquema: type[BaseModel]) -> dict[str, Any]:
+    """JSON Schema que admite la salida estructurada de la API.
 
-    def __init__(self, *, timeout_s: float, api_key: str | None = None) -> None:
+    `transform_schema` del SDK cierra cada objeto con `additionalProperties: false` y pasa a la descripción
+    los límites que la API no admite (`minimum`, `maximum`, `minLength`, `maxLength`…). Aquí se añade
+    `required` a los objetos que no lo traen y se rechazan los esquemas recursivos.
+    """
+    from anthropic import transform_schema
+
+    estricto = transform_schema(esquema.model_json_schema())
+    _exigir_required(estricto)
+    _rechazar_recursion(estricto.get("$defs", {}))
+    return estricto
+
+
+def _exigir_required(nodo: Any) -> None:
+    if isinstance(nodo, dict):
+        if nodo.get("type") == "object":
+            nodo.setdefault("required", [])
+        for valor in nodo.values():
+            _exigir_required(valor)
+    elif isinstance(nodo, list):
+        for valor in nodo:
+            _exigir_required(valor)
+
+
+def _referencias(nodo: Any) -> set[str]:
+    if isinstance(nodo, dict):
+        propias = {nodo["$ref"].rsplit("/", 1)[-1]} if isinstance(nodo.get("$ref"), str) else set()
+        return propias.union(*(_referencias(valor) for valor in nodo.values()))
+    if isinstance(nodo, list):
+        return set().union(*(_referencias(valor) for valor in nodo))
+    return set()
+
+
+def _rechazar_recursion(defs: dict[str, Any]) -> None:
+    grafo = {nombre: _referencias(definicion) for nombre, definicion in defs.items()}
+    for inicio in grafo:
+        pendientes, vistos = list(grafo[inicio]), set()
+        while pendientes:
+            nombre = pendientes.pop()
+            if nombre == inicio:
+                raise ValueError(f"esquema recursivo en {inicio}: la salida estructurada no lo admite")
+            if nombre not in vistos:
+                vistos.add(nombre)
+                pendientes.extend(grafo.get(nombre, ()))
+
+
+_PARADAS_SIN_ESQUEMA = {"refusal": "rechazo", "max_tokens": "max_tokens"}
+
+
+class ClienteAnthropic:
+    """Llama al SDK de Anthropic con salida estructurada (ADR-008 §3.11). Los reintentos de red los hace el SDK."""
+
+    def __init__(self, *, timeout_s: float, api_key: str | None = None, cliente_sdk: Any = None) -> None:
         import anthropic
 
         self._anthropic = anthropic
-        self._cliente = anthropic.Anthropic(api_key=api_key, timeout=timeout_s, max_retries=2, open_telemetry=False)
+        self._cliente = cliente_sdk or anthropic.Anthropic(
+            api_key=api_key, timeout=timeout_s, max_retries=2, open_telemetry=False
+        )
 
     def completar(self, peticion: PeticionModelo, intento: int = 0) -> Cruda:
-        esquema = json.dumps(peticion.esquema.model_json_schema(), ensure_ascii=False)
-        sistema = f"{peticion.sistema}\n\nResponde solo con un objeto JSON que cumpla este esquema:\n{esquema}"
         inicio = time.monotonic()
         try:
             respuesta = self._cliente.messages.create(
                 model=peticion.modelo,
-                system=sistema,
+                system=peticion.sistema,
                 messages=[_mensaje_sdk(m) for m in peticion.mensajes],
                 max_tokens=int(peticion.parametros.get("max_tokens", 4096)),
+                output_config={"format": {"type": "json_schema", "schema": esquema_estricto(peticion.esquema)}},
             )
         except self._anthropic.APIError as error:
             raise FalloModelo(
@@ -255,10 +307,9 @@ class ClienteAnthropic:
                 reintentos=intento,
                 detalle=type(error).__name__,
             ) from error
-        texto = "".join(b.text for b in respuesta.content if b.type == "text")
         uso = respuesta.usage
-        return Cruda(
-            texto=texto,
+        cruda = Cruda(
+            texto=next((str(getattr(b, "text", "")) for b in respuesta.content if b.type == "text"), ""),
             modelo=respuesta.model,
             tokens_entrada=uso.input_tokens,
             tokens_salida=uso.output_tokens,
@@ -266,6 +317,20 @@ class ClienteAnthropic:
             tokens_cache_creacion=getattr(uso, "cache_creation_input_tokens", 0) or 0,
             duracion_s=time.monotonic() - inicio,
         )
+        causa = _PARADAS_SIN_ESQUEMA.get(str(respuesta.stop_reason))
+        if causa is not None:
+            raise FalloModelo(
+                causa,
+                prompt_id=peticion.prompt_id,
+                huella=huella_peticion(peticion),
+                reintentos=intento,
+                detalle=f"stop_reason={respuesta.stop_reason}",
+                tokens_entrada=cruda.tokens_entrada,
+                tokens_salida=cruda.tokens_salida,
+                tokens_cache_lectura=cruda.tokens_cache_lectura,
+                tokens_cache_creacion=cruda.tokens_cache_creacion,
+            )
+        return cruda
 
 
 def _mensaje_sdk(mensaje: Mensaje) -> UserMessageParam | AssistantMessageParam:
@@ -318,6 +383,22 @@ class ClienteValidado:
                     cruda = self._crudo.completar(peticion, intento)
                 except FalloModelo as fallo:
                     span.set_attribute("causa", fallo.causa)
+                    fallo.tokens_entrada += consumo.tokens_entrada
+                    fallo.tokens_salida += consumo.tokens_salida
+                    fallo.tokens_cache_lectura += consumo.tokens_cache_lectura
+                    fallo.tokens_cache_creacion += consumo.tokens_cache_creacion
+                    fallo.reintentos_http += consumo.reintentos_http
+                    fallo.coste_usd = _coste(
+                        consumo.model_copy(
+                            update={
+                                "tokens_entrada": fallo.tokens_entrada,
+                                "tokens_salida": fallo.tokens_salida,
+                                "tokens_cache_lectura": fallo.tokens_cache_lectura,
+                                "tokens_cache_creacion": fallo.tokens_cache_creacion,
+                            }
+                        ),
+                        self._precios,
+                    )
                     raise
                 consumo = consumo.model_copy(
                     update={
