@@ -70,12 +70,30 @@ class Cruda(BaseModel):
 class FalloModelo(Exception):
     """La llamada no produjo una respuesta válida. Nunca hay respuesta por defecto."""
 
-    def __init__(self, causa: str, *, prompt_id: str, huella: str, reintentos: int = 0, detalle: str = "") -> None:
+    def __init__(
+        self,
+        causa: str,
+        *,
+        prompt_id: str,
+        huella: str,
+        reintentos: int = 0,
+        detalle: str = "",
+        tokens_entrada: int = 0,
+        tokens_salida: int = 0,
+        tokens_cache_lectura: int = 0,
+        tokens_cache_creacion: int = 0,
+        coste_usd: float | None = None,
+    ) -> None:
         super().__init__(f"{causa} (prompt {prompt_id}, huella {huella}){': ' + detalle if detalle else ''}")
         self.causa = causa
         self.prompt_id = prompt_id
         self.huella = huella
         self.reintentos = reintentos
+        self.tokens_entrada = tokens_entrada
+        self.tokens_salida = tokens_salida
+        self.tokens_cache_lectura = tokens_cache_lectura
+        self.tokens_cache_creacion = tokens_cache_creacion
+        self.coste_usd = coste_usd
 
 
 def _contenido_huella(peticion: PeticionModelo) -> dict[str, Any]:
@@ -284,30 +302,56 @@ class ClienteValidado:
             span.set_attribute("version_prompt", peticion.version_prompt)
             inicio = time.monotonic()
             causa = "json_invalido"
+            consumo = Cruda(texto="", modelo=peticion.modelo, tokens_entrada=0, tokens_salida=0, duracion_s=0.0)
+            coste: float | None = 0.0
             for intento in (0, 1):
-                cruda = self._crudo.completar(peticion, intento)
+                try:
+                    cruda = self._crudo.completar(peticion, intento)
+                except FalloModelo as fallo:
+                    span.set_attribute("causa", fallo.causa)
+                    raise
+                consumo = consumo.model_copy(
+                    update={
+                        "modelo": cruda.modelo,
+                        "tokens_entrada": consumo.tokens_entrada + cruda.tokens_entrada,
+                        "tokens_salida": consumo.tokens_salida + cruda.tokens_salida,
+                        "tokens_cache_lectura": consumo.tokens_cache_lectura + cruda.tokens_cache_lectura,
+                        "tokens_cache_creacion": consumo.tokens_cache_creacion + cruda.tokens_cache_creacion,
+                    }
+                )
+                coste = _coste(consumo, self._precios)
                 try:
                     datos = peticion.esquema.model_validate_json(cruda.texto).model_dump(mode="json")
                 except ValidationError:
                     causa = "esquema_incumplido" if _es_json(cruda.texto) else "json_invalido"
                     continue
-                span.set_attribute("tokens_entrada", cruda.tokens_entrada)
-                span.set_attribute("tokens_salida", cruda.tokens_salida)
+                span.set_attribute("tokens_entrada", consumo.tokens_entrada)
+                span.set_attribute("tokens_salida", consumo.tokens_salida)
                 span.set_attribute("reintentos", intento)
                 return RespuestaModelo(
                     datos=datos,
                     modelo=cruda.modelo,
                     version_prompt=peticion.version_prompt,
-                    tokens_entrada=cruda.tokens_entrada,
-                    tokens_salida=cruda.tokens_salida,
-                    tokens_cache_lectura=cruda.tokens_cache_lectura,
-                    tokens_cache_creacion=cruda.tokens_cache_creacion,
+                    tokens_entrada=consumo.tokens_entrada,
+                    tokens_salida=consumo.tokens_salida,
+                    tokens_cache_lectura=consumo.tokens_cache_lectura,
+                    tokens_cache_creacion=consumo.tokens_cache_creacion,
                     duracion_s=time.monotonic() - inicio,
                     reintentos=intento,
-                    coste_usd=_coste(cruda, self._precios),
+                    coste_usd=coste,
                 )
             span.set_attribute("causa", causa)
-            raise FalloModelo(causa, prompt_id=peticion.prompt_id, huella=huella, reintentos=1)
+            raise FalloModelo(
+                causa,
+                prompt_id=peticion.prompt_id,
+                huella=huella,
+                reintentos=1,
+                tokens_entrada=consumo.tokens_entrada,
+                tokens_salida=consumo.tokens_salida,
+                tokens_cache_lectura=consumo.tokens_cache_lectura,
+                tokens_cache_creacion=consumo.tokens_cache_creacion,
+                coste_usd=coste,
+            )
 
 
 def _es_json(texto: str) -> bool:

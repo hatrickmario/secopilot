@@ -104,3 +104,74 @@ def test_crear_cliente_simulado_y_reproducir(tmp_path: Path) -> None:
     for tipo in ("simulado", "reproducir"):
         config = Config(cliente_modelo=tipo, prompts_dir=prompts, grabaciones_dir=tmp_path)
         assert crear_cliente_modelo(config) is not None
+
+
+def test_reintento_suma_el_consumo_de_ambos_intentos(tmp_path: Path) -> None:
+    cliente = ClienteValidado(
+        ClienteSimulado(["no json", {"valor": 1}], tokens=(100, 50)), concurrencia_max=1, precios=_precios(tmp_path)
+    )
+    respuesta = cliente.completar_json(_peticion())
+    assert respuesta.reintentos == 1
+    assert (respuesta.tokens_entrada, respuesta.tokens_salida) == (200, 100)
+    assert respuesta.coste_usd == pytest.approx((200 * 1.0 + 100 * 2.0) / 1_000_000)
+
+
+def test_fallo_lleva_el_consumo_de_ambos_intentos(tmp_path: Path) -> None:
+    cliente = ClienteValidado(
+        ClienteSimulado(["no json", "tampoco"], tokens=(100, 50)), concurrencia_max=1, precios=_precios(tmp_path)
+    )
+    with pytest.raises(FalloModelo) as info:
+        cliente.completar_json(_peticion())
+    assert (info.value.tokens_entrada, info.value.tokens_salida) == (200, 100)
+    assert info.value.coste_usd == pytest.approx((200 * 1.0 + 100 * 2.0) / 1_000_000)
+
+
+def test_fallo_del_crudo_se_anota_en_el_span_y_se_relanza(tmp_path: Path) -> None:
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exportador = InMemorySpanExporter()
+    proveedor = TracerProvider()
+    proveedor.add_span_processor(SimpleSpanProcessor(exportador))
+    cliente = ClienteValidado(ClienteSimulado([]), concurrencia_max=1, precios=_precios(tmp_path))
+    cliente._tracer = proveedor.get_tracer("prueba")
+    with pytest.raises(FalloModelo) as info:
+        cliente.completar_json(_peticion())
+    assert info.value.causa == "simulado_agotado"
+    (span,) = exportador.get_finished_spans()
+    assert span.attributes is not None
+    assert span.attributes["causa"] == "simulado_agotado"
+
+
+def test_crear_cliente_usa_modelo_concurrencia_max_de_umbrales(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from secopilot.ia import modelo as modulo
+
+    umbrales = cargar_umbrales().model_copy(update={"MODELO_CONCURRENCIA_MAX": 2})
+    monkeypatch.setattr(modulo, "cargar_umbrales", lambda: umbrales)
+
+    en_curso = 0
+    maximo = 0
+    cerrojo = threading.Lock()
+
+    class Lento(ClienteSimulado):
+        def completar(self, peticion: PeticionModelo, intento: int = 0):  # type: ignore[no-untyped-def]
+            nonlocal en_curso, maximo
+            with cerrojo:
+                en_curso += 1
+                maximo = max(maximo, en_curso)
+            time.sleep(0.05)
+            with cerrojo:
+                en_curso -= 1
+            return super().completar(peticion, intento)
+
+    monkeypatch.setattr(modulo, "ClienteSimulado", lambda _respuestas: Lento([{"valor": 1}] * 8))
+    prompts = Path(__file__).resolve().parents[3] / "prompts"
+    cliente = crear_cliente_modelo(Config(cliente_modelo="simulado", prompts_dir=prompts, grabaciones_dir=tmp_path))
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(lambda _: cliente.completar_json(_peticion()), range(6)))
+    assert maximo == 2

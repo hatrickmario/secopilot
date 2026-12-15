@@ -26,6 +26,7 @@ Pruebas de aceptación en `backend/tests/aceptacion/test_cliente_modelo.py`, con
 - `backend/src/secopilot/ia/**`
 - `backend/src/secopilot/config.py`
 - `prompts/umbrales.yaml`
+- `prompts/precios.yaml`
 
 ## Contracts changed
 
