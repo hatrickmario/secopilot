@@ -10,9 +10,9 @@
   misma transacción que comprueba `token_reclamo` (criterio de aceptación de EBI-66, decisión de MJ del 15-dic). Si el
   trabajo se reencoló por latido vencido, el resultado tardío se descarta entero: un worker vencido que intenta cerrar
   no deja bloques escritos (prueba unitaria en memoria y de integración contra la cola real)
-- [x] 1.8 El texto girado (matrices de riesgos apaisadas) se lee como al girar la hoja, por filas y con las letras en
-  orden; las cajas siguen siendo las de la página sin girar. Lo encontró la evaluación local de S1-06 en las páginas 54
-  y 55 del pliego de la demo, cuyo texto quedaba al revés
+- [x] 1.8 El texto girado se lee con las letras en orden. Las filas de una tabla son las de la página tal como se ve,
+  aunque sus celdas lleven el texto en vertical, y las cajas son las de la página sin girar. Lo encontró la evaluación
+  local de S1-06 en la matriz de riesgos del pliego de la demo (páginas 54 y 55), cuyo texto quedaba al revés
 
 ## 2. Lista de pruebas
 
