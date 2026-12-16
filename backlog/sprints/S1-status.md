@@ -78,6 +78,11 @@ Otros PR del sprint:
   ADR-008 §3.7; hoy hay una ejecución por empresa, igual que una por licitación. El flujo de subida duplicado entre
   licitación y repositorio se unifica en una historia técnica al inicio de S2, antes de S2-02. `bloques` y `lecturas` conservan `ambito_id`, el mismo vocabulario que
   `trabajos` y `ejecuciones` (ADR-008 §3.7).
+- **PR #70 (MJ, 16-dic):** un fallo del embebedor o de Qdrant en `indexacion` es de infraestructura: se reintenta
+  `intentos_max` veces y queda con causa `indexacion:infraestructura:<excepción>`. La colección de Qdrant es una sola
+  para todas las empresas (filtro por `owner_id` en la consulta); el efecto del IDF compartido en la rama léxica se
+  valida con datos en la evaluación local de S1-11b ([comentario en #76](https://github.com/hatrickmario/secopilot/pull/76#issuecomment-7775651377)).
+  La historia que añada el borrado de documentos del repositorio debe llamar a `indice.borrar` (fragmentos huérfanos).
 - **Estado del sprint en el repo (MJ, 15-dic):** este archivo, `current`, `S<n>-findings.md` y `S<n>-lessons.md` se
   versionan durante el run, no solo en el close, para que los dos ingenieros vean el mismo estado (ADR-007 v1.8,
   §8.3).
@@ -105,6 +110,9 @@ Otros PR del sprint:
 - `design.md` de `leer-pdf` (tabla `lecturas`, `EtapaFallida`, `cerrar(resultado=)`) y de `repositorio-empresa`
   (nombres de las fábricas) desactualizados.
 - Flujo de subida casi duplicado entre licitación y repositorio (`servicios/repositorio.py` y `servicios/documentos.py`).
+- ADR-008 §3.7: la versión de la ejecución del ámbito `repositorio` es una por carga (`siguiente_version`), #70.
+- ADR-003 §2.2: el diseño de #70 se aparta de lo congelado (léxica dispersa calculada en el cliente sin stemmer ni
+  stopwords, nombres `denso` y `documento_id`, el padre es la página).
 - Linear va por detrás de GitHub: EBI-43 y EBI-133 siguen en *In Progress* con su PR fusionado. Pasarlas a *Done*.
 
 ## Resumen del lote 1
