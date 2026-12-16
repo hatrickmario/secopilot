@@ -161,3 +161,29 @@ def licitacion_con_requisitos(contenedor: Any, cliente_admin: Any, *, validacion
     assert subida.status_code == 201, f"la subida devolvió {subida.status_code}"
     importlib.import_module("secopilot.trabajos.worker").drenar(contenedor)
     return licitacion_id
+
+
+def licitacion_publicada_s1(contenedor: Any, cliente_admin: Any) -> str:
+    """Deja publicada la licitación de `pliego_sint_s1()` con dos requisitos activos y uno descartado; devuelve su id.
+
+    Se apoya en `licitacion_con_requisitos`: valida los requisitos de existencia y de experiencia
+    (`validado_automaticamente`) y deja el de sembrado en `pendiente_revision`, que el administrador descarta con un
+    motivo antes de publicar. Los requisitos activos son `REQUISITO_EXISTENCIA_S1_11` y `REQUISITO_EXPERIENCIA_S1_11`.
+    """
+    from tests.fabricas.pdf import REQUISITO_SEMBRADO_S1_07
+
+    licitacion_id = licitacion_con_requisitos(contenedor, cliente_admin, validaciones=[True, True, False])
+    listado = cliente_admin.get(f"/api/v1/licitaciones/{licitacion_id}/requisitos", params={"limite": 100})
+    assert listado.status_code == 200, f"la ruta de requisitos devolvió {listado.status_code}"
+    sembrado = [
+        r for r in listado.json()["elementos"] if " ".join(r["texto_literal"].split()) == REQUISITO_SEMBRADO_S1_07
+    ]
+    assert len(sembrado) == 1, "debe haber un requisito de sembrado"
+    descarte = cliente_admin.patch(
+        f"/api/v1/licitaciones/{licitacion_id}/requisitos/{sembrado[0]['id']}",
+        json={"accion": "descartar", "motivo": "SINT no aplica a esta contratación"},
+    )
+    assert descarte.status_code == 200, f"el descarte devolvió {descarte.status_code}"
+    publicada = cliente_admin.post(f"/api/v1/licitaciones/{licitacion_id}/publicar")
+    assert publicada.status_code == 200, f"la publicación devolvió {publicada.status_code}"
+    return licitacion_id
