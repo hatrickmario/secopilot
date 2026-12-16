@@ -47,7 +47,7 @@ def _reclamar(almacen: AlmacenTrabajosMemoria) -> tuple[UUID, UUID]:
 
 
 def _listar(bloques: BloqueRepositorioMemoria, **extra: object) -> tuple[list[Bloque], int]:
-    parametros: dict[str, object] = {"licitacion_id": AMBITO_ID, "owner_id": OWNER_ADMINISTRACION, "limite": 50}
+    parametros: dict[str, object] = {"ambito_id": AMBITO_ID, "owner_id": OWNER_ADMINISTRACION, "limite": 50}
     return bloques.listar(DOCUMENTO, **{**parametros, **extra})  # type: ignore[arg-type]
 
 
@@ -59,7 +59,7 @@ def test_cerrar_con_su_token_escribe_los_bloques_y_el_resumen() -> None:
     assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado(*escritos, ocr=(2,)))
 
     assert _listar(bloques) == (list(escritos), 3)
-    resumen = bloques.resumen(DOCUMENTO, licitacion_id=AMBITO_ID, owner_id=OWNER_ADMINISTRACION)
+    resumen = bloques.resumen(DOCUMENTO, ambito_id=AMBITO_ID, owner_id=OWNER_ADMINISTRACION)
     assert resumen == ResumenLectura(3, (2,))
     assert bloques.resumenes(AMBITO_ID, owner_id=OWNER_ADMINISTRACION) == {DOCUMENTO: resumen}
 
@@ -73,7 +73,7 @@ def test_un_worker_vencido_que_cierra_tarde_no_deja_bloques() -> None:
     assert not almacen.cerrar(trabajo_id, lento, EstadoTrabajo.hecho, resultado=_resultado(_bloque(1, 0)))
 
     assert _listar(bloques) == ([], 0)
-    assert bloques.resumen(DOCUMENTO, licitacion_id=AMBITO_ID, owner_id=OWNER_ADMINISTRACION) is None
+    assert bloques.resumen(DOCUMENTO, ambito_id=AMBITO_ID, owner_id=OWNER_ADMINISTRACION) is None
     rapido = almacen.reclamar({Etapa.lectura})
     assert rapido is not None
     assert rapido.token_reclamo is not None
@@ -132,8 +132,8 @@ def test_listar_filtra_por_pagina_pagina_y_propietario() -> None:
     assert _listar(bloques, limite=2, desplazamiento=1) == (todos[1:3], 6)
     assert _listar(bloques, pagina=9) == ([], 0)
     assert _listar(bloques, owner_id=EMPRESA) == ([], 0)
-    assert _listar(bloques, licitacion_id=uuid4()) == ([], 0)
-    assert bloques.resumen(DOCUMENTO, licitacion_id=AMBITO_ID, owner_id=EMPRESA) is None
+    assert _listar(bloques, ambito_id=uuid4()) == ([], 0)
+    assert bloques.resumen(DOCUMENTO, ambito_id=AMBITO_ID, owner_id=EMPRESA) is None
     assert bloques.resumenes(AMBITO_ID, owner_id=EMPRESA) == {}
     assert bloques.resumenes(uuid4(), owner_id=OWNER_ADMINISTRACION) == {}
 

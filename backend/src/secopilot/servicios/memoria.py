@@ -69,9 +69,9 @@ class BloqueRepositorioMemoria:
         with self._cerrojo:
             self._lecturas[resultado.documento_id] = resultado
 
-    def _propia(self, documento_id: UUID, licitacion_id: UUID, owner_id: OwnerId) -> ResultadoLectura | None:
+    def _propia(self, documento_id: UUID, ambito_id: UUID, owner_id: OwnerId) -> ResultadoLectura | None:
         lectura = self._lecturas.get(documento_id)
-        if lectura is None or (lectura.licitacion_id, lectura.owner_id) != (licitacion_id, owner_id):
+        if lectura is None or (lectura.ambito_id, lectura.owner_id) != (ambito_id, owner_id):
             return None
         return lectura
 
@@ -79,14 +79,14 @@ class BloqueRepositorioMemoria:
         self,
         documento_id: UUID,
         *,
-        licitacion_id: UUID,
+        ambito_id: UUID,
         owner_id: OwnerId,
         pagina: int | None = None,
         limite: int,
         desplazamiento: int = 0,
     ) -> tuple[list[Bloque], int]:
         with self._cerrojo:
-            lectura = self._propia(documento_id, licitacion_id, owner_id)
+            lectura = self._propia(documento_id, ambito_id, owner_id)
         if lectura is None:
             return [], 0
         coinciden = sorted(
@@ -94,17 +94,17 @@ class BloqueRepositorioMemoria:
         )
         return coinciden[desplazamiento : desplazamiento + limite], len(coinciden)
 
-    def resumen(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> ResumenLectura | None:
+    def resumen(self, documento_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> ResumenLectura | None:
         with self._cerrojo:
-            lectura = self._propia(documento_id, licitacion_id, owner_id)
+            lectura = self._propia(documento_id, ambito_id, owner_id)
         return lectura.resumen if lectura is not None else None
 
-    def resumenes(self, licitacion_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
+    def resumenes(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
         with self._cerrojo:
             return {
                 documento_id: x.resumen
                 for documento_id, x in self._lecturas.items()
-                if (x.licitacion_id, x.owner_id) == (licitacion_id, owner_id)
+                if (x.ambito_id, x.owner_id) == (ambito_id, owner_id)
             }
 
 
@@ -112,12 +112,12 @@ class AlmacenTrabajosMemoria:
     """`AlmacenTrabajos` sobre un diccionario, con el reloj inyectado y un cerrojo (el worker usa hilos).
 
     El orden de reclamo es el de creación y, a igual hora, el de encolado: no depende de los identificadores.
-    `bloques` es donde `cerrar` escribe el resultado de una lectura: se comparte con el contenedor.
+    `bloques` es donde `cerrar` escribe el resultado de una lectura; el `Contenedor` lee de ese mismo repositorio.
     """
 
     def __init__(self, reloj: Callable[[], datetime], bloques: BloqueRepositorioMemoria | None = None) -> None:
         self._reloj = reloj
-        self._bloques = bloques if bloques is not None else BloqueRepositorioMemoria()
+        self.bloques = bloques if bloques is not None else BloqueRepositorioMemoria()
         self._cerrojo = threading.RLock()
         self._trabajos: dict[UUID, Trabajo] = {}  # los diccionarios conservan el orden de inserción
         self._por_huella: dict[str, UUID] = {}
@@ -229,7 +229,7 @@ class AlmacenTrabajosMemoria:
             for nuevo in siguientes:
                 self._insertar(nuevo)
             if resultado is not None and estado is EstadoTrabajo.hecho:
-                self._bloques.reemplazar(resultado)
+                self.bloques.reemplazar(resultado)
             return True
 
     def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:

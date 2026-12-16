@@ -4,7 +4,9 @@ import io
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from secopilot.config import Config
@@ -116,7 +118,7 @@ def test_la_lectura_de_un_pdf_se_guarda_y_se_lee_con_el_mismo_contenido(fabrica_
     assert drenar(contenedor) == 1
 
     bloques, total = contenedor.bloques.listar(
-        documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50
+        documento_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50
     )
     assert total == len(bloques) > 0
     assert {b.pagina for b in bloques} == {1, 3}
@@ -191,15 +193,34 @@ def test_el_resultado_de_cerrar_reemplaza_el_anterior_y_respeta_al_propietario(
         assert contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, None, (), resultado)
 
     leidos, total = contenedor.bloques.listar(
-        documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50
+        documento_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50
     )
     assert (leidos, total) == (list(segundo.bloques), 1)  # ids, texto con ñ y cajas de coma flotante intactos
-    assert contenedor.bloques.listar(documento_id, licitacion_id=licitacion_id, owner_id=EMPRESA, limite=50) == ([], 0)
-    assert contenedor.bloques.resumen(documento_id, licitacion_id=licitacion_id, owner_id=EMPRESA) is None
+    assert contenedor.bloques.listar(documento_id, ambito_id=licitacion_id, owner_id=EMPRESA, limite=50) == ([], 0)
+    assert contenedor.bloques.resumen(documento_id, ambito_id=licitacion_id, owner_id=EMPRESA) is None
     assert contenedor.bloques.resumenes(licitacion_id, owner_id=EMPRESA) == {}
     assert contenedor.bloques.resumen(
-        documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION
+        documento_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION
     ) == ResumenLectura(3, (2,))
+
+
+def test_un_fallo_al_insertar_los_bloques_deja_el_trabajo_sin_cerrar(fabrica_cola: sessionmaker[Session]) -> None:
+    contenedor = _contenedor(fabrica_cola, Reloj())
+    licitacion_id = _licitacion(contenedor)
+    (documento_id,) = _adjuntar(contenedor, licitacion_id, ("SINT-a.pdf", pliego_sint()))
+    # Misma `(documento_id, pagina, orden)`: viola `uq_bloques_documento_pagina_orden` en el INSERT de los bloques.
+    repetido = _resultado(licitacion_id, documento_id, _bloque(documento_id, 1, 0), _bloque(documento_id, 1, 0))
+    trabajo = contenedor.trabajos.reclamar({Etapa.lectura})
+    assert trabajo is not None
+    assert trabajo.token_reclamo is not None
+
+    with pytest.raises(IntegrityError):
+        contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, None, (), repetido)
+
+    (propio,) = [t for t in _todos(contenedor, licitacion_id) if t.unidad_id == documento_id]
+    assert propio.estado is EstadoTrabajo.en_curso  # el cambio de estado se deshizo con los bloques
+    assert propio.token_reclamo == trabajo.token_reclamo
+    assert _filas(fabrica_cola, documento_id) == (0, 0)
 
 
 def _nuevo(licitacion_id: UUID, documento_id: UUID, version: int) -> NuevoTrabajo:

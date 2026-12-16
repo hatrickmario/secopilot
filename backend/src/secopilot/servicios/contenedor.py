@@ -123,7 +123,7 @@ class Contenedor:
         self.documentos_empresa: RepositorioDocumentosEmpresa = (
             documentos_empresa or DocumentoEmpresaRepositorioMemoria()
         )
-        self.bloques: RepositorioBloques = bloques or BloqueRepositorioMemoria()
+        self.bloques: RepositorioBloques = self._bloques_de(almacen_trabajos, bloques)
         self.objetos: AlmacenObjetos = objetos or AlmacenObjetosMemoria()
         self.ejecuciones: AlmacenEjecuciones = ejecuciones or AlmacenEjecucionesMemoria()
         # Asignable: las pruebas ponen un modelo simulado; el worker lo da a cada etapa (`Contexto.modelo`).
@@ -135,6 +135,15 @@ class Contenedor:
         self.tracer: Tracer = (tracer_provider or trace.get_tracer_provider()).get_tracer("secopilot.trabajos")
         self.commit = commit
         self.directorio_prompts = directorio_prompts
+
+    @staticmethod
+    def _bloques_de(almacen_trabajos: AlmacenTrabajos, bloques: RepositorioBloques | None) -> RepositorioBloques:
+        """Con la cola en memoria, el repositorio es el suyo: `cerrar` escribe ahí y el contenedor lee de ahí."""
+        if isinstance(almacen_trabajos, AlmacenTrabajosMemoria):
+            if bloques is not None and bloques is not almacen_trabajos.bloques:
+                raise ValueError("los bloques deben ser los de la cola en memoria: `cerrar` escribe en ellos")
+            return almacen_trabajos.bloques
+        return bloques or BloqueRepositorioMemoria()
 
     @cached_property
     def huella_prompts(self) -> str:
@@ -168,16 +177,14 @@ class Contenedor:
         un `ClienteSimulado` vacío que la prueba sustituye en `cliente_modelo`, y el commit sale de `SECOPILOT_COMMIT`.
         """
         reloj = reloj or _ahora_utc
-        bloques = BloqueRepositorioMemoria()  # lo comparten la cola (que escribe en `cerrar`) y el contenedor (que lee)
         return cls(
             AlmacenCuentasMemoria(),
-            AlmacenTrabajosMemoria(reloj, bloques),
+            AlmacenTrabajosMemoria(reloj),
             LicitacionRepositorioMemoria(),
             cliente_secop or ClienteSecopReproductor(_grabaciones_secop()),
             umbrales or cargar_umbrales(),
             reloj,
             etapas,
-            bloques=bloques,
             tracer_provider=tracer_provider,
             commit=os.environ.get("SECOPILOT_COMMIT", "desconocido"),
         )

@@ -49,7 +49,7 @@ def test_los_valores_llevan_el_propietario_y_la_caja_desplegada() -> None:
 
     assert primera["owner_id"] == OWNER_ADMINISTRACION
     assert primera["tipo_propietario"] == "administracion"
-    assert primera["licitacion_id"] == resultado.licitacion_id
+    assert primera["ambito_id"] == resultado.ambito_id
     assert (primera["caja_x0"], primera["caja_top"], primera["caja_x1"], primera["caja_bottom"]) == (1.5, 2.5, 3.5, 4.5)
     assert primera["tipo"] == "fila_tabla"
 

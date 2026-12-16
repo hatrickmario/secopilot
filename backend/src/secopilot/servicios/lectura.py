@@ -18,21 +18,26 @@ if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría 
     from secopilot.servicios.contenedor import Contenedor
 
 
+CAUSA_DOCUMENTO_RETIRADO = "lectura:documento_retirado"
+
+
 class DocumentoSinOriginal(LookupError):
-    """El documento o su original ya no existen (por ejemplo, se retiró mientras esperaba en la cola)."""
+    """El documento existe pero su original ya no está en el almacenamiento de objetos."""
 
 
 def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectura:
-    """Lee el PDF del documento del trabajo, de una licitación o del repositorio de una empresa. `EtapaFallida` si no se puede abrir; los fallos de S3 se propagan."""
-    licitacion_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
+    """Lee el PDF del documento del trabajo, de una licitación o del repositorio de una empresa. `EtapaFallida` si el documento se retiró o no se puede abrir; los fallos de S3 se propagan."""
+    ambito_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
     if trabajo.ambito is Ambito.repositorio:  # el ámbito es la empresa: `ambito_id` es su `owner_id`
         documento: object | None = contenedor.documentos_empresa.obtener(documento_id, owner_id=propietario)
         clave = clave_objeto_empresa(propietario, documento_id)
     else:
-        documento = contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=propietario)
-        clave = clave_objeto(licitacion_id, documento_id)
+        documento = contenedor.documentos.obtener(documento_id, licitacion_id=ambito_id, owner_id=propietario)
+        clave = clave_objeto(ambito_id, documento_id)
+    if documento is None:  # se retiró mientras esperaba en la cola: no hay nada que reintentar
+        raise EtapaFallida(CAUSA_DOCUMENTO_RETIRADO)
     trozos = contenedor.objetos.abrir(clave, owner_id=propietario)
-    if documento is None or trozos is None:
+    if trozos is None:
         raise DocumentoSinOriginal(str(documento_id))
     try:
         lectura = leer_pdf(b"".join(trozos))
@@ -55,7 +60,7 @@ def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectu
     return ResultadoLectura(
         tipo_propietario=trabajo.tipo_propietario,
         owner_id=propietario,
-        licitacion_id=licitacion_id,
+        ambito_id=ambito_id,
         documento_id=documento_id,
         resumen=ResumenLectura(len(lectura.paginas), sin_texto),
         bloques=bloques,

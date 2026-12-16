@@ -265,7 +265,7 @@ class RepositorioBloques(Protocol):
         self,
         documento_id: UUID,
         *,
-        licitacion_id: UUID,
+        ambito_id: UUID,
         owner_id: OwnerId,
         pagina: int | None = None,
         limite: int,
@@ -274,11 +274,11 @@ class RepositorioBloques(Protocol):
         """Los bloques del documento (de esa pagina, si se pide) por página y orden, y el total sin paginar."""
         ...
 
-    def resumen(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> ResumenLectura | None:
+    def resumen(self, documento_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> ResumenLectura | None:
         """Páginas y páginas sin texto del documento, o `None` si no se ha leído."""
         ...
 
-    def resumenes(self, licitacion_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
+    def resumenes(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
         """El resumen de cada documento leído de la licitación, por `documento_id`."""
         ...
 

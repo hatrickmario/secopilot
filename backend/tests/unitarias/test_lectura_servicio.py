@@ -16,7 +16,7 @@ from secopilot.servicios.lectura import etapa_lectura
 from secopilot.trabajos import cola
 from secopilot.trabajos.etapas import Contexto, registrar_etapa
 from secopilot.trabajos.worker import _ejecutar, drenar
-from tests.fabricas.pdf import pdf_ilegible, pliego_sint
+from tests.fabricas.pdf import pdf_cifrado, pdf_ilegible, pliego_sint
 
 AHORA = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
 
@@ -91,6 +91,27 @@ def test_un_pdf_ilegible_falla_con_su_causa_sin_reintento_y_sin_afectar_a_los_de
     assert (fallido.estado, fallido.intentos) == (EstadoTrabajo.fallido, 1)  # un fallo de datos no se reintenta
 
 
+def test_un_pdf_cifrado_falla_con_su_causa_exacta_sin_reintento() -> None:
+    contenedor = Contenedor.en_memoria(etapas={"lectura"})
+    licitacion_id = _licitacion(contenedor)
+    (cifrado,) = _adjuntar(contenedor, licitacion_id, ("SINT-c.pdf", pdf_cifrado()))
+
+    drenar(contenedor)
+
+    (documento,) = listar_documentos(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    assert documento.documento.id == cifrado
+    assert documento.estado is EstadoDocumento.error_lectura
+    assert documento.causa_fallo == "lectura:pdf_cifrado"
+    assert documento.lectura is None
+    assert _bloques(contenedor, licitacion_id, cifrado) == ([], 0)
+    (fallido,) = _trabajos(contenedor, licitacion_id)
+    assert (fallido.estado, fallido.intentos, fallido.causa_fallo) == (
+        EstadoTrabajo.fallido,
+        1,
+        "lectura:pdf_cifrado",
+    )
+
+
 def test_el_resultado_de_un_worker_vencido_se_descarta_entero() -> None:
     reloj = Reloj()
     contenedor = Contenedor.en_memoria(reloj=reloj, etapas={"lectura"})
@@ -127,6 +148,19 @@ def test_un_documento_retirado_antes_de_leerse_no_deja_el_trabajo_en_curso() -> 
     assert trabajo.estado is EstadoTrabajo.fallido
     assert trabajo.causa_fallo == "infraestructura:DocumentoSinOriginal"
     assert trabajo.intentos == contenedor.umbrales.intentos_max
+
+
+def test_un_documento_borrado_de_la_base_falla_sin_reintento_ni_abrir_el_original() -> None:
+    contenedor = Contenedor.en_memoria(etapas={"lectura"})
+    licitacion_id = _licitacion(contenedor)
+    (documento_id,) = _adjuntar(contenedor, licitacion_id, ("SINT-a.pdf", pliego_sint()))
+    contenedor.documentos.eliminar(documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
+
+    drenar(contenedor)
+
+    (trabajo,) = _trabajos(contenedor, licitacion_id)
+    assert (trabajo.estado, trabajo.intentos) == (EstadoTrabajo.fallido, 1)
+    assert trabajo.causa_fallo == "lectura:documento_retirado"
 
 
 def test_una_empresa_solo_lee_los_bloques_de_licitaciones_publicadas() -> None:

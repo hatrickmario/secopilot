@@ -27,10 +27,10 @@ from secopilot.dominio.licitaciones import en_utc
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoDocumento,
-    EstadoTrabajo,
     Etapa,
     NuevoTrabajo,
     TipoPropietario,
+    causa_error_lectura,
     estado_documento,
 )
 from secopilot.servicios.contenedor import Contenedor
@@ -228,9 +228,7 @@ def listar_documentos(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: 
         estado = estado_documento(propios)
         causa = None
         if estado is EstadoDocumento.error_lectura:
-            causa = next(
-                (t.causa_fallo for t in propios if t.etapa is Etapa.lectura and t.estado is EstadoTrabajo.fallido), None
-            )
+            causa = causa_error_lectura(propios)
         resultado.append(DocumentoConEstado(documento, estado, lecturas.get(documento.id), causa))
     return resultado
 
@@ -256,7 +254,7 @@ def listar_bloques(
         return None
     return contenedor.bloques.listar(
         documento_id,
-        licitacion_id=licitacion_id,
+        ambito_id=licitacion_id,
         owner_id=OWNER_ADMINISTRACION,
         pagina=pagina,
         limite=limite,

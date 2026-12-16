@@ -13,6 +13,7 @@ from secopilot.dominio.documentos import DocumentoEmpresa, DocumentoExistente, c
 from secopilot.dominio.trabajos import Ambito, EstadoDocumento, EstadoTrabajo, Etapa, TipoPropietario
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido
+from secopilot.servicios.etapas import EtapaFallida
 from secopilot.servicios.lectura import DocumentoSinOriginal
 from secopilot.servicios.memoria import DocumentoEmpresaRepositorioMemoria
 from secopilot.servicios.repositorio import abrir_contenido, cargar, listar_documentos
@@ -228,12 +229,25 @@ def test_un_pdf_ilegible_queda_en_error_de_lectura_con_su_causa() -> None:
     assert documento.causa_fallo == "lectura:pdf_ilegible"
 
 
-def test_la_lectura_de_un_documento_retirado_es_un_error_de_infraestructura() -> None:
+def test_la_lectura_de_un_documento_retirado_falla_sin_reintento() -> None:
     from secopilot.servicios.lectura import leer_documento
 
     contenedor = Contenedor.en_memoria(etapas={"lectura"})
     (guardado,) = cargar(contenedor, [_archivo(certificado_existencia_sint_a())], owner_id=EMPRESA_A).guardados
     contenedor.documentos_empresa.eliminar(guardado.documento.id, owner_id=EMPRESA_A)
+    trabajo = contenedor.trabajos.reclamar({Etapa.lectura})
+    assert trabajo is not None
+
+    with pytest.raises(EtapaFallida, match="lectura:documento_retirado"):
+        leer_documento(contenedor, trabajo)
+
+
+def test_la_lectura_sin_el_original_en_el_almacen_es_un_error_de_infraestructura() -> None:
+    from secopilot.servicios.lectura import leer_documento
+
+    contenedor = Contenedor.en_memoria(etapas={"lectura"})
+    (guardado,) = cargar(contenedor, [_archivo(certificado_existencia_sint_a())], owner_id=EMPRESA_A).guardados
+    contenedor.objetos.eliminar(clave_objeto_empresa(EMPRESA_A, guardado.documento.id), owner_id=EMPRESA_A)
     trabajo = contenedor.trabajos.reclamar({Etapa.lectura})
     assert trabajo is not None
 

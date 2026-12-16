@@ -29,11 +29,11 @@ def upgrade() -> None:
         ),
         sa.Column("tipo_propietario", sa.String(20), nullable=False),
         sa.Column("owner_id", sa.Uuid(native_uuid=True), nullable=False),
-        sa.Column("licitacion_id", sa.Uuid(native_uuid=True), nullable=False),
+        sa.Column("ambito_id", sa.Uuid(native_uuid=True), nullable=False),
         sa.Column("paginas", sa.Integer, nullable=False),
         sa.Column("paginas_requieren_ocr", sa.JSON, nullable=False),
     )
-    op.create_index("ix_lecturas_licitacion", "lecturas", ["licitacion_id"])
+    op.create_index("ix_lecturas_ambito", "lecturas", ["ambito_id"])
     op.create_table(
         "bloques",
         sa.Column("id", sa.Uuid(native_uuid=True), primary_key=True),
@@ -45,7 +45,7 @@ def upgrade() -> None:
             sa.ForeignKey("documentos.id", ondelete="CASCADE"),
             nullable=False,
         ),
-        sa.Column("licitacion_id", sa.Uuid(native_uuid=True), nullable=False),
+        sa.Column("ambito_id", sa.Uuid(native_uuid=True), nullable=False),
         sa.Column("pagina", sa.Integer, nullable=False),
         sa.Column("orden", sa.Integer, nullable=False),
         sa.Column("tipo", sa.String(20), nullable=False),
@@ -64,5 +64,5 @@ def downgrade() -> None:
     # Sin `drop_index` de la unicidad: la necesita la clave foránea (MariaDB 1553). Borrar la tabla la borra.
     op.drop_index("ix_bloques_propietario", table_name="bloques")
     op.drop_table("bloques")
-    op.drop_index("ix_lecturas_licitacion", table_name="lecturas")
+    op.drop_index("ix_lecturas_ambito", table_name="lecturas")
     op.drop_table("lecturas")

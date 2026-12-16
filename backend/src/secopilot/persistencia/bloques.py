@@ -38,14 +38,14 @@ class LecturaFila(Base):
     """Fila de `lecturas`: lo que se sabe de un documento leído. Una por documento."""
 
     __tablename__ = "lecturas"
-    __table_args__ = (Index("ix_lecturas_licitacion", "licitacion_id"),)
+    __table_args__ = (Index("ix_lecturas_ambito", "ambito_id"),)
 
     documento_id: Mapped[UUID] = mapped_column(
         Uuid(native_uuid=True), ForeignKey("documentos.id", ondelete="CASCADE"), primary_key=True
     )
     tipo_propietario: Mapped[str] = mapped_column(String(20))
     owner_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
-    licitacion_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    ambito_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
     paginas: Mapped[int] = mapped_column(Integer)
     paginas_requieren_ocr: Mapped[list[int]] = mapped_column(JSON)
 
@@ -63,7 +63,7 @@ class BloqueFila(Base):
     tipo_propietario: Mapped[str] = mapped_column(String(20))
     owner_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
     documento_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True), ForeignKey("documentos.id", ondelete="CASCADE"))
-    licitacion_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    ambito_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
     pagina: Mapped[int] = mapped_column(Integer)
     orden: Mapped[int] = mapped_column(Integer)
     tipo: Mapped[str] = mapped_column(String(20))
@@ -98,7 +98,7 @@ def valores_de_bloques(resultado: ResultadoLectura) -> list[dict[str, object]]:
             "tipo_propietario": resultado.tipo_propietario.value,
             "owner_id": resultado.owner_id,
             "documento_id": b.documento_id,
-            "licitacion_id": resultado.licitacion_id,
+            "ambito_id": resultado.ambito_id,
             "pagina": b.pagina,
             "orden": b.orden,
             "tipo": b.tipo.value,
@@ -129,7 +129,7 @@ def escribir_lectura(sesion: Session, resultado: ResultadoLectura) -> None:
             documento_id=resultado.documento_id,
             tipo_propietario=resultado.tipo_propietario.value,
             owner_id=resultado.owner_id,
-            licitacion_id=resultado.licitacion_id,
+            ambito_id=resultado.ambito_id,
             paginas=resultado.resumen.paginas,
             paginas_requieren_ocr=list(resultado.resumen.paginas_requieren_ocr),
         )
@@ -149,7 +149,7 @@ class BloqueRepositorio:
         self,
         documento_id: UUID,
         *,
-        licitacion_id: UUID,
+        ambito_id: UUID,
         owner_id: OwnerId,
         pagina: int | None = None,
         limite: int,
@@ -158,7 +158,7 @@ class BloqueRepositorio:
         """Los bloques del documento por página y orden, y cuántos hay en total (con el filtro de página)."""
         condiciones = [
             BloqueFila.documento_id == documento_id,
-            BloqueFila.licitacion_id == licitacion_id,
+            BloqueFila.ambito_id == ambito_id,
             BloqueFila.owner_id == owner_id,
         ]
         if pagina is not None:
@@ -175,21 +175,19 @@ class BloqueRepositorio:
             total = sesion.execute(select(func.count()).select_from(BloqueFila).where(*condiciones)).scalar_one()
             return [a_bloque(fila) for fila in filas], int(total)
 
-    def resumen(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> ResumenLectura | None:
+    def resumen(self, documento_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> ResumenLectura | None:
         """Páginas y páginas sin texto del documento, o `None` si no se ha leído."""
         consulta = select(LecturaFila).where(
             LecturaFila.documento_id == documento_id,
-            LecturaFila.licitacion_id == licitacion_id,
+            LecturaFila.ambito_id == ambito_id,
             LecturaFila.owner_id == owner_id,
         )
         with self._fabrica() as sesion:
             fila = sesion.execute(consulta).scalars().first()
             return a_resumen(fila) if fila is not None else None
 
-    def resumenes(self, licitacion_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
+    def resumenes(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
         """El resumen de cada documento leído de la licitación, por `documento_id`."""
-        consulta = select(LecturaFila).where(
-            LecturaFila.licitacion_id == licitacion_id, LecturaFila.owner_id == owner_id
-        )
+        consulta = select(LecturaFila).where(LecturaFila.ambito_id == ambito_id, LecturaFila.owner_id == owner_id)
         with self._fabrica() as sesion:
             return {fila.documento_id: a_resumen(fila) for fila in sesion.execute(consulta).scalars()}
