@@ -68,6 +68,60 @@
         "title": "Avance",
         "type": "object"
       },
+      "Bloque": {
+        "description": "Un fragmento de una página con su localizador: una línea de texto o una fila de tabla.",
+        "properties": {
+          "caja": {
+            "description": "`[x0, top, x1, bottom]` en puntos PDF, con el origen arriba a la izquierda.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Caja",
+            "type": "array"
+          },
+          "documento_id": {
+            "format": "uuid",
+            "title": "Documento Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "orden": {
+            "description": "Posición en la página, de arriba abajo y de izquierda a derecha, desde 0.",
+            "title": "Orden",
+            "type": "integer"
+          },
+          "pagina": {
+            "description": "Número de página, desde 1.",
+            "title": "Pagina",
+            "type": "integer"
+          },
+          "texto": {
+            "description": "Las celdas de una fila de tabla van unidas con ` | `.",
+            "title": "Texto",
+            "type": "string"
+          },
+          "tipo": {
+            "$ref": "#/components/schemas/TipoBloque"
+          }
+        },
+        "required": [
+          "id",
+          "documento_id",
+          "pagina",
+          "orden",
+          "tipo",
+          "texto",
+          "caja"
+        ],
+        "title": "Bloque",
+        "type": "object"
+      },
       "Causa": {
         "description": "Por qué se rechaza un archivo (valores del contrato de la API).",
         "enum": [
@@ -132,6 +186,18 @@
       "Documento": {
         "description": "Un documento adjuntado, con su huella y su estado de procesamiento (`en_cola` al adjuntar).",
         "properties": {
+          "causa_fallo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo con estado `error_lectura`: `lectura:pdf_ilegible` o `lectura:pdf_cifrado`.",
+            "title": "Causa Fallo"
+          },
           "estado": {
             "$ref": "#/components/schemas/EstadoDocumento"
           },
@@ -147,6 +213,33 @@
           "nombre": {
             "title": "Nombre",
             "type": "string"
+          },
+          "paginas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Páginas del PDF; `null` mientras no se ha leído.",
+            "title": "Paginas"
+          },
+          "paginas_requieren_ocr": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Números de página (desde 1) sin texto, que necesitan OCR y no tienen bloques; `null` sin leer.",
+            "title": "Paginas Requieren Ocr"
           },
           "tamano_bytes": {
             "title": "Tamano Bytes",
@@ -709,6 +802,28 @@
         "title": "LicitacionResumen",
         "type": "object"
       },
+      "ListaBloques": {
+        "description": "Bloques de un documento por página y orden. `total` cuenta los que cumplen el filtro, sin paginar.",
+        "properties": {
+          "elementos": {
+            "items": {
+              "$ref": "#/components/schemas/Bloque"
+            },
+            "title": "Elementos",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "elementos",
+          "total"
+        ],
+        "title": "ListaBloques",
+        "type": "object"
+      },
       "ListaDocumentos": {
         "description": "Documentos de una licitación, por orden de adjunto.",
         "properties": {
@@ -872,6 +987,15 @@
         ],
         "title": "Salud",
         "type": "object"
+      },
+      "TipoBloque": {
+        "description": "Una línea de texto o una fila de tabla (valores del contrato de la API).",
+        "enum": [
+          "texto",
+          "fila_tabla"
+        ],
+        "title": "TipoBloque",
+        "type": "string"
       }
     }
   },
@@ -1342,6 +1466,130 @@
         },
         "summary": "Adjuntar documentos a un borrador",
         "x-perfil": "administracion"
+      }
+    },
+    "/api/v1/licitaciones/{licitacion_id}/documentos/{documento_id}/bloques": {
+      "get": {
+        "description": "Los bloques con su página, caja y orden, por página y orden de lectura.\n\nAdministración los lee siempre; una empresa, solo de licitaciones publicadas. Un documento que aún no se ha leído (o\ncuya lectura falló) devuelve `{\"elementos\": [], \"total\": 0}`; una página sin texto no tiene bloques.",
+        "operationId": "listar_bloques_de_documento_api_v1_licitaciones__licitacion_id__documentos__documento_id__bloques_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documento_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Documento Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Solo los bloques de esa página (desde 1).",
+            "in": "query",
+            "name": "pagina",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Solo los bloques de esa página (desde 1).",
+              "title": "Pagina"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "desplazamiento",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Desplazamiento",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaBloques"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "El documento no existe, es de otra licitación, o la licitación es un borrador y quien pide es una empresa"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Listar los bloques de texto de un documento leído",
+        "x-perfil": "cualquiera"
       }
     },
     "/api/v1/licitaciones/{licitacion_id}/documentos/{documento_id}/contenido": {
