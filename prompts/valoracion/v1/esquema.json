@@ -1,0 +1,117 @@
+{
+  "$defs": {
+    "CitaPropuesta": {
+      "type": "object",
+      "description": "Un texto copiado de una de las evidencias de la petición.",
+      "title": "CitaPropuesta",
+      "properties": {
+        "fragmento_id": {
+          "type": "string",
+          "title": "Fragmento Id"
+        },
+        "texto": {
+          "type": "string",
+          "title": "Texto"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "fragmento_id",
+        "texto"
+      ]
+    },
+    "SubcondicionPropuesta": {
+      "type": "object",
+      "description": "Un juicio sobre una parte del requisito.",
+      "title": "SubcondicionPropuesta",
+      "properties": {
+        "nombre": {
+          "const": "objeto_relacionado",
+          "title": "Nombre"
+        },
+        "resultado": {
+          "enum": [
+            "relacionado",
+            "no_relacionado",
+            "indeterminado"
+          ],
+          "title": "Resultado"
+        },
+        "explicacion": {
+          "type": "string",
+          "title": "Explicacion"
+        },
+        "cita": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CitaPropuesta"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "nombre",
+        "resultado",
+        "explicacion",
+        "cita"
+      ]
+    }
+  },
+  "type": "object",
+  "description": "Lo que propone el modelo. El estado que se guarda lo decide el código (`dominio.cumplimiento.estado_final`).",
+  "title": "SalidaValoracion",
+  "properties": {
+    "estado_propuesto": {
+      "enum": [
+        "cumple",
+        "no_cumple",
+        "insuficiente",
+        "incierto"
+      ],
+      "title": "Estado Propuesto"
+    },
+    "explicacion": {
+      "type": "string",
+      "title": "Explicacion"
+    },
+    "cita_requisito": {
+      "type": "string",
+      "title": "Cita Requisito"
+    },
+    "cita_evidencia": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CitaPropuesta"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "confianza": {
+      "type": "number",
+      "title": "Confianza",
+      "description": "{maximum: 1, minimum: 0}"
+    },
+    "subcondiciones": {
+      "type": "array",
+      "title": "Subcondiciones",
+      "items": {
+        "$ref": "#/$defs/SubcondicionPropuesta"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "estado_propuesto",
+    "explicacion",
+    "cita_requisito",
+    "cita_evidencia",
+    "confianza",
+    "subcondiciones"
+  ]
+}
