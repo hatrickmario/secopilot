@@ -1,10 +1,10 @@
 ## 1. Tareas
 
-- [ ] 1.1 Fábrica `pliego_sint_s1()` con el texto literal de los dos requisitos de S1-11b
-- [ ] 1.2 Prompt y esquema en `prompts/extraccion/v1/`
-- [ ] 1.3 Migración de `requisitos`; etapa `extraccion` encolada al terminar la `lectura` del documento
-- [ ] 1.4 Verificación de la cita y registro del descarte
-- [ ] 1.5 Ruta de requisitos; regenerar `backend/openapi.json`
+- [x] 1.1 Fábrica `pliego_sint_s1()` con el texto literal de los dos requisitos de S1-11b
+- [x] 1.2 Prompt y esquema en `prompts/extraccion/v1/`
+- [x] 1.3 Migración de `requisitos`; etapa `extraccion` encolada al terminar la `lectura` del documento
+- [x] 1.4 Verificación de la cita y registro del descarte
+- [x] 1.5 Ruta de requisitos; regenerar `backend/openapi.json`
 - [ ] 1.6 Detenerse y pedir `make grabar` a un ingeniero; seguir con la grabación subida
 - [ ] 1.7 PR con `## Evaluación local` (HITL-4): `make eval` aún no existe, así que la evaluación es la extracción
   del pliego de la demo lanzada por un ingeniero, con recuentos agregados

@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from secopilot.api import avance, documentos, licitaciones, repositorio, salud, secop, sesion
+from secopilot.api import avance, documentos, licitaciones, repositorio, requisitos, salud, secop, sesion
 from secopilot.api.errores import registrar_errores
 from secopilot.servicios.contenedor import Contenedor
 
@@ -37,5 +37,6 @@ def crear_app(contenedor: Contenedor | None = None) -> FastAPI:
     app.include_router(secop.router, prefix=PREFIJO)
     app.include_router(licitaciones.router, prefix=PREFIJO)
     app.include_router(documentos.router, prefix=PREFIJO)
+    app.include_router(requisitos.router, prefix=PREFIJO)
     app.include_router(repositorio.router, prefix=PREFIJO)
     return app

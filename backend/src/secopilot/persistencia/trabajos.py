@@ -13,8 +13,9 @@ from sqlalchemy import DateTime, Index, Integer, Select, String, Uuid, column, s
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
-from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO, ResultadoLectura
+from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -27,6 +28,7 @@ from secopilot.dominio.trabajos import (
 )
 from secopilot.persistencia.base import Base
 from secopilot.persistencia.bloques import escribir_lectura
+from secopilot.persistencia.requisitos import escribir_extraccion
 
 # Solo las columnas que `cerrar` consulta; `documentos.py` importa de este módulo, así que no se puede importar su modelo.
 _DOCUMENTOS = table(
@@ -228,7 +230,7 @@ class AlmacenTrabajosSql:
         estado: EstadoTrabajo,
         causa: str | None = None,
         siguientes: Sequence[NuevoTrabajo] = (),
-        resultado: ResultadoLectura | None = None,
+        resultado: ResultadoEtapa | None = None,
     ) -> bool:
         """Cierra el trabajo, escribe su resultado y encola los siguientes en la misma transacción, si el token es suyo.
 
@@ -236,10 +238,10 @@ class AlmacenTrabajosSql:
         """
         ahora = self._ahora()
         with self._fabrica.begin() as sesion:
-            escribe = resultado is not None and estado is EstadoTrabajo.hecho
-            if escribe and not self._documento_vigente(sesion, resultado):
-                # El documento se retiró mientras se leía: escribir violaría la FK. Se cierra sin escribir nada.
-                estado, causa, siguientes, escribe = EstadoTrabajo.fallido, CAUSA_DOCUMENTO_RETIRADO, (), False
+            pendiente = resultado if estado is EstadoTrabajo.hecho else None
+            if pendiente is not None and not self._documento_vigente(sesion, pendiente):
+                # El documento se retiró mientras corría la etapa: escribir violaría la FK. Se cierra sin escribir nada.
+                estado, causa, siguientes, pendiente = EstadoTrabajo.fallido, pendiente.causa_retirado, (), None
             actualizado = sesion.execute(
                 update(TrabajoFila)
                 .where(
@@ -251,17 +253,17 @@ class AlmacenTrabajosSql:
             )
             if actualizado.rowcount == 0:  # type: ignore[attr-defined]
                 return False
-            if escribe and resultado is not None:
-                escribir_lectura(sesion, resultado)
+            if isinstance(pendiente, ResultadoLectura):
+                escribir_lectura(sesion, pendiente)
+            elif pendiente is not None:
+                escribir_extraccion(sesion, pendiente)
             for nuevo in siguientes:
                 self._insertar(sesion, nuevo)
             return True
 
     @staticmethod
-    def _documento_vigente(sesion: Session, resultado: ResultadoLectura | None) -> bool:
+    def _documento_vigente(sesion: Session, resultado: ResultadoEtapa) -> bool:
         """El documento sigue en `documentos` con ese propietario; la fila queda bloqueada hasta el commit."""
-        if resultado is None:
-            return False
         fila = sesion.execute(
             select(_DOCUMENTOS.c.id)
             .where(

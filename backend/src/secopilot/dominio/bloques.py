@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import ClassVar
 from uuid import UUID
 
 from secopilot.dominio.cuentas import OwnerId
@@ -41,6 +42,8 @@ class ResumenLectura:
 @dataclass(frozen=True)
 class ResultadoLectura:
     """El resultado de la etapa `lectura`: lo escribe `cerrar` junto con el estado del trabajo (ADR-008 §3.7)."""
+
+    causa_retirado: ClassVar[str] = CAUSA_DOCUMENTO_RETIRADO
 
     tipo_propietario: TipoPropietario
     owner_id: OwnerId

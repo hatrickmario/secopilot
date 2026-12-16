@@ -7,7 +7,7 @@ from collections.abc import Callable, Collection
 from typing import TypeVar
 from uuid import UUID
 
-from secopilot.dominio.bloques import ResultadoLectura
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -82,7 +82,7 @@ def cerrar(
     trabajo: Trabajo,
     estado: EstadoTrabajo,
     causa: str | None = None,
-    resultado: ResultadoLectura | None = None,
+    resultado: ResultadoEtapa | None = None,
 ) -> bool:
     """Cierra con el `token_reclamo` del trabajo. Si queda `hecho`, escribe su `resultado` y encola la etapa siguiente.
 
@@ -102,8 +102,7 @@ def cerrar(
                     ambito_id=trabajo.ambito_id,
                     etapa=siguiente,
                     unidad_id=trabajo.unidad_id,
-                    # Sin `version_prompt`: la del trabajo anterior es la de su etapa, no la de la siguiente. Hasta que
-                    # `registrar_etapa` declare el prompt de cada etapa (S1-12b), vale el valor neutro `"-"`.
+                    version_prompt=contenedor.etapas.version_prompt(siguiente),  # la de su etapa, no la del anterior
                     version_ambito=trabajo.version_ambito,
                     traceparent=trabajo.traceparent,
                 )

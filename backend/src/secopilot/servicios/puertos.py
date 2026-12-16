@@ -8,11 +8,13 @@ from collections.abc import Collection, Iterator, Sequence
 from typing import BinaryIO, Protocol
 from uuid import UUID
 
-from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura
+from secopilot.dominio.bloques import Bloque, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
+from secopilot.dominio.requisitos import Requisito
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
 
@@ -106,13 +108,13 @@ class AlmacenTrabajos(Protocol):
         estado: EstadoTrabajo,
         causa: str | None = None,
         siguientes: Sequence[NuevoTrabajo] = (),
-        resultado: ResultadoLectura | None = None,
+        resultado: ResultadoEtapa | None = None,
     ) -> bool:
         """Cierra el trabajo, escribe su `resultado` y encola `siguientes` en la misma operación, solo si el token es suyo.
 
         Libera el token y el latido. `False` (sin escribir nada, tampoco el resultado) si el trabajo ya no está
-        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El `resultado` de una lectura
-        reemplaza los bloques que el documento tuviera.
+        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El `resultado` reemplaza
+        el que el documento tuviera de esa etapa (sus bloques o sus requisitos).
         """
         ...
 
@@ -280,6 +282,29 @@ class RepositorioBloques(Protocol):
 
     def resumenes(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
         """El resumen de cada documento leído de la licitación, por `documento_id`."""
+        ...
+
+
+class RepositorioRequisitos(Protocol):
+    """Requisitos extraídos (tabla de producto, ADR-008 §3.4): toda lectura filtra por `owner_id`.
+
+    Como los bloques, los escribe `AlmacenTrabajos.cerrar`.
+    """
+
+    def listar(
+        self,
+        ambito_id: UUID,
+        *,
+        owner_id: OwnerId,
+        documento_id: UUID | None = None,
+        limite: int,
+        desplazamiento: int = 0,
+    ) -> tuple[list[Requisito], int]:
+        """Los requisitos de la licitación (de ese documento, si se pide) por documento y orden, y el total sin paginar."""
+        ...
+
+    def descartados(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, int]:
+        """Cuántas propuestas se descartaron en cada documento ya extraído de la licitación, por `documento_id`."""
         ...
 
 

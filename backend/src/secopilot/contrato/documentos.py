@@ -26,7 +26,13 @@ class Documento(BaseModel):
     )
     causa_fallo: str | None = Field(
         default=None,
-        description="Solo con estado `error_lectura`: `lectura:pdf_ilegible` o `lectura:pdf_cifrado`.",
+        description="Solo si falló una etapa: `lectura:pdf_ilegible` o `lectura:pdf_cifrado` con estado `error_lectura`; "
+        "`modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`.",
+    )
+    requisitos_descartados: int | None = Field(
+        default=None,
+        description="Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; "
+        "`null` mientras no se han extraído los requisitos.",
     )
 
     @classmethod
@@ -36,6 +42,7 @@ class Documento(BaseModel):
         estado: EstadoDocumento,
         lectura: ResumenLectura | None = None,
         causa_fallo: str | None = None,
+        requisitos_descartados: int | None = None,
     ) -> "Documento":
         return cls(
             id=documento.id,
@@ -46,6 +53,7 @@ class Documento(BaseModel):
             paginas=lectura.paginas if lectura is not None else None,
             paginas_requieren_ocr=list(lectura.paginas_requieren_ocr) if lectura is not None else None,
             causa_fallo=causa_fallo,
+            requisitos_descartados=requisitos_descartados,
         )
 
 

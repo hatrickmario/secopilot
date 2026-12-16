@@ -12,7 +12,7 @@ from secopilot.dominio.trabajos import (
     NuevoTrabajo,
     TipoPropietario,
     Trabajo,
-    causa_error_lectura,
+    causa_fallo_documento,
     crear_trabajo,
     estado_documento,
     etapa_siguiente,
@@ -160,15 +160,16 @@ def test_crear_trabajo_nace_pendiente_y_sin_intentos() -> None:
     assert trabajo.creado_en == trabajo.actualizado_en == ahora
 
 
-def test_la_causa_del_error_de_lectura_es_la_del_trabajo_lectura_fallido() -> None:
-    fallido = replace(_trabajo(Etapa.lectura, EstadoTrabajo.fallido), causa_fallo="lectura:pdf_cifrado")
-    otro = replace(_trabajo(Etapa.extraccion, EstadoTrabajo.fallido), causa_fallo="extraccion:otra")
+def test_la_causa_del_documento_es_la_de_la_primera_etapa_fallida() -> None:
+    lectura = replace(_trabajo(Etapa.lectura, EstadoTrabajo.fallido), causa_fallo="lectura:pdf_cifrado")
+    extraccion = replace(_trabajo(Etapa.extraccion, EstadoTrabajo.fallido), causa_fallo="modelo:json_invalido")
 
-    assert causa_error_lectura([otro, fallido]) == "lectura:pdf_cifrado"
+    assert causa_fallo_documento([extraccion, lectura]) == "lectura:pdf_cifrado"
+    assert causa_fallo_documento([_trabajo(Etapa.lectura, EstadoTrabajo.hecho), extraccion]) == "modelo:json_invalido"
 
 
-def test_sin_lectura_fallida_no_hay_causa_de_error_de_lectura() -> None:
-    otro = replace(_trabajo(Etapa.extraccion, EstadoTrabajo.fallido), causa_fallo="extraccion:otra")
+def test_sin_etapa_de_documento_fallida_no_hay_causa() -> None:
+    validacion = replace(_trabajo(Etapa.validacion, EstadoTrabajo.fallido), causa_fallo="modelo:api")
 
-    assert causa_error_lectura([_trabajo(Etapa.lectura, EstadoTrabajo.hecho), otro]) is None
-    assert causa_error_lectura([]) is None
+    assert causa_fallo_documento([_trabajo(Etapa.lectura, EstadoTrabajo.hecho), validacion]) is None
+    assert causa_fallo_documento([]) is None

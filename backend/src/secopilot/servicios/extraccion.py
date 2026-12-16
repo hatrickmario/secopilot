@@ -1,0 +1,108 @@
+"""Etapa `extraccion` (FR-07, FR-08): de los bloques de un documento a sus requisitos con cita verificada.
+
+Se pide al modelo página a página, en orden, y la extracción es atómica por documento: si una página falla tras el
+reintento del cliente, falla el trabajo y no se guarda nada. Como la lectura, la etapa no escribe: devuelve el
+`ResultadoExtraccion` y `cerrar` lo guarda con el token de reclamo (ADR-008 §3.7).
+"""
+
+from typing import TYPE_CHECKING, Any
+from uuid import UUID, uuid4
+
+from opentelemetry.trace import Tracer
+
+from secopilot.dominio.bloques import Bloque
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.requisitos import CausaDescarte, Requisito, ResultadoExtraccion, verificar_propuesta
+from secopilot.dominio.trabajos import Trabajo
+from secopilot.ia.extraccion import SalidaExtraccion, cargar_sistema, peticion_de_pagina
+from secopilot.ia.modelo import ClienteModelo
+from secopilot.servicios.etapas import EtapaFallida
+
+if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría un ciclo
+    from secopilot.servicios.contenedor import Contenedor
+
+LOTE_BLOQUES = 1000
+
+
+def _bloques_por_pagina(
+    contenedor: "Contenedor", documento_id: UUID, ambito_id: UUID, owner_id: OwnerId
+) -> dict[int, list[Bloque]]:
+    """Todos los bloques del documento, por página y en orden. Una página sin texto no aparece."""
+    paginas: dict[int, list[Bloque]] = {}
+    desde, total = 0, 1
+    while desde < total:
+        lote, total = contenedor.bloques.listar(
+            documento_id, ambito_id=ambito_id, owner_id=owner_id, limite=LOTE_BLOQUES, desplazamiento=desde
+        )
+        for bloque in lote:
+            paginas.setdefault(bloque.pagina, []).append(bloque)
+        desde += LOTE_BLOQUES
+    return paginas
+
+
+def _verificar(
+    salida: SalidaExtraccion, documento_id: UUID, pagina: int, paginas: dict[int, list[Bloque]], tracer: Tracer
+) -> tuple[list[Requisito], int]:
+    """Los requisitos con cita verificada y cuántas propuestas se descartan; cada descarte deja un evento sin texto."""
+    requisitos: list[Requisito] = []
+    descartados = 0
+    with tracer.start_as_current_span("validacion salida") as span:
+        for propuesta in salida.requisitos:
+            resultado = verificar_propuesta(
+                uuid4(), documento_id, bloques=paginas.get(propuesta.pagina, []), **propuesta.model_dump()
+            )
+            if isinstance(resultado, CausaDescarte):
+                descartados += 1
+                span.add_event(
+                    "secopilot.cita_descartada",
+                    {
+                        "secopilot.documento.id": str(documento_id),
+                        "secopilot.pagina": pagina,
+                        "secopilot.causa": resultado.value,
+                    },
+                )
+            else:
+                requisitos.append(resultado)
+        span.set_attribute("secopilot.citas.total", len(salida.requisitos))
+        span.set_attribute("secopilot.citas.descartadas", descartados)
+    return requisitos, descartados
+
+
+def extraer_requisitos(
+    contenedor: "Contenedor", trabajo: Trabajo, modelo: ClienteModelo, tracer: Tracer
+) -> ResultadoExtraccion:
+    """Extrae los requisitos del documento del trabajo. Una página sin texto no se pide.
+
+    `EtapaFallida` si el documento se retiró; `FalloModelo` si el modelo no da una salida válida para alguna página.
+    """
+    ambito_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
+    if contenedor.documentos.obtener(documento_id, licitacion_id=ambito_id, owner_id=propietario) is None:
+        raise EtapaFallida(ResultadoExtraccion.causa_retirado)  # antes de gastar llamadas
+    paginas = _bloques_por_pagina(contenedor, documento_id, ambito_id, propietario)
+    sistema = cargar_sistema(contenedor.directorio_prompts)
+    por_huella: dict[str, Requisito] = {}  # el modelo puede repetir un requisito: se guarda una vez
+    descartados = 0
+    for pagina, bloques in paginas.items():
+        respuesta = modelo.completar_json(peticion_de_pagina(sistema, pagina, [b.texto for b in bloques]))
+        salida = SalidaExtraccion.model_validate(respuesta.datos)
+        requisitos, fuera = _verificar(salida, documento_id, pagina, paginas, tracer)
+        descartados += fuera
+        for requisito in requisitos:
+            por_huella.setdefault(requisito.huella, requisito)
+    return ResultadoExtraccion(
+        tipo_propietario=trabajo.tipo_propietario,
+        owner_id=propietario,
+        ambito_id=ambito_id,
+        documento_id=documento_id,
+        requisitos=tuple(por_huella.values()),
+        descartados=descartados,
+    )
+
+
+def etapa_extraccion(contexto: Any, trabajo: Trabajo) -> ResultadoExtraccion:
+    """La función de la etapa `extraccion` que registra el `Contenedor`. `contexto.modelo` registra cada llamada."""
+    contenedor = contexto.contenedor
+    resultado: ResultadoExtraccion = extraer_requisitos(
+        contenedor, trabajo, contexto.modelo or contenedor.cliente_modelo, contenedor.tracer
+    )
+    return resultado
