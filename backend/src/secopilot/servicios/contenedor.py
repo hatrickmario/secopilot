@@ -16,9 +16,11 @@ from secopilot.config import Config
 from secopilot.contrato.huellas import huella_archivo, huella_prompts
 from secopilot.contrato.sesion import Cuenta
 from secopilot.dominio.cuentas import Perfil
+from secopilot.dominio.trabajos import Etapa
 from secopilot.ia.modelo import ClienteModelo, ClienteSimulado, ClienteValidado, crear_cliente_modelo
 from secopilot.ia.umbrales import RUTA_UMBRALES, Umbrales, cargar_umbrales
 from secopilot.persistencia.base import crear_fabrica, crear_motor
+from secopilot.persistencia.bloques import BloqueRepositorio
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
 from secopilot.persistencia.documentos import DocumentoRepositorio
 from secopilot.persistencia.ejecuciones import AlmacenEjecucionesSql
@@ -27,11 +29,13 @@ from secopilot.persistencia.objetos import AlmacenObjetosS3
 from secopilot.persistencia.secop import ClienteSecop, ClienteSecopReal, ClienteSecopReproductor
 from secopilot.persistencia.trabajos import AlmacenTrabajosSql
 from secopilot.servicios.etapas import RegistroEtapas
+from secopilot.servicios.lectura import etapa_lectura
 from secopilot.servicios.memoria import (
     AlmacenCuentasMemoria,
     AlmacenEjecucionesMemoria,
     AlmacenObjetosMemoria,
     AlmacenTrabajosMemoria,
+    BloqueRepositorioMemoria,
     DocumentoRepositorioMemoria,
     LicitacionRepositorioMemoria,
 )
@@ -40,6 +44,7 @@ from secopilot.servicios.puertos import (
     AlmacenEjecuciones,
     AlmacenObjetos,
     AlmacenTrabajos,
+    RepositorioBloques,
     RepositorioDocumentos,
     RepositorioLicitaciones,
 )
@@ -92,6 +97,7 @@ class Contenedor:
         *,
         ejecuciones: AlmacenEjecuciones | None = None,
         documentos: RepositorioDocumentos | None = None,
+        bloques: RepositorioBloques | None = None,
         objetos: AlmacenObjetos | None = None,
         cliente_modelo: ClienteModelo | None = None,
         tracer_provider: TracerProvider | None = None,
@@ -106,10 +112,12 @@ class Contenedor:
         )
         self.trabajos = almacen_trabajos
         self.etapas = RegistroEtapas(etapas)
+        self.etapas.registrar(Etapa.lectura, etapa_lectura)  # la de S1-05; una prueba puede sustituirla
         self.licitaciones = licitaciones
         self.catalogo = CatalogoPublicado(licitaciones)
         self.cliente_secop = cliente_secop
         self.documentos: RepositorioDocumentos = documentos or DocumentoRepositorioMemoria()
+        self.bloques: RepositorioBloques = bloques or BloqueRepositorioMemoria()
         self.objetos: AlmacenObjetos = objetos or AlmacenObjetosMemoria()
         self.ejecuciones: AlmacenEjecuciones = ejecuciones or AlmacenEjecucionesMemoria()
         # Asignable: las pruebas ponen un modelo simulado; el worker lo da a cada etapa (`Contexto.modelo`).
@@ -154,14 +162,16 @@ class Contenedor:
         un `ClienteSimulado` vacío que la prueba sustituye en `cliente_modelo`, y el commit sale de `SECOPILOT_COMMIT`.
         """
         reloj = reloj or _ahora_utc
+        bloques = BloqueRepositorioMemoria()  # lo comparten la cola (que escribe en `cerrar`) y el contenedor (que lee)
         return cls(
             AlmacenCuentasMemoria(),
-            AlmacenTrabajosMemoria(reloj),
+            AlmacenTrabajosMemoria(reloj, bloques),
             LicitacionRepositorioMemoria(),
             cliente_secop or ClienteSecopReproductor(_grabaciones_secop()),
             umbrales or cargar_umbrales(),
             reloj,
             etapas,
+            bloques=bloques,
             tracer_provider=tracer_provider,
             commit=os.environ.get("SECOPILOT_COMMIT", "desconocido"),
         )
@@ -184,6 +194,7 @@ class Contenedor:
             cargar_umbrales(),
             ejecuciones=AlmacenEjecucionesSql(fabrica),
             documentos=DocumentoRepositorio(fabrica),
+            bloques=BloqueRepositorio(fabrica),
             objetos=AlmacenObjetosS3.desde_config(),
             cliente_modelo=crear_cliente_modelo(config),
             tracer_provider=tracer_provider,

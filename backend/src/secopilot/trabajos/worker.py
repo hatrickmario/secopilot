@@ -20,10 +20,12 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 from secopilot.config import Config
 from secopilot.contrato.huellas import huella_prompts
+from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, Trabajo
 from secopilot.ia.modelo import FalloModelo
 from secopilot.servicios.contenedor import Contenedor, directorio_de_prompts
 from secopilot.servicios.ejecuciones import ejecucion_del_trabajo
+from secopilot.servicios.etapas import EtapaFallida
 from secopilot.trabajos import cola
 from secopilot.trabajos.etapas import Contexto
 from secopilot.trabajos.registro import ClienteRegistrado
@@ -82,11 +84,15 @@ def _atributos(contenedor: Contenedor, trabajo: Trabajo) -> dict[str, str | int]
     return atributos
 
 
-def _correr(contenedor: Contenedor, trabajo: Trabajo) -> tuple[EstadoTrabajo, str | None, tuple[str, str] | None]:
+Corrida = tuple[EstadoTrabajo, str | None, tuple[str, str] | None, ResultadoLectura | None]
+
+
+def _correr(contenedor: Contenedor, trabajo: Trabajo) -> Corrida:
     """Busca la ejecución y corre la función de la etapa.
 
-    Devuelve el estado, la causa del trabajo y, si falló, (clase, causa) para el span. Todo lo que lanza, también
-    encontrar la ejecución, se trata como un error del trabajo: nunca deja el trabajo `en_curso` sin cerrar.
+    Devuelve el estado, la causa del trabajo, si falló (clase, causa) para el span y el resultado de la etapa. Todo lo
+    que lanza, también encontrar la ejecución, se trata como un error del trabajo: nunca deja el trabajo `en_curso`
+    sin cerrar. `EtapaFallida` es un fallo de datos: `fallido` con su causa, sin reintento.
     """
     try:
         ejecucion_id = ejecucion_del_trabajo(contenedor, trabajo)
@@ -94,19 +100,22 @@ def _correr(contenedor: Contenedor, trabajo: Trabajo) -> tuple[EstadoTrabajo, st
             contenedor.cliente_modelo, contenedor.ejecuciones, ejecucion_id, trabajo.id, contenedor.reloj
         )
         contexto = Contexto(contenedor, trabajo, contenedor.tracer, modelo, ejecucion_id)
-        contenedor.etapas.funcion(trabajo.etapa)(contexto, trabajo)
+        resultado = contenedor.etapas.funcion(trabajo.etapa)(contexto, trabajo)
+    except EtapaFallida as fallo:
+        return EstadoTrabajo.fallido, fallo.causa, (type(fallo).__name__, fallo.causa), None
     except FalloModelo as fallo:
         causa = f"modelo:{fallo.causa}"
-        return EstadoTrabajo.fallido, causa, (type(fallo).__name__, causa)
+        return EstadoTrabajo.fallido, causa, (type(fallo).__name__, causa), None
     except Exception as error:
         causa = f"infraestructura:{type(error).__name__}"
         if trabajo.intentos < contenedor.umbrales.intentos_max:
-            return EstadoTrabajo.pendiente, None, (type(error).__name__, causa)
-        return EstadoTrabajo.fallido, causa, (type(error).__name__, causa)
-    return EstadoTrabajo.hecho, None, None
+            return EstadoTrabajo.pendiente, None, (type(error).__name__, causa), None
+        return EstadoTrabajo.fallido, causa, (type(error).__name__, causa), None
+    # Solo un `ResultadoLectura` se escribe; lo que devuelva otra función (antes devolvían `None`) no cuenta.
+    return EstadoTrabajo.hecho, None, None, resultado if isinstance(resultado, ResultadoLectura) else None
 
 
-def _ejecutar(contenedor: Contenedor, trabajo: Trabajo) -> tuple[EstadoTrabajo, str | None]:
+def _ejecutar(contenedor: Contenedor, trabajo: Trabajo) -> tuple[EstadoTrabajo, str | None, ResultadoLectura | None]:
     """Corre la etapa dentro del span raíz `trabajo {etapa}` y traduce el resultado.
 
     La causa nunca lleva el mensaje del error, ni el span: no se usa `record_exception` (ADR-009 §3.3).
@@ -119,11 +128,11 @@ def _ejecutar(contenedor: Contenedor, trabajo: Trabajo) -> tuple[EstadoTrabajo, 
         record_exception=False,
         set_status_on_exception=False,
     ) as span:
-        estado, causa, error = _correr(contenedor, trabajo)
+        estado, causa, error, resultado = _correr(contenedor, trabajo)
         if error is not None:
             span.set_attribute("error.type", error[0])
             span.set_status(StatusCode.ERROR, error[1])
-    return estado, causa
+    return estado, causa, resultado
 
 
 def procesar_siguiente(
@@ -139,8 +148,8 @@ def procesar_siguiente(
     if en_curso is not None:
         en_curso.agregar(trabajo.token_reclamo)
     try:
-        estado, causa = _ejecutar(contenedor, trabajo)
-        if not cola.cerrar(contenedor, trabajo, estado, causa):
+        estado, causa, resultado = _ejecutar(contenedor, trabajo)
+        if not cola.cerrar(contenedor, trabajo, estado, causa, resultado):
             registro.warning("trabajo %s reencolado mientras se ejecutaba: resultado descartado", trabajo.id)
     finally:
         if en_curso is not None:
