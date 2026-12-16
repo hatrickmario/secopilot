@@ -43,15 +43,18 @@ def _bloques_por_pagina(
 
 
 def _verificar(
-    salida: SalidaExtraccion, documento_id: UUID, pagina: int, paginas: dict[int, list[Bloque]], tracer: Tracer
+    salida: SalidaExtraccion, documento_id: UUID, pagina: int, bloques: list[Bloque], tracer: Tracer
 ) -> tuple[list[Requisito], int]:
-    """Los requisitos con cita verificada y cuántas propuestas se descartan; cada descarte deja un evento sin texto."""
+    """Los requisitos con cita verificada y cuántas propuestas se descartan; cada descarte deja un evento sin texto.
+
+    `bloques` son los de `pagina`, la que se envió al modelo. Una propuesta que cita otra página no se puede verificar.
+    """
     requisitos: list[Requisito] = []
     descartados = 0
     with tracer.start_as_current_span("validacion salida") as span:
         for propuesta in salida.requisitos:
             resultado = verificar_propuesta(
-                uuid4(), documento_id, bloques=paginas.get(propuesta.pagina, []), **propuesta.model_dump()
+                uuid4(), documento_id, bloques=bloques if propuesta.pagina == pagina else [], **propuesta.model_dump()
             )
             if isinstance(resultado, CausaDescarte):
                 descartados += 1
@@ -110,7 +113,7 @@ def extraer_requisitos(
             _avisar_sin_extraer(documento_id, pagina)
             continue
         salida = SalidaExtraccion.model_validate(respuesta.datos)
-        requisitos, fuera = _verificar(salida, documento_id, pagina, paginas, tracer)
+        requisitos, fuera = _verificar(salida, documento_id, pagina, bloques, tracer)
         descartados += fuera
         for requisito in requisitos:
             por_huella.setdefault(requisito.huella, requisito)

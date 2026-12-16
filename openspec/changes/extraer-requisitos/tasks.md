@@ -43,5 +43,5 @@ Integración (G2, del dev): la etapa `extraccion` en la cola real con `ClienteRe
 ## Contracts changed
 
 - GET /api/v1/licitaciones/{licitacion_id}/requisitos
-- `Documento`: campo opcional `requisitos_descartados`
+- `Documento`: campo opcional `requisitos_descartados`; `causa_fallo` también se rellena con `extraccion_fallida`
 - `Documento`: campo opcional `paginas_sin_extraer` (EBI-138)
