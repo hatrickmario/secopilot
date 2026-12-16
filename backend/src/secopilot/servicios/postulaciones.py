@@ -8,18 +8,31 @@ from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
+from secopilot.dominio.cumplimiento import RequisitoFijado, ResultadoAnalisis
 from secopilot.dominio.licitaciones import en_utc
 from secopilot.dominio.postulaciones import (
+    VERSION_INICIAL,
     EstadoPostulacion,
+    EvidenciasCambiadas,
     Postulacion,
+    PostulacionEnviada,
     PostulacionExistente,
     es_vinculable,
     quita_evidencias,
 )
 from secopilot.dominio.requisitos import ESTADOS_ACTIVOS, Requisito
-from secopilot.dominio.trabajos import Ambito, EstadoDocumento, TipoPropietario, estado_documento
+from secopilot.dominio.trabajos import (
+    Ambito,
+    EstadoDocumento,
+    Etapa,
+    NuevoTrabajo,
+    TipoPropietario,
+    Trabajo,
+    estado_documento,
+)
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, DocumentoConEstado, RechazoArchivo
+from secopilot.servicios.ejecuciones import abrir_ejecucion
 from secopilot.servicios.licitaciones import LicitacionInexistente
 from secopilot.servicios.repositorio import cargar, listar_documentos
 from secopilot.servicios.requisitos import RequisitoInexistente
@@ -39,6 +52,10 @@ class DocumentoNoVinculable(Exception):
     def __init__(self, documento_id: UUID, estado: EstadoDocumento) -> None:
         super().__init__(str(documento_id))
         self.estado = estado
+
+
+class EvidenciasEnProceso(Exception):
+    """Alguna evidencia vinculada no está `procesado`."""
 
 
 class QuitarNoDisponible(Exception):
@@ -123,12 +140,23 @@ def obtener_postulacion(contenedor: Contenedor, postulacion_id: UUID, *, owner_i
 
 
 def _evidencias(contenedor: Contenedor, postulacion_id: UUID, requisito_id: UUID, owner_id: OwnerId) -> list[UUID]:
-    """Los documentos asociados al requisito. `PostulacionInexistente`, o `RequisitoInexistente` si no está activo."""
+    """Los documentos asociados al requisito de una postulación en borrador.
+
+    `PostulacionInexistente`; `PostulacionEnviada` si ya se confirmó; `RequisitoInexistente` si no está activo.
+    """
     detalle = obtener_postulacion(contenedor, postulacion_id, owner_id=owner_id)
+    if detalle.postulacion.estado is EstadoPostulacion.enviada:
+        raise PostulacionEnviada(postulacion_id)
     encontrado = next((x for x in detalle.requisitos if x.requisito.id == requisito_id), None)
     if encontrado is None:
         raise RequisitoInexistente(requisito_id)
     return encontrado.evidencias
+
+
+def _trabajos_del_repositorio(contenedor: Contenedor, owner_id: OwnerId) -> list[Trabajo]:
+    return contenedor.trabajos.listar_ambito(
+        Ambito.repositorio, owner_id, tipo_propietario=TipoPropietario.empresa, owner_id=owner_id
+    )
 
 
 def asociar_evidencias(
@@ -152,9 +180,7 @@ def asociar_evidencias(
     if quita_evidencias(vinculados, pedidos):
         raise QuitarNoDisponible(requisito_id)
     nuevos = [d for d in pedidos if d not in vinculados]
-    trabajos = contenedor.trabajos.listar_ambito(
-        Ambito.repositorio, owner_id, tipo_propietario=TipoPropietario.empresa, owner_id=owner_id
-    )
+    trabajos = _trabajos_del_repositorio(contenedor, owner_id)
     for documento_id in nuevos:
         propios = [t for t in trabajos if t.unidad_id == documento_id]
         if not es_vinculable(propios):
@@ -197,3 +223,68 @@ def cargar_evidencias(
         creado_en=contenedor.reloj(),
     )
     return ResultadoEvidencias(guardadas, [x for x in resultado.rechazados if x.existente_id is None])
+
+
+def confirmar_postulacion(contenedor: Contenedor, postulacion_id: UUID, *, owner_id: OwnerId) -> UUID:
+    """Fija los requisitos activos y sus evidencias, deja la postulación `enviada` y encola una valoración por requisito.
+
+    Devuelve la ejecución del análisis. `PostulacionInexistente`, `PostulacionEnviada` si ya se confirmó o
+    `EvidenciasEnProceso` si alguna evidencia no está `procesado`.
+    """
+    while True:
+        detalle = obtener_postulacion(contenedor, postulacion_id, owner_id=owner_id)
+        if detalle.postulacion.estado is EstadoPostulacion.enviada:
+            raise PostulacionEnviada(postulacion_id)
+        vinculos = contenedor.postulaciones.vinculos(postulacion_id, owner_id=owner_id)
+        trabajos = _trabajos_del_repositorio(contenedor, owner_id)
+        for documento_id in {v.documento_id for v in vinculos}:
+            propios = [t for t in trabajos if t.unidad_id == documento_id]
+            if estado_documento(propios) is not EstadoDocumento.procesado:
+                raise EvidenciasEnProceso(postulacion_id)
+        ejecucion_id = abrir_ejecucion(contenedor, _valoracion(contenedor, postulacion_id, postulacion_id, owner_id))
+        requisitos = [x.requisito for x in detalle.requisitos]
+        try:
+            contenedor.postulaciones.confirmar(
+                postulacion_id,
+                [RequisitoFijado.de(r) for r in requisitos],
+                vinculos,
+                [_valoracion(contenedor, postulacion_id, r.id, owner_id) for r in requisitos],
+                owner_id=owner_id,
+                version_analisis=VERSION_INICIAL,
+                confirmada_en=contenedor.reloj(),
+            )
+        except EvidenciasCambiadas:  # otra petición asoció una evidencia entre la lectura y la confirmación
+            continue
+        return ejecucion_id
+
+
+def _valoracion(contenedor: Contenedor, postulacion_id: UUID, unidad_id: UUID, owner_id: OwnerId) -> NuevoTrabajo:
+    return NuevoTrabajo(
+        tipo_propietario=TipoPropietario.empresa,
+        owner_id=owner_id,
+        ambito=Ambito.postulacion,
+        ambito_id=postulacion_id,
+        etapa=Etapa.valoracion,
+        unidad_id=unidad_id,
+        version_prompt=contenedor.etapas.version_prompt(Etapa.valoracion),
+        version_ambito=VERSION_INICIAL,
+    )
+
+
+def listar_resultados(
+    contenedor: Contenedor, postulacion_id: UUID, *, owner_id: OwnerId, limite: int, desplazamiento: int = 0
+) -> tuple[list[tuple[Requisito, ResultadoAnalisis]], int]:
+    """Cada requisito fijado con su resultado, y cuántos hay en total. Vacío si la postulación no se ha confirmado.
+
+    Los requisitos salen de la licitación, que publicada es de solo lectura. `PostulacionInexistente` si no es suya.
+    """
+    detalle = obtener_postulacion(contenedor, postulacion_id, owner_id=owner_id)
+    por_id = {x.requisito.id: x.requisito for x in detalle.requisitos}
+    resultados, total = contenedor.postulaciones.resultados(
+        postulacion_id,
+        version_analisis=VERSION_INICIAL,
+        owner_id=owner_id,
+        limite=limite,
+        desplazamiento=desplazamiento,
+    )
+    return [(por_id[x.fijado.requisito_id], x) for x in resultados], total

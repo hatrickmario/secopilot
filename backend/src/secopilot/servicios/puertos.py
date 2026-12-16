@@ -11,6 +11,7 @@ from uuid import UUID
 
 from secopilot.dominio.bloques import Bloque, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
+from secopilot.dominio.cumplimiento import RequisitoFijado, ResultadoAnalisis
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
@@ -295,7 +296,39 @@ class RepositorioPostulaciones(Protocol):
         owner_id: OwnerId,
         creado_en: datetime,
     ) -> None:
-        """Añade todas las evidencias al requisito o ninguna. Las que ya estaban no cambian ni se repiten."""
+        """Añade todas las evidencias al requisito o ninguna. Las que ya estaban no cambian ni se repiten.
+
+        `PostulacionEnviada` si ya se confirmó.
+        """
+        ...
+
+    def confirmar(
+        self,
+        postulacion_id: UUID,
+        requisitos: Sequence[RequisitoFijado],
+        vinculos: Sequence[Vinculo],
+        trabajos: Sequence[NuevoTrabajo],
+        *,
+        owner_id: OwnerId,
+        version_analisis: int,
+        confirmada_en: datetime,
+    ) -> None:
+        """Deja la postulación `enviada`, fija sus requisitos y evidencias y encola los `trabajos`. Todo o nada.
+
+        `PostulacionEnviada` si ya lo estaba y `EvidenciasCambiadas` si sus vínculos ya no son los de `vinculos`.
+        """
+        ...
+
+    def resultado(
+        self, postulacion_id: UUID, requisito_id: UUID, *, version_analisis: int, owner_id: OwnerId
+    ) -> ResultadoAnalisis | None:
+        """El resultado de un requisito fijado, o `None`."""
+        ...
+
+    def resultados(
+        self, postulacion_id: UUID, *, version_analisis: int, owner_id: OwnerId, limite: int, desplazamiento: int = 0
+    ) -> tuple[list[ResultadoAnalisis], int]:
+        """Los resultados de esa versión, en el orden en que se fijaron, y cuántos hay en total."""
         ...
 
 

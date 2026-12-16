@@ -64,6 +64,7 @@ from secopilot.servicios.puertos import (
 )
 from secopilot.servicios.sesiones import Reloj, ServicioSesiones
 from secopilot.servicios.validacion import etapa_validacion
+from secopilot.servicios.valoracion import Valorador, ValoradorFijo, etapa_valoracion
 
 # Las grabaciones del repositorio (`backend/tests/grabaciones/secop`), resueltas desde este archivo: no dependen del
 # directorio actual. Son la fuente por defecto de `Contenedor.en_memoria()`.
@@ -134,6 +135,7 @@ class Contenedor:
         self.etapas.registrar(Etapa.lectura, etapa_lectura)  # la de S1-05; una prueba puede sustituirla
         self.etapas.registrar(Etapa.extraccion, etapa_extraccion, version_prompt=VERSION_EXTRACCION)
         self.etapas.registrar(Etapa.validacion, etapa_validacion, version_prompt=VERSION_VALIDACION)
+        self.etapas.registrar(Etapa.valoracion, etapa_valoracion)  # la de S1-11a; solo en el ámbito `postulacion`
         self.etapas.registrar(Etapa.indexacion, etapa_indexacion)  # la de S1-09b; solo en el ámbito `repositorio`
         self.licitaciones = licitaciones
         self.catalogo = CatalogoPublicado(licitaciones)
@@ -158,7 +160,14 @@ class Contenedor:
             if isinstance(almacen_trabajos, AlmacenTrabajosMemoria)
             else requisitos or RequisitoRepositorioMemoria()
         )
-        self.postulaciones: RepositorioPostulaciones = postulaciones or PostulacionRepositorioMemoria()
+        # Con la cola en memoria, las postulaciones son las suyas: `cerrar` escribe en ellas sus resultados.
+        self.postulaciones: RepositorioPostulaciones = (
+            almacen_trabajos.postulaciones
+            if isinstance(almacen_trabajos, AlmacenTrabajosMemoria)
+            else postulaciones or PostulacionRepositorioMemoria(almacen_trabajos.encolar)
+        )
+        # Asignable. Hasta S1-11b no hay valorador con modelo: un requisito con evidencias queda «No analizado».
+        self.valorador: Valorador = ValoradorFijo({})
         self.objetos: AlmacenObjetos = objetos or AlmacenObjetosMemoria()
         # Sin índice real, uno en memoria con el embebedor determinista: ni modelo ni Qdrant.
         self.indice: IndiceFragmentos = indice or IndiceFragmentosMemoria(EmbebedorDeterminista())

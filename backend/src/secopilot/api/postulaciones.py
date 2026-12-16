@@ -7,7 +7,7 @@ empresa dan 404, como uno que no existe (ADR-008 §3.4).
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from secopilot.api.dependencias import contenedor_actual, declarar, empresa_actual, respuesta_problema
@@ -15,34 +15,43 @@ from secopilot.api.documentos import CUERPO_MULTIPART, archivos_subidos
 from secopilot.api.errores import (
     documento_no_encontrado,
     documento_no_vinculable,
+    evidencias_en_proceso,
     licitacion_no_encontrada,
+    postulacion_enviada,
     postulacion_no_encontrada,
     quitar_no_disponible,
     requisito_no_encontrado,
 )
 from secopilot.contrato.documentos import Documento, Rechazado
 from secopilot.contrato.postulaciones import (
+    Confirmacion,
     DocumentoEvidencia,
     Evidencias,
     ListaPostulaciones,
+    ListaResultados,
     NuevaPostulacion,
     Postulacion,
     RequisitoPostulacion,
+    Resultado,
     ResultadoEvidencias,
 )
 from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.postulaciones import PostulacionEnviada
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.licitaciones import LicitacionInexistente
 from secopilot.servicios.postulaciones import (
     DocumentoInexistente,
     DocumentoNoVinculable,
+    EvidenciasEnProceso,
     PostulacionConRequisitos,
     PostulacionInexistente,
     QuitarNoDisponible,
     abrir_postulacion,
     asociar_evidencias,
     cargar_evidencias,
+    confirmar_postulacion,
     listar_postulaciones,
+    listar_resultados,
     obtener_postulacion,
 )
 from secopilot.servicios.requisitos import RequisitoInexistente
@@ -50,6 +59,7 @@ from secopilot.servicios.requisitos import RequisitoInexistente
 router = APIRouter(prefix="/postulaciones")
 
 NO_EXISTE = "La postulación no existe o es de otra empresa (`postulacion-no-encontrada`)"
+YA_ENVIADA = "La postulación ya se confirmó y es de solo lectura (`postulacion-enviada`)"
 RUTA_EVIDENCIAS = "/{postulacion_id}/requisitos/{requisito_id}/evidencias"
 
 
@@ -147,7 +157,7 @@ def consultar(
             ),
             409: respuesta_problema(
                 "Un documento no está procesado e indexado (`documento-no-vinculable`, con su `estado`) o la lista deja "
-                "fuera uno ya asociado (`quitar-no-disponible`)"
+                "fuera uno ya asociado (`quitar-no-disponible`), o la postulación ya se confirmó (`postulacion-enviada`)"
             ),
         }
     ),
@@ -166,6 +176,8 @@ def asociar(
         )
     except PostulacionInexistente:
         raise postulacion_no_encontrada() from None
+    except PostulacionEnviada:
+        raise postulacion_enviada() from None
     except RequisitoInexistente:
         raise requisito_no_encontrado() from None
     except DocumentoInexistente:
@@ -185,6 +197,7 @@ def asociar(
     **_declarar(
         {
             404: respuesta_problema("La postulación o el requisito no existen"),
+            409: respuesta_problema(YA_ENVIADA),
             413: respuesta_problema("La petición pasa del límite por petición (`peticion-demasiado-grande`)"),
             422: respuesta_problema("La petición no trae ningún archivo en `archivos`"),
         },
@@ -209,6 +222,8 @@ async def cargar(
             )
     except PostulacionInexistente:
         raise postulacion_no_encontrada() from None
+    except PostulacionEnviada:
+        raise postulacion_enviada() from None
     except RequisitoInexistente:
         raise requisito_no_encontrado() from None
     return ResultadoEvidencias(
@@ -223,3 +238,56 @@ async def cargar(
         ],
         rechazados=[Rechazado(nombre=x.nombre, causa=x.causa) for x in resultado.rechazadas],
     )
+
+
+@router.post(
+    "/{postulacion_id}/confirmar",
+    summary="Confirmar la postulación e iniciar el análisis",
+    status_code=202,
+    response_model=Confirmacion,
+    **_declarar(
+        {
+            404: respuesta_problema(NO_EXISTE),
+            409: respuesta_problema(
+                "Ya se confirmó (`postulacion-enviada`) o alguna evidencia no está procesada (`evidencias-en-proceso`)"
+            ),
+        }
+    ),
+)
+def confirmar(
+    postulacion_id: UUID,
+    owner_id: OwnerId = Depends(empresa_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Confirmacion:
+    """Fija los requisitos y las evidencias, deja la postulación en solo lectura y pone el análisis en cola."""
+    try:
+        return Confirmacion(ejecucion_id=confirmar_postulacion(contenedor, postulacion_id, owner_id=owner_id))
+    except PostulacionInexistente:
+        raise postulacion_no_encontrada() from None
+    except PostulacionEnviada:
+        raise postulacion_enviada() from None
+    except EvidenciasEnProceso:
+        raise evidencias_en_proceso() from None
+
+
+@router.get(
+    "/{postulacion_id}/resultados",
+    summary="Consultar los resultados del análisis",
+    response_model=ListaResultados,
+    **_declarar({404: respuesta_problema(NO_EXISTE)}),
+)
+def resultados(
+    postulacion_id: UUID,
+    limite: int = Query(50, ge=1, le=200),
+    desplazamiento: int = Query(0, ge=0),
+    owner_id: OwnerId = Depends(empresa_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> ListaResultados:
+    """Un resultado por requisito, con la cita del requisito y, si la hay, la de la evidencia."""
+    try:
+        encontrados, total = listar_resultados(
+            contenedor, postulacion_id, owner_id=owner_id, limite=limite, desplazamiento=desplazamiento
+        )
+    except PostulacionInexistente:
+        raise postulacion_no_encontrada() from None
+    return ListaResultados(elementos=[Resultado.desde_dominio(r, x) for r, x in encontrados], total=total)

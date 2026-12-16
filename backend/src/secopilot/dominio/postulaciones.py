@@ -8,6 +8,8 @@ from uuid import UUID
 
 from secopilot.dominio.trabajos import EstadoDocumento, EstadoTrabajo, Etapa, Trabajo, estado_documento
 
+VERSION_INICIAL = 1  # la del análisis que abre la confirmación; un reanálisis la sube
+
 
 class EstadoPostulacion(StrEnum):
     """Solo el borrador admite evidencias; `enviada` es de solo lectura."""
@@ -32,6 +34,14 @@ class Vinculo:
 
     requisito_id: UUID
     documento_id: UUID
+
+
+class PostulacionEnviada(Exception):
+    """La postulación ya se confirmó: es de solo lectura."""
+
+
+class EvidenciasCambiadas(Exception):
+    """Las evidencias cambiaron mientras se confirmaba."""
 
 
 class PostulacionExistente(Exception):

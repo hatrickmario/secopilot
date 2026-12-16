@@ -5,16 +5,26 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint, Uuid, select
+from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint, Uuid, func, insert, select
 from sqlalchemy.dialects import mysql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.cumplimiento import RequisitoFijado, ResultadoAnalisis
 from secopilot.dominio.licitaciones import en_utc
-from secopilot.dominio.postulaciones import EstadoPostulacion, Postulacion, PostulacionExistente, Vinculo
-from secopilot.dominio.trabajos import TipoPropietario
+from secopilot.dominio.postulaciones import (
+    EstadoPostulacion,
+    EvidenciasCambiadas,
+    Postulacion,
+    PostulacionEnviada,
+    PostulacionExistente,
+    Vinculo,
+)
+from secopilot.dominio.trabajos import NuevoTrabajo, TipoPropietario, hora_utc_sin_zona
 from secopilot.persistencia.base import HORA, Base
+from secopilot.persistencia.resultados import ResultadoFila, VinculoFijadoFila, a_resultado
+from secopilot.persistencia.trabajos import insertar_trabajo
 
 POSTULACION_UNICA = "uq_postulaciones_empresa_licitacion"
 
@@ -121,13 +131,17 @@ class PostulacionRepositorio:
 
     def vinculos(self, postulacion_id: UUID, *, owner_id: OwnerId) -> list[Vinculo]:
         """Las evidencias de la postulación, en el orden en que se vincularon."""
+        with self._fabrica() as sesion:
+            return self._vinculos(sesion, postulacion_id, owner_id)
+
+    @staticmethod
+    def _vinculos(sesion: Session, postulacion_id: UUID, owner_id: OwnerId) -> list[Vinculo]:
         consulta = (
             select(VinculoFila)
             .where(VinculoFila.postulacion_id == postulacion_id, VinculoFila.owner_id == owner_id)
             .order_by(VinculoFila.creado_en, VinculoFila.orden, VinculoFila.id)
         )
-        with self._fabrica() as sesion:
-            return [Vinculo(fila.requisito_id, fila.documento_id) for fila in sesion.execute(consulta).scalars()]
+        return [Vinculo(fila.requisito_id, fila.documento_id) for fila in sesion.execute(consulta).scalars()]
 
     def vincular(
         self,
@@ -138,7 +152,10 @@ class PostulacionRepositorio:
         owner_id: OwnerId,
         creado_en: datetime,
     ) -> None:
-        """Añade todas las evidencias o ninguna; las que ya estaban no cambian, tampoco si otra petición las añade a la vez."""
+        """Añade todas las evidencias o ninguna; las que ya estaban no cambian, tampoco si otra petición las añade a la vez.
+
+        `PostulacionEnviada` si ya se confirmó.
+        """
         valores = [
             {
                 "id": uuid4(),
@@ -156,7 +173,115 @@ class PostulacionRepositorio:
             return
         tabla = Base.metadata.tables[VinculoFila.__tablename__]
         with self._fabrica.begin() as sesion:
+            self._bloquear_borrador(sesion, postulacion_id, owner_id)
             sesion.execute(mysql.insert(tabla).values(valores).on_duplicate_key_update(id=tabla.c.id))
+
+    @staticmethod
+    def _bloquear_borrador(sesion: Session, postulacion_id: UUID, owner_id: OwnerId) -> PostulacionFila:
+        """La fila, bloqueada hasta el commit: asociar y confirmar a la vez van uno detrás del otro."""
+        fila = (
+            sesion.execute(
+                select(PostulacionFila)
+                .where(PostulacionFila.id == postulacion_id, PostulacionFila.owner_id == owner_id)
+                .with_for_update()
+            )
+            .scalars()
+            .first()
+        )
+        if fila is None or fila.estado != EstadoPostulacion.borrador.value:
+            raise PostulacionEnviada(postulacion_id)
+        return fila
+
+    def confirmar(
+        self,
+        postulacion_id: UUID,
+        requisitos: Sequence[RequisitoFijado],
+        vinculos: Sequence[Vinculo],
+        trabajos: Sequence[NuevoTrabajo],
+        *,
+        owner_id: OwnerId,
+        version_analisis: int,
+        confirmada_en: datetime,
+    ) -> None:
+        """Deja la postulación `enviada`, fija requisitos y evidencias y encola los trabajos en una transacción."""
+        propietario = {"tipo_propietario": TipoPropietario.empresa.value, "owner_id": owner_id}
+        resultados, fijados = [], []
+        for orden, requisito in enumerate(requisitos):
+            resultado_id = uuid4()
+            resultados.append(
+                {
+                    **propietario,
+                    "id": resultado_id,
+                    "postulacion_id": postulacion_id,
+                    "version_analisis": version_analisis,
+                    "requisito_id": requisito.requisito_id,
+                    "huella_requisito": requisito.huella,
+                    "orden": orden,
+                    "subcondiciones": [],
+                }
+            )
+            propios = [v.documento_id for v in vinculos if v.requisito_id == requisito.requisito_id]
+            fijados += [
+                {**propietario, "resultado_id": resultado_id, "documento_id": d, "orden": i}
+                for i, d in enumerate(propios)
+            ]
+        with self._fabrica.begin() as sesion:
+            fila = self._bloquear_borrador(sesion, postulacion_id, owner_id)
+            if set(self._vinculos(sesion, postulacion_id, owner_id)) != set(vinculos):
+                raise EvidenciasCambiadas(postulacion_id)
+            fila.estado = EstadoPostulacion.enviada.value
+            if resultados:
+                sesion.execute(insert(ResultadoFila), resultados)
+            if fijados:
+                sesion.execute(insert(VinculoFijadoFila), fijados)
+            for nuevo in trabajos:
+                insertar_trabajo(sesion, nuevo, hora_utc_sin_zona(confirmada_en))
+
+    def resultado(
+        self, postulacion_id: UUID, requisito_id: UUID, *, version_analisis: int, owner_id: OwnerId
+    ) -> ResultadoAnalisis | None:
+        """El resultado de un requisito fijado, o `None`."""
+        condiciones = (
+            *self._del_analisis(postulacion_id, version_analisis, owner_id),
+            ResultadoFila.requisito_id == requisito_id,
+        )
+        with self._fabrica() as sesion:
+            return next(iter(self._leer_resultados(sesion, condiciones, limite=1, desplazamiento=0)), None)
+
+    def resultados(
+        self, postulacion_id: UUID, *, version_analisis: int, owner_id: OwnerId, limite: int, desplazamiento: int = 0
+    ) -> tuple[list[ResultadoAnalisis], int]:
+        """Los resultados de esa versión, en el orden en que se fijaron, y cuántos hay en total."""
+        condiciones = self._del_analisis(postulacion_id, version_analisis, owner_id)
+        with self._fabrica() as sesion:
+            total = sesion.execute(select(func.count()).select_from(ResultadoFila).where(*condiciones)).scalar_one()
+            return self._leer_resultados(sesion, condiciones, limite=limite, desplazamiento=desplazamiento), total
+
+    @staticmethod
+    def _del_analisis(postulacion_id: UUID, version_analisis: int, owner_id: OwnerId) -> tuple[Any, ...]:
+        return (
+            ResultadoFila.postulacion_id == postulacion_id,
+            ResultadoFila.version_analisis == version_analisis,
+            ResultadoFila.owner_id == owner_id,
+        )
+
+    @staticmethod
+    def _leer_resultados(
+        sesion: Session, condiciones: tuple[Any, ...], *, limite: int, desplazamiento: int
+    ) -> list[ResultadoAnalisis]:
+        consulta = (
+            select(ResultadoFila).where(*condiciones).order_by(ResultadoFila.orden).limit(limite).offset(desplazamiento)
+        )
+        filas = sesion.execute(consulta).scalars().all()
+        documentos: dict[UUID, list[UUID]] = {}
+        vinculos = (
+            select(VinculoFijadoFila)
+            .where(VinculoFijadoFila.resultado_id.in_([fila.id for fila in filas]))
+            .order_by(VinculoFijadoFila.orden)
+        )
+        for vinculo in sesion.execute(vinculos).scalars():
+            documentos.setdefault(vinculo.resultado_id, []).append(vinculo.documento_id)
+        return [a_resultado(fila, tuple(documentos.get(fila.id, ()))) for fila in filas]
 
     def _una(self, condicion: Any, owner_id: OwnerId) -> Postulacion | None:
         with self._fabrica() as sesion:

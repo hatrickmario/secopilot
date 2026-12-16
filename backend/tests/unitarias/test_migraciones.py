@@ -287,3 +287,13 @@ def test_postulaciones_una_por_empresa_y_licitacion_y_vinculos_sin_repetir() -> 
     )
     bajar = _ddl("0012:0011", bajar=True)
     assert bajar.index("DROP TABLE vinculos") < bajar.index("DROP TABLE postulaciones")
+
+
+def test_resultados_por_version_y_requisito_y_vinculos_fijados_que_caen_con_su_resultado() -> None:
+    ddl = _ddl("0012:0013")
+
+    assert "UNIQUE (postulacion_id, version_analisis, requisito_id)" in ddl
+    assert "FOREIGN KEY(postulacion_id) REFERENCES postulaciones (id) ON DELETE CASCADE" in ddl
+    assert "FOREIGN KEY(resultado_id) REFERENCES resultados (id) ON DELETE CASCADE" in ddl
+    bajar = _ddl("0013:0012", bajar=True)
+    assert bajar.index("DROP TABLE vinculos_fijados") < bajar.index("DROP TABLE resultados")
