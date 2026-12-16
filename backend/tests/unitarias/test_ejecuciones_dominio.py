@@ -16,6 +16,7 @@ from secopilot.dominio.ejecuciones import (
     fin_de_ejecucion,
     propietario_de_ejecucion,
     resumir_etapas,
+    siguiente_version,
 )
 from secopilot.dominio.trabajos import (
     Ambito,
@@ -176,3 +177,9 @@ def test_un_fallo_sin_coste_ni_tokens_cuesta_cero_y_con_tokens_sin_precio_sigue_
     assert coste_de_llamada_fallida(None, (0, 3, 0, 0)) is None
     assert coste_de_llamada_fallida(0.5, (7, 0, 0, 0)) == 0.5
     assert coste_de_llamada_fallida(0.0, (0, 0, 0, 0)) == 0.0
+
+
+def test_la_siguiente_version_es_la_ultima_mas_uno_y_la_primera_es_uno() -> None:
+    assert siguiente_version(None) == 1
+    assert siguiente_version(0) == 1
+    assert siguiente_version(4) == 5
