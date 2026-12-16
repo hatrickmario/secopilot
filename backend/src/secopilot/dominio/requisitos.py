@@ -1,0 +1,140 @@
+"""Requisitos extraídos de un documento y verificación de su cita (FR-07, FR-08). Reglas puras, sin E/S."""
+
+import hashlib
+import unicodedata
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import ClassVar
+from uuid import UUID
+
+from secopilot.dominio.bloques import Bloque
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.trabajos import TipoPropietario
+
+
+class TipoRequisito(StrEnum):
+    """Qué efecto tiene el requisito (PRD §5.1)."""
+
+    habilitante = "habilitante"
+    documento_obligatorio = "documento_obligatorio"
+    criterio_ponderable = "criterio_ponderable"
+    especificacion_tecnica = "especificacion_tecnica"
+
+
+class CategoriaRequisito(StrEnum):
+    """De qué trata el requisito (PRD §2)."""
+
+    juridica = "juridica"
+    financiera = "financiera"
+    tecnica = "tecnica"
+    experiencia = "experiencia"
+    equipo_de_trabajo = "equipo_de_trabajo"
+    documental = "documental"
+
+
+class EstadoRevision(StrEnum):
+    """Estado de revisión de un requisito de una licitación (ADR-008 §3.9). Lo rellena la etapa `validacion`."""
+
+    validado_automaticamente = "validado_automaticamente"
+    pendiente_revision = "pendiente_revision"
+    confirmado = "confirmado"
+    descartado = "descartado"
+
+
+class CausaDescarte(StrEnum):
+    """Por qué una propuesta del modelo no llega a ser un requisito."""
+
+    tipo_desconocido = "tipo_desconocido"
+    categoria_desconocida = "categoria_desconocida"
+    cita_no_verificada = "cita_no_verificada"
+
+
+@dataclass(frozen=True)
+class Requisito:
+    """Una propuesta del borrador con su cita verificada. `bloque_id` es el bloque donde empieza la cita."""
+
+    id: UUID
+    documento_id: UUID
+    texto_literal: str
+    pagina: int
+    bloque_id: UUID
+    tipo: TipoRequisito
+    categoria: CategoriaRequisito
+    huella: str
+    estado_revision: EstadoRevision | None = None
+
+
+@dataclass(frozen=True)
+class ResultadoExtraccion:
+    """El resultado de la etapa `extraccion` de un documento: lo escribe `cerrar` con el estado del trabajo."""
+
+    causa_retirado: ClassVar[str] = "extraccion:documento_retirado"
+
+    tipo_propietario: TipoPropietario
+    owner_id: OwnerId
+    ambito_id: UUID
+    documento_id: UUID
+    requisitos: tuple[Requisito, ...]
+    descartados: int
+
+
+def normalizar(texto: str) -> str:
+    """Forma común de la página y de la cita: NFKC, ` | ` como espacio, minúsculas y espacios colapsados. Nada más."""
+    return " ".join(unicodedata.normalize("NFKC", texto).replace(" | ", " ").lower().split())
+
+
+def huella_requisito(documento_id: UUID, pagina: int, texto_literal: str) -> str:
+    """SHA-256 del documento, la página y el texto literal normalizado."""
+    return hashlib.sha256(f"{documento_id}|{pagina}|{normalizar(texto_literal)}".encode()).hexdigest()
+
+
+def bloque_de_cita(cita: str, bloques: Sequence[Bloque]) -> UUID | None:
+    """El bloque donde empieza la cita, si es subcadena del texto de la página (sus bloques, en orden); si no, `None`."""
+    buscada = normalizar(cita)
+    if not buscada:
+        return None
+    textos = [(b.id, texto) for b in bloques if (texto := normalizar(b.texto))]
+    inicio = " ".join(texto for _, texto in textos).find(buscada)
+    if inicio < 0:
+        return None
+    desde, encontrado = 0, textos[0][0]
+    for bloque_id, texto in textos:
+        if desde > inicio:
+            break
+        encontrado = bloque_id
+        desde += len(texto) + 1  # el espacio que une los bloques
+    return encontrado
+
+
+def verificar_propuesta(
+    requisito_id: UUID,
+    documento_id: UUID,
+    *,
+    texto_literal: str,
+    pagina: int,
+    tipo: str,
+    categoria: str,
+    bloques: Sequence[Bloque],
+) -> Requisito | CausaDescarte:
+    """El requisito, si su tipo y su categoría existen y su cita está en la página citada; si no, por qué se descarta.
+
+    `bloques` son los de la página citada, en orden.
+    """
+    if tipo not in TipoRequisito:
+        return CausaDescarte.tipo_desconocido
+    if categoria not in CategoriaRequisito:
+        return CausaDescarte.categoria_desconocida
+    bloque_id = bloque_de_cita(texto_literal, bloques)
+    if bloque_id is None:
+        return CausaDescarte.cita_no_verificada
+    return Requisito(
+        id=requisito_id,
+        documento_id=documento_id,
+        texto_literal=texto_literal,
+        pagina=pagina,
+        bloque_id=bloque_id,
+        tipo=TipoRequisito(tipo),
+        categoria=CategoriaRequisito(categoria),
+        huella=huella_requisito(documento_id, pagina, texto_literal),
+    )
