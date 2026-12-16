@@ -17,6 +17,7 @@ from uuid import UUID
 
 from qdrant_client import QdrantClient, models
 
+from secopilot.config import Config
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.fragmentos import Fragmento, Hit, ResultadoBusqueda, puntuar_bm25, vector_disperso
 
@@ -131,7 +132,7 @@ def _hits(puntuados: list[tuple[float, Fragmento]], permitidos: set[str] | None,
 class IndiceFragmentosQdrant:
     """`IndiceFragmentos` sobre una colección de Qdrant con un vector denso y uno disperso léxico (`modifier: idf`).
 
-    No conecta hasta la primera operación; la colección y el índice de `owner_id` se crean entonces si faltan.
+    No conecta hasta la primera operación; la colección y los índices de payload (`owner_id`, `owner_type`, `documento_id` y `level`) se crean entonces si faltan.
     """
 
     def __init__(self, cliente: QdrantClient, coleccion: str, vectorizador: Vectorizador) -> None:
@@ -140,6 +141,12 @@ class IndiceFragmentosQdrant:
         self._vectorizador = vectorizador
         self._cerrojo = threading.Lock()
         self._preparada = False
+
+    @classmethod
+    def desde_config(cls, config: Config, vectorizador: Vectorizador) -> "IndiceFragmentosQdrant":
+        """El índice de la colección y el servidor de `config`. No conecta hasta la primera operación."""
+        cliente = QdrantClient(url=config.qdrant_url, check_compatibility=False)
+        return cls(cliente, config.qdrant_coleccion, vectorizador)
 
     def _preparar(self) -> None:
         with self._cerrojo:
@@ -153,7 +160,7 @@ class IndiceFragmentosQdrant:
                     },
                     sparse_vectors_config={LEXICO: models.SparseVectorParams(modifier=models.Modifier.IDF)},
                 )
-            for campo in ("owner_id", "documento_id"):
+            for campo in ("owner_id", "owner_type", "documento_id", "level"):
                 self._cliente.create_payload_index(self._coleccion, campo, models.PayloadSchemaType.KEYWORD)
             self._preparada = True
 

@@ -11,7 +11,6 @@ from uuid import UUID
 
 from opentelemetry import trace
 from opentelemetry.trace import Tracer, TracerProvider
-from qdrant_client import QdrantClient
 
 from secopilot.config import Config
 from secopilot.contrato.huellas import huella_archivo, huella_prompts
@@ -227,11 +226,7 @@ class Contenedor:
             documentos_empresa=DocumentoEmpresaRepositorio(fabrica),
             bloques=BloqueRepositorio(fabrica),
             objetos=AlmacenObjetosS3.desde_config(),
-            indice=IndiceFragmentosQdrant(
-                QdrantClient(url=config.qdrant_url, check_compatibility=False),  # no conecta hasta la primera consulta
-                config.qdrant_coleccion,
-                EmbebedorBgeM3(),  # carga el modelo en la primera indexación
-            ),
+            indice=IndiceFragmentosQdrant.desde_config(config, EmbebedorBgeM3()),  # carga el modelo al indexar
             cliente_modelo=crear_cliente_modelo(config),
             tracer_provider=tracer_provider,
             commit=config.commit,

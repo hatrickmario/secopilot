@@ -6,6 +6,7 @@ G2 (`tests/integracion/test_indice_qdrant.py`).
 
 import inspect
 from collections.abc import Callable
+from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -200,3 +201,25 @@ def test_toda_operacion_del_indice_exige_owner_id_de_palabra_clave_sin_valor_por
             assert parametro is not None, f"{clase.__name__}.{metodo.__name__} no recibe `owner_id`"
             assert parametro.kind is inspect.Parameter.KEYWORD_ONLY, f"{clase.__name__}.{metodo.__name__}"
             assert parametro.default is inspect.Parameter.empty, f"{clase.__name__}.{metodo.__name__}"
+
+
+def test_la_coleccion_indexa_el_payload_por_los_cuatro_campos_de_filtro() -> None:
+    cliente = MagicMock(spec=QdrantClient)
+    cliente.collection_exists.return_value = False
+
+    IndiceFragmentosQdrant(cliente, "fragmentos", EmbebedorDeterminista())._preparar()
+
+    campos = [llamada.args[1] for llamada in cliente.create_payload_index.call_args_list]
+    assert campos == ["owner_id", "owner_type", "documento_id", "level"]
+
+
+def test_desde_config_construye_el_indice_de_qdrant_sin_conectar() -> None:
+    from secopilot.config import Config
+
+    config = Config(qdrant_url="http://127.0.0.1:1", qdrant_coleccion="SINT-coleccion")
+
+    indice = IndiceFragmentosQdrant.desde_config(config, EmbebedorDeterminista())
+
+    assert isinstance(indice, IndiceFragmentosQdrant)
+    assert indice._coleccion == "SINT-coleccion"
+    indice.close()

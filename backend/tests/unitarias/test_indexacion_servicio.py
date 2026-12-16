@@ -10,6 +10,7 @@ from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.fragmentos import Fragmento, ResultadoIndexacion
 from secopilot.dominio.trabajos import Ambito, EstadoDocumento, EstadoTrabajo, Etapa, TipoPropietario
 from secopilot.persistencia.indice import IndiceFragmentosMemoria, IndiceFragmentosQdrant
+from secopilot.servicios import contenedor as modulo_contenedor
 from secopilot.servicios import indexacion
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido
@@ -159,6 +160,7 @@ def test_desde_config_usa_qdrant_sin_conectar_y_cerrar_lo_libera() -> None:
 
     contenedor = Contenedor.desde_config(Config(qdrant_url="http://127.0.0.1:1", qdrant_coleccion="SINT-coleccion"))
     assert isinstance(contenedor.indice, IndiceFragmentosQdrant)
+    assert not hasattr(modulo_contenedor, "QdrantClient")  # el contenedor no construye clientes de Qdrant
     contenedor.cerrar()
     contenedor.cerrar()
 
@@ -283,7 +285,7 @@ def test_si_borrar_los_huerfanos_falla_el_cierre_no_se_pierde(caplog: pytest.Log
         raise RuntimeError("SINT-indice-caido")
 
     contenedor.indice.borrar_salvo = lambda *a, **k: None  # type: ignore[method-assign]
-    contenedor.indice.borrar = roto  # type: ignore[method-assign]
+    contenedor.indice.borrar = roto  # type: ignore[method-assign,assignment]
 
     assert drenar(contenedor) == 1
     cerrado = next(t for t in _trabajos(contenedor, EMPRESA_A) if t.etapa is Etapa.indexacion)
