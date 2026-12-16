@@ -31,3 +31,14 @@ HITL-2: las aceptan los ingenieros.
 | 9 | S1-03 | La consulta a SECOP II se corta a los 10 s por fase. Con 30 s contestó en 29,4 s. La evaluación usó la respuesta grabada | `FASE_MAXIMA_S` | Subir el límite en un PR aparte. [EBI-137](https://linear.app/ebis-lab/issue/EBI-137), en Triage |
 | 10 | S1-06 | La extracción es todo o nada: un rechazo del modelo en una página descarta las que ya habían respondido | Primera corrida: rechazo en la 55, se perdieron las 54 anteriores | Guardar las páginas extraídas y marcar las rechazadas como «sin extraer». Cambia el diseño aprobado de S1-06. [EBI-138](https://linear.app/ebis-lab/issue/EBI-138), en Triage; implementado en el [PR 85](https://github.com/hatrickmario/secopilot/pull/85) a petición de MJ |
 | 11 | S1-06 | Si Haiku rechaza una página, no hay otro modelo que la intente, y repetir no sirve | Rechazo en 5 de 5 intentos; Sonnet respondió 3 de 3, pero sobre texto ilegible | Pedir a Sonnet solo las páginas rechazadas, después de EBI-138. Exige revisar ADR-008 y evaluar a Sonnet. En espera: MJ decide hacerlo solo si aparecen más rechazos. [EBI-139](https://linear.app/ebis-lab/issue/EBI-139), en Triage |
+
+## Gate 2 del PR 79 (16-dic)
+
+Las revisiones encontraron fallos en la primera versión del lector, ya corregidos en el mismo PR. Estas mejoras no bloquean:
+
+| # | Origen | Hallazgo | Evidencia | Propuesta |
+|---|---|---|---|---|
+| 12 | S1-05 | El lector ya trata el texto girado, pero ni la spec ni la respuesta 2 de `design.md` lo dicen. Solo lo protegen pruebas unitarias | Tareas 1.8 y 1.9 de `leer-pdf` | Añadir el escenario y ajustar el diseño al cerrar el change |
+| 13 | S1-05 | Una tabla entera girada en una hoja sin `/Rotate` se lee por columnas. Ya pasaba antes | Revisión de código | Tenerlo en cuenta en [EBI-135](https://linear.app/ebis-lab/issue/EBI-135) |
+| 14 | S1-05 | Una marca de agua en diagonal mete letras sueltas en las líneas y celdas que cruza, y una cita literal puede no verificarse. Ya pasaba antes | Revisión de código, con PDF sintéticos | Apartar el texto claramente oblicuo si aparece en pliegos reales |
+| 15 | S1-05 | Dos sellos girados de varias líneas, alineados en un mismo margen, se mezclan línea a línea | Revisión de pruebas | Aceptado como límite: separarlos rompería las listas giradas de etiqueta y valor |
