@@ -2,10 +2,11 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-16, madrugada, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-16, 01:50 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: decidir los tres puntos de «Pendiente de decidir» (#59 ya fusionado) y lanzar la fila S1-04 de
-`make comprobar-local`. Después, S1-05 (HITL-4), con los criterios de aceptación añadidos en EBI-66.
+Próxima acción: HITL-4 de #66 (fila S1-05 de `make comprobar-local`, «Evaluación local» y `hitl-approved`) y
+fusionar #66 y después #67 con *merge commit*. S1-06, S1-07 y S1-11b esperan `make grabar`; S1-08, S1-10 y S1-11a
+dependen de ellas. Siguen abiertos los tres puntos de «Pendiente de decidir».
 
 ## Historias
 
@@ -19,11 +20,11 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 4 | S1-03 · EBI-43 · Borrador desde SECOP II | merged | #57 | — |
 | 1 | 5 | S1-12b · EBI-133 · Registro y trazas | merged | #58 | G6 pendiente: `make humo` y `make humo-observabilidad` en la máquina del ingeniero |
 | 1 | 6 | S1-04 · EBI-44 · Adjuntar PDF | merged | #59 | Fila S1-04 de `make comprobar-local` |
-| 1 | 7 | S1-05 · EBI-66 · Leer PDF | todo | — | HITL-4 |
+| 1 | 7 | S1-05 · EBI-66 · Leer PDF | in-review | #66 | HITL-4: «Evaluación local» con la fila S1-05 de `make comprobar-local` y `hitl-approved` |
 | 1 | 8 | S1-06 · EBI-69 · Extraer requisitos | todo | — | HITL-4 y `make grabar` |
 | 1 | 9 | S1-07 · EBI-72 · Validación por agente | todo | — | HITL-4 y `make grabar` |
 | 1 | 10 | S1-08 · EBI-75 · Pendientes y publicar | todo | — | — |
-| 1 | 11 | S1-09a · EBI-94 · Repositorio de empresa | todo | — | Depende de S1-05 |
+| 1 | 11 | S1-09a · EBI-94 · Repositorio de empresa | in-review | #67 (apilado sobre #66) | Fila S1-09a de `make comprobar-local`; se reapunta a `master` al fusionar #66 |
 | 1 | 12 | S1-09b · EBI-131 · Indexar el repositorio | todo | — | HITL-4 |
 | 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | todo | — | — |
 | 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | todo | — | — |
@@ -82,6 +83,9 @@ Otros PR del sprint:
   3. Documento «En cola» sin trabajo si fallan el encolado y su compensación: propuesta de reconciliarlo en S1-05
      (criterio de aceptación en EBI-66).
 
+- **Ejecución del ámbito `repositorio` (#67, code-review):** todas las lecturas del repositorio de una empresa caen en
+  la misma ejecución (`version_ambito = 1`). Propuesta: fijar la versión del ámbito en S1-09b y en ADR-008 §3.7.
+
 ## Pendiente para el close
 
 - Valorar si el script de grabación de SECOP recorta campos con nombres de personas que el código no usa (#57).
@@ -91,9 +95,22 @@ Otros PR del sprint:
 - **G4 y respuestas binarias**: `tests/contrato/test_openapi.py` exige JSON en toda 2xx; la descarga de PDF se declara
   también como `application/json` para pasar.
 - Anotar en ADR-008 §3.2 la unidad de trabajo por operación del almacén.
+- Anotar en ADR-008 §3.7 dónde se registran las etapas y cómo se tipa el resultado que escribe `cerrar` (hoy la cola
+  solo sabe escribir `ResultadoLectura`; S1-06 necesitará un `ResultadoEtapa` abierto). Gate 2 de #66.
+- `design.md` de `leer-pdf` (tabla `lecturas`, `EtapaFallida`, `cerrar(resultado=)`) y de `repositorio-empresa`
+  (nombres de las fábricas) desactualizados.
+- Flujo de subida casi duplicado entre licitación y repositorio (`servicios/repositorio.py` y `servicios/documentos.py`).
 - Linear va por detrás de GitHub: EBI-43 y EBI-133 siguen en *In Progress* con su PR fusionado. Pasarlas a *Done*.
 
 ## Resumen del lote 1
 
 Para el `dev` de la siguiente historia (V4). Las decisiones que afectan a las siguientes están arriba, en «Decisiones
 tomadas en Gate 2». Los commits de cada historia están en su PR.
+
+- **S1-05 (#66):** `leer_pdf` con pdfplumber 0.11.11; etapa `lectura` registrada en `Contenedor.__init__`; la etapa
+  devuelve `ResultadoLectura` y `cerrar(..., resultado=)` lo escribe con el token. `EtapaFallida(causa)` = fallo de
+  datos sin reintento. Tablas `bloques` y `lecturas` con `ambito_id`. `cerrar` comprueba con `FOR UPDATE` que el
+  documento sigue existiendo (`lectura:documento_retirado`).
+- **S1-09a (#67):** `documentos` con `tipo_propietario`, `licitacion_id` nulo y `ambito_id` generado (sin `NOT NULL`:
+  MariaDB no lo admite en columnas generadas). La base de la cola de G2 no se revierte entre pruebas: usar empresas
+  `uuid4()` propias.
