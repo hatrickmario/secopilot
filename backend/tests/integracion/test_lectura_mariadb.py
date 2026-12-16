@@ -116,7 +116,7 @@ def test_la_lectura_de_un_pdf_se_guarda_y_se_lee_con_el_mismo_contenido(fabrica_
     assert drenar(contenedor) == 1
 
     bloques, total = contenedor.bloques.listar(
-        documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50
+        documento_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50
     )
     assert total == len(bloques) > 0
     assert {b.pagina for b in bloques} == {1, 3}
@@ -191,14 +191,14 @@ def test_el_resultado_de_cerrar_reemplaza_el_anterior_y_respeta_al_propietario(
         assert contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, None, (), resultado)
 
     leidos, total = contenedor.bloques.listar(
-        documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50
+        documento_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50
     )
     assert (leidos, total) == (list(segundo.bloques), 1)  # ids, texto con ñ y cajas de coma flotante intactos
-    assert contenedor.bloques.listar(documento_id, licitacion_id=licitacion_id, owner_id=EMPRESA, limite=50) == ([], 0)
-    assert contenedor.bloques.resumen(documento_id, licitacion_id=licitacion_id, owner_id=EMPRESA) is None
+    assert contenedor.bloques.listar(documento_id, ambito_id=licitacion_id, owner_id=EMPRESA, limite=50) == ([], 0)
+    assert contenedor.bloques.resumen(documento_id, ambito_id=licitacion_id, owner_id=EMPRESA) is None
     assert contenedor.bloques.resumenes(licitacion_id, owner_id=EMPRESA) == {}
     assert contenedor.bloques.resumen(
-        documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION
+        documento_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION
     ) == ResumenLectura(3, (2,))
 
 

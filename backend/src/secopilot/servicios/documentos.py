@@ -255,7 +255,7 @@ def listar_bloques(
         return None
     return contenedor.bloques.listar(
         documento_id,
-        licitacion_id=licitacion_id,
+        ambito_id=licitacion_id,
         owner_id=OWNER_ADMINISTRACION,
         pagina=pagina,
         limite=limite,

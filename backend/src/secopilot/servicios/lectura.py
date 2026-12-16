@@ -50,7 +50,7 @@ def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectu
     return ResultadoLectura(
         tipo_propietario=trabajo.tipo_propietario,
         owner_id=propietario,
-        licitacion_id=licitacion_id,
+        ambito_id=licitacion_id,
         documento_id=documento_id,
         resumen=ResumenLectura(len(lectura.paginas), sin_texto),
         bloques=bloques,
