@@ -13,8 +13,9 @@ from sqlalchemy import DateTime, Index, Integer, Select, String, Uuid, column, s
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
-from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO, ResultadoLectura
+from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO
 from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -26,7 +27,7 @@ from secopilot.dominio.trabajos import (
     hora_utc_sin_zona,
 )
 from secopilot.persistencia.base import Base
-from secopilot.persistencia.bloques import escribir_lectura
+from secopilot.persistencia.bloques import escribir_resultado
 
 # Solo las columnas que `cerrar` consulta; `documentos.py` importa de este módulo, así que no se puede importar su modelo.
 _DOCUMENTOS = table(
@@ -228,7 +229,7 @@ class AlmacenTrabajosSql:
         estado: EstadoTrabajo,
         causa: str | None = None,
         siguientes: Sequence[NuevoTrabajo] = (),
-        resultado: ResultadoLectura | None = None,
+        resultado: ResultadoEtapa | None = None,
     ) -> bool:
         """Cierra el trabajo, escribe su resultado y encola los siguientes en la misma transacción, si el token es suyo.
 
@@ -252,13 +253,13 @@ class AlmacenTrabajosSql:
             if actualizado.rowcount == 0:  # type: ignore[attr-defined]
                 return False
             if escribe and resultado is not None:
-                escribir_lectura(sesion, resultado)
+                escribir_resultado(sesion, resultado)
             for nuevo in siguientes:
                 self._insertar(sesion, nuevo)
             return True
 
     @staticmethod
-    def _documento_vigente(sesion: Session, resultado: ResultadoLectura | None) -> bool:
+    def _documento_vigente(sesion: Session, resultado: ResultadoEtapa | None) -> bool:
         """El documento sigue en `documentos` con ese propietario; la fila queda bloqueada hasta el commit."""
         if resultado is None:
             return False

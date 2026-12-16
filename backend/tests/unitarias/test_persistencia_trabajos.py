@@ -179,7 +179,7 @@ def test_cerrar_escribe_la_lectura_en_la_sesion_que_hace_el_update_con_el_token(
             return type("_R", (), {"rowcount": 1, "first": lambda self: (uuid4(),)})()  # el documento existe
 
     recibidas: list[Any] = []
-    monkeypatch.setattr(modulo, "escribir_lectura", lambda sesion, resultado: recibidas.append(sesion))
+    monkeypatch.setattr(modulo, "escribir_resultado", lambda sesion, resultado: recibidas.append(sesion))
     sesion = _SesionUpdate()
     almacen = AlmacenTrabajosSql(_Fabrica(sesion), lambda: datetime.now(UTC))  # type: ignore[arg-type]
     resultado = ResultadoLectura(

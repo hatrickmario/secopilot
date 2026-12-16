@@ -23,3 +23,6 @@ class Config(BaseSettings):
     grabaciones_secop_dir: Path = Path("tests/grabaciones/secop")
     secop_api_key_id: str | None = None
     secop_api_key_secret: SecretStr | None = None
+    # Índice de fragmentos (S1-09b): Qdrant (ADR-003) y su colección.
+    qdrant_url: str = "http://127.0.0.1:6333"
+    qdrant_coleccion: str = "fragmentos"

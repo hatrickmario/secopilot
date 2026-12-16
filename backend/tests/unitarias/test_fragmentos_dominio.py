@@ -148,3 +148,8 @@ def test_bm25_sin_textos_o_sin_terminos_no_puntua() -> None:
 def test_bm25_prefiere_el_texto_mas_corto_a_igual_frecuencia() -> None:
     puntos = puntuar_bm25("software", ["software", "software " + "relleno " * 30])
     assert puntos[0] > puntos[1]
+
+
+def test_una_pagina_que_empieza_y_acaba_en_fila_de_tabla_no_deja_grupos_vacios() -> None:
+    hijos = _trocear(_bloque(1, 0, "a | b", TipoBloque.fila_tabla), _bloque(1, 1, "c | d", TipoBloque.fila_tabla))
+    assert [h.texto for h in hijos] == ["a | b", "c | d"]

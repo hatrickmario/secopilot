@@ -26,6 +26,7 @@ from secopilot.dominio.trabajos import (
     Etapa,
     NuevoTrabajo,
     TipoPropietario,
+    causa_indexacion_fallida,
     estado_documento,
 )
 from secopilot.servicios.contenedor import Contenedor
@@ -152,6 +153,8 @@ def listar_documentos(contenedor: Contenedor, *, owner_id: OwnerId) -> list[Docu
             causa = next(
                 (t.causa_fallo for t in propios if t.etapa is Etapa.lectura and t.estado is EstadoTrabajo.fallido), None
             )
+        elif estado is EstadoDocumento.indexacion_fallida:
+            causa = causa_indexacion_fallida(propios)
         resultado.append(DocumentoConEstado(documento, estado, lecturas.get(documento.id), causa))
     return resultado
 

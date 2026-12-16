@@ -6,10 +6,11 @@ from uuid import UUID
 
 from opentelemetry.trace import Tracer
 
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Etapa, Trabajo
 from secopilot.ia.modelo import ClienteModelo
 from secopilot.servicios.contenedor import Contenedor
-from secopilot.servicios.etapas import RegistroEtapas, ResultadoEtapa
+from secopilot.servicios.etapas import RegistroEtapas
 
 
 @dataclass(frozen=True)

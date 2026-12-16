@@ -19,6 +19,7 @@ from secopilot.dominio.bloques import Bloque, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import TipoPropietario
 
+CAUSA_DOCUMENTO_RETIRADO = "indexacion:documento_retirado"
 TAMANO_MAX_HIJO = 800
 NIVEL_HIJO = "hijo"
 BM25_K1 = 1.5
@@ -87,7 +88,7 @@ class ResultadoIndexacion:
 
 
 def _partir(linea: str) -> list[str]:
-    """Una línea de más de `TAMANO_MAX_HIJO` se corta en palabras; una palabra más larga se corta por caracteres."""
+    """Una línea de más de `TAMANO_MAX_HIJO` (y por tanto con palabras) se corta en palabras; una palabra más larga se corta por caracteres."""
     partes: list[str] = []
     actual = ""
     for palabra in linea.split():
@@ -102,8 +103,7 @@ def _partir(linea: str) -> list[str]:
             actual = palabra
         else:
             actual = f"{actual} {palabra}" if actual else palabra
-    if actual:
-        partes.append(actual)
+    partes.append(actual)  # nunca vacío: la línea tiene más de `TAMANO_MAX_HIJO` caracteres
     return partes
 
 
