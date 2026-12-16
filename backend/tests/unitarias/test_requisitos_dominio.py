@@ -63,6 +63,9 @@ def test_una_cita_ausente_o_vacia_no_se_localiza() -> None:
 
     assert bloque_de_cita("El proponente debe aportar el RUP.", bloques) is None
     assert bloque_de_cita(" \n ", bloques) is None
+    larga = "SINT El proponente debe aportar el registro mercantil vigente expedido por la camara de comercio."
+    assert bloque_de_cita(larga, _bloques(larga)) is not None
+    assert bloque_de_cita(larga.replace("comercio", "industria"), _bloques(larga)) is None
     assert bloque_de_cita("El proponente", []) is None
 
 
