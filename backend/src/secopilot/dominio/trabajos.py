@@ -182,3 +182,10 @@ def estado_documento(trabajos: Iterable[Trabajo]) -> EstadoDocumento:
     if estados:
         return EstadoDocumento.procesado
     return EstadoDocumento.en_cola
+
+
+def causa_error_lectura(trabajos: Iterable[Trabajo]) -> str | None:
+    """La causa de un documento en `error_lectura`: la del trabajo `lectura` fallido, o `None` si no hay ninguno."""
+    return next(
+        (t.causa_fallo for t in trabajos if t.etapa is Etapa.lectura and t.estado is EstadoTrabajo.fallido), None
+    )

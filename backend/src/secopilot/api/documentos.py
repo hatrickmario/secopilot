@@ -9,20 +9,26 @@ from typing import Any
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.types import Message
 
-from secopilot.api.dependencias import administracion_actual, contenedor_actual, declarar, respuesta_problema
+from secopilot.api.dependencias import (
+    administracion_actual,
+    contenedor_actual,
+    declarar,
+    respuesta_problema,
+    sesion_actual,
+)
 from secopilot.api.errores import (
     archivos_ausentes,
     documento_no_encontrado,
     licitacion_no_encontrada,
     peticion_demasiado_grande,
 )
-from secopilot.contrato.documentos import Documento, ListaDocumentos, Rechazado, ResultadoSubida
+from secopilot.contrato.documentos import Bloque, Documento, ListaBloques, ListaDocumentos, Rechazado, ResultadoSubida
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import (
@@ -30,8 +36,10 @@ from secopilot.servicios.documentos import (
     LicitacionInexistente,
     abrir_contenido,
     adjuntar,
+    listar_bloques,
     listar_documentos,
 )
+from secopilot.servicios.sesiones import SesionActual
 
 router = APIRouter()
 
@@ -143,8 +151,51 @@ def listar(
         documentos = listar_documentos(contenedor, licitacion_id, owner_id=owner_id)
     except LicitacionInexistente:
         raise licitacion_no_encontrada() from None
-    elementos = [Documento.desde_dominio(x.documento, x.estado) for x in documentos]
+    elementos = [Documento.desde_dominio(x.documento, x.estado, x.lectura, x.causa_fallo) for x in documentos]
     return ListaDocumentos(elementos=elementos, total=len(elementos))
+
+
+@router.get(
+    "/licitaciones/{licitacion_id}/documentos/{documento_id}/bloques",
+    summary="Listar los bloques de texto de un documento leído",
+    response_model=ListaBloques,
+    **{
+        **declarar("cualquiera"),
+        "responses": {
+            **declarar("cualquiera")["responses"],
+            404: respuesta_problema(
+                "El documento no existe, es de otra licitación, o la licitación es un borrador y quien pide es una empresa"
+            ),
+        },
+    },
+)
+def listar_bloques_de_documento(
+    licitacion_id: UUID,
+    documento_id: UUID,
+    pagina: int | None = Query(None, ge=1, description="Solo los bloques de esa página (desde 1)."),
+    limite: int = Query(50, ge=1, le=200),
+    desplazamiento: int = Query(0, ge=0),
+    sesion: SesionActual = Depends(sesion_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> ListaBloques:
+    """Los bloques con su página, caja y orden, por página y orden de lectura.
+
+    Administración los lee siempre; una empresa, solo de licitaciones publicadas. Un documento que aún no se ha leído (o
+    cuya lectura falló) devuelve `{"elementos": [], "total": 0}`; una página sin texto no tiene bloques.
+    """
+    encontrados = listar_bloques(
+        contenedor,
+        sesion.cuenta.perfil,
+        licitacion_id,
+        documento_id,
+        pagina=pagina,
+        limite=limite,
+        desplazamiento=desplazamiento,
+    )
+    if encontrados is None:
+        raise documento_no_encontrado()
+    bloques, total = encontrados
+    return ListaBloques(elementos=[Bloque.desde_dominio(x) for x in bloques], total=total)
 
 
 @router.get(

@@ -9,7 +9,7 @@ from opentelemetry.trace import Tracer
 from secopilot.dominio.trabajos import Etapa, Trabajo
 from secopilot.ia.modelo import ClienteModelo
 from secopilot.servicios.contenedor import Contenedor
-from secopilot.servicios.etapas import RegistroEtapas
+from secopilot.servicios.etapas import RegistroEtapas, ResultadoEtapa
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,7 @@ class Contexto:
     ejecucion_id: UUID | None = None
 
 
-FuncionEtapa = Callable[[Contexto, Trabajo], None]
+FuncionEtapa = Callable[[Contexto, Trabajo], ResultadoEtapa | None]
 
 
 def registrar_etapa(registro: RegistroEtapas, etapa: Etapa | str, funcion: FuncionEtapa) -> None:

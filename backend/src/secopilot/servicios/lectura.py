@@ -1,0 +1,65 @@
+"""Etapa `lectura` (FR-05): del original en S3 a los bloques con localizador.
+
+La etapa no escribe nada: devuelve el `ResultadoLectura` y `cerrar` lo guarda en la transacción que comprueba el token
+de reclamo, así que un trabajo reencolado por latido vencido no deja bloques (ADR-008 §3.7).
+"""
+
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
+
+from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO, Bloque, ResultadoLectura, ResumenLectura, TipoBloque
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.documentos import clave_objeto
+from secopilot.dominio.trabajos import Trabajo
+from secopilot.lectores.pdf import LecturaFallida, leer_pdf
+from secopilot.servicios.etapas import EtapaFallida
+
+if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría un ciclo
+    from secopilot.servicios.contenedor import Contenedor
+
+
+class DocumentoSinOriginal(LookupError):
+    """El documento existe pero su original ya no está en el almacenamiento de objetos."""
+
+
+def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectura:
+    """Lee el PDF del documento del trabajo. `EtapaFallida` si el documento se retiró o no se puede abrir; los fallos de S3 se propagan."""
+    licitacion_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
+    documento = contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=propietario)
+    if documento is None:  # se retiró mientras esperaba en la cola: no hay nada que reintentar
+        raise EtapaFallida(CAUSA_DOCUMENTO_RETIRADO)
+    trozos = contenedor.objetos.abrir(clave_objeto(licitacion_id, documento_id), owner_id=propietario)
+    if trozos is None:
+        raise DocumentoSinOriginal(str(documento_id))
+    try:
+        lectura = leer_pdf(b"".join(trozos))
+    except LecturaFallida as fallo:
+        raise EtapaFallida(fallo.causa) from None
+    bloques = tuple(
+        Bloque(
+            id=uuid4(),
+            documento_id=documento_id,
+            pagina=b.pagina,
+            orden=b.orden,
+            tipo=TipoBloque(b.tipo),
+            texto=b.texto,
+            caja=(b.caja.x0, b.caja.y0, b.caja.x1, b.caja.y1),
+        )
+        for pagina in lectura.paginas
+        for b in pagina.bloques
+    )
+    sin_texto = tuple(p.numero for p in lectura.paginas if p.requiere_ocr)
+    return ResultadoLectura(
+        tipo_propietario=trabajo.tipo_propietario,
+        owner_id=propietario,
+        ambito_id=licitacion_id,
+        documento_id=documento_id,
+        resumen=ResumenLectura(len(lectura.paginas), sin_texto),
+        bloques=bloques,
+    )
+
+
+def etapa_lectura(contexto: Any, trabajo: Trabajo) -> ResultadoLectura:
+    """La función de la etapa `lectura` que registra el `Contenedor`: `contexto.contenedor` es el de la ejecución."""
+    resultado: ResultadoLectura = leer_documento(contexto.contenedor, trabajo)
+    return resultado

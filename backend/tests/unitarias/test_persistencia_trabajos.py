@@ -5,11 +5,14 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+import pytest
 from sqlalchemy.dialects.mysql.mariadb import MariaDBDialect
 from sqlalchemy.engine import default
 
+from secopilot.dominio.bloques import ResultadoLectura, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, crear_trabajo
+from secopilot.persistencia import trabajos as modulo
 from secopilot.persistencia.base import Base, crear_motor
 from secopilot.persistencia.trabajos import AlmacenTrabajosSql, a_fila_trabajo, a_trabajo
 
@@ -165,3 +168,26 @@ def test_las_horas_de_trabajos_guardan_microsegundos_en_mariadb() -> None:
     for columna in ("latido", "creado_en", "actualizado_en"):
         assert tabla.c[columna].type.compile(dialect=MariaDBDialect()) == "DATETIME(6)", columna
         assert tabla.c[columna].type.compile(dialect=default.DefaultDialect()) == "DATETIME", columna
+
+
+def test_cerrar_escribe_la_lectura_en_la_sesion_que_hace_el_update_con_el_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _SesionUpdate(_Sesion):
+        def execute(self, consulta: Any) -> Any:
+            self.consultas.append(consulta)
+            return type("_R", (), {"rowcount": 1, "first": lambda self: (uuid4(),)})()  # el documento existe
+
+    recibidas: list[Any] = []
+    monkeypatch.setattr(modulo, "escribir_lectura", lambda sesion, resultado: recibidas.append(sesion))
+    sesion = _SesionUpdate()
+    almacen = AlmacenTrabajosSql(_Fabrica(sesion), lambda: datetime.now(UTC))  # type: ignore[arg-type]
+    resultado = ResultadoLectura(
+        TipoPropietario.administracion, OwnerId(uuid4()), uuid4(), uuid4(), ResumenLectura(1, ()), ()
+    )
+
+    assert almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.hecho, None, (), resultado) is True
+
+    assert recibidas == [sesion]  # la misma sesión (y transacción) que el UPDATE con el token
+    assert "FOR UPDATE" in _sql(sesion.consultas[0])  # primero comprueba el documento (y lo bloquea)
+    assert "UPDATE trabajos" in _sql(sesion.consultas[1])

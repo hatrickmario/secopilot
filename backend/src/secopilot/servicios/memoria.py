@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import BinaryIO
 from uuid import UUID, uuid4
 
+from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO, Bloque, ResultadoLectura, ResumenLectura
 from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.documentos import Documento, DocumentoExistente, exigir_clave_propia
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
@@ -56,17 +57,72 @@ class AlmacenCuentasMemoria:
         self._sesiones[sesion.token_hash] = sesion
 
 
+class BloqueRepositorioMemoria:
+    """`RepositorioBloques` sobre un diccionario. Solo `AlmacenTrabajosMemoria.cerrar` escribe (`reemplazar`)."""
+
+    def __init__(self) -> None:
+        self._cerrojo = threading.RLock()
+        self._lecturas: dict[UUID, ResultadoLectura] = {}  # por documento
+
+    def reemplazar(self, resultado: ResultadoLectura) -> None:
+        """Sustituye la lectura del documento; lo llama `cerrar` con el cerrojo de la cola tomado."""
+        with self._cerrojo:
+            self._lecturas[resultado.documento_id] = resultado
+
+    def _propia(self, documento_id: UUID, ambito_id: UUID, owner_id: OwnerId) -> ResultadoLectura | None:
+        lectura = self._lecturas.get(documento_id)
+        if lectura is None or (lectura.ambito_id, lectura.owner_id) != (ambito_id, owner_id):
+            return None
+        return lectura
+
+    def listar(
+        self,
+        documento_id: UUID,
+        *,
+        ambito_id: UUID,
+        owner_id: OwnerId,
+        pagina: int | None = None,
+        limite: int,
+        desplazamiento: int = 0,
+    ) -> tuple[list[Bloque], int]:
+        with self._cerrojo:
+            lectura = self._propia(documento_id, ambito_id, owner_id)
+        if lectura is None:
+            return [], 0
+        coinciden = sorted(
+            (b for b in lectura.bloques if pagina is None or b.pagina == pagina), key=lambda b: (b.pagina, b.orden)
+        )
+        return coinciden[desplazamiento : desplazamiento + limite], len(coinciden)
+
+    def resumen(self, documento_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> ResumenLectura | None:
+        with self._cerrojo:
+            lectura = self._propia(documento_id, ambito_id, owner_id)
+        return lectura.resumen if lectura is not None else None
+
+    def resumenes(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
+        with self._cerrojo:
+            return {
+                documento_id: x.resumen
+                for documento_id, x in self._lecturas.items()
+                if (x.ambito_id, x.owner_id) == (ambito_id, owner_id)
+            }
+
+
 class AlmacenTrabajosMemoria:
     """`AlmacenTrabajos` sobre un diccionario, con el reloj inyectado y un cerrojo (el worker usa hilos).
 
     El orden de reclamo es el de creación y, a igual hora, el de encolado: no depende de los identificadores.
+    `bloques` es donde `cerrar` escribe el resultado de una lectura; el `Contenedor` lee de ese mismo repositorio.
     """
 
-    def __init__(self, reloj: Callable[[], datetime]) -> None:
+    def __init__(self, reloj: Callable[[], datetime], bloques: BloqueRepositorioMemoria | None = None) -> None:
         self._reloj = reloj
+        self.bloques = bloques if bloques is not None else BloqueRepositorioMemoria()
         self._cerrojo = threading.RLock()
         self._trabajos: dict[UUID, Trabajo] = {}  # los diccionarios conservan el orden de inserción
         self._por_huella: dict[str, UUID] = {}
+        # El `Contenedor` lo asigna. Sin él no se comprueba que el documento exista (la tabla real sí lo exige por FK).
+        self.documentos: DocumentoRepositorioMemoria | None = None
 
     def _ahora(self) -> datetime:
         return hora_utc_sin_zona(self._reloj())
@@ -159,6 +215,7 @@ class AlmacenTrabajosMemoria:
         estado: EstadoTrabajo,
         causa: str | None = None,
         siguientes: Sequence[NuevoTrabajo] = (),
+        resultado: ResultadoLectura | None = None,
     ) -> bool:
         with self._cerrojo:
             trabajo = self._trabajos.get(trabajo_id)
@@ -168,12 +225,27 @@ class AlmacenTrabajosMemoria:
                 or trabajo.token_reclamo != token_reclamo
             ):
                 return False
+            if resultado is not None and estado is EstadoTrabajo.hecho and self._retirado(resultado):
+                self._trabajos[trabajo_id] = replace(
+                    trabajo,
+                    estado=EstadoTrabajo.fallido,
+                    causa_fallo=CAUSA_DOCUMENTO_RETIRADO,
+                    token_reclamo=None,
+                    latido=None,
+                    actualizado_en=self._ahora(),
+                )
+                return True
             self._trabajos[trabajo_id] = replace(
                 trabajo, estado=estado, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=self._ahora()
             )
             for nuevo in siguientes:
                 self._insertar(nuevo)
+            if resultado is not None and estado is EstadoTrabajo.hecho:
+                self.bloques.reemplazar(resultado)
             return True
+
+    def _retirado(self, resultado: ResultadoLectura) -> bool:
+        return self.documentos is not None and not self.documentos.existe(resultado.documento_id, resultado.owner_id)
 
     def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
         with self._cerrojo:
@@ -335,6 +407,10 @@ class DocumentoRepositorioMemoria:
             ):
                 raise DocumentoExistente(documento.huella_sha256)
             self._documentos.append((owner_id, documento))
+
+    def existe(self, documento_id: UUID, owner_id: OwnerId) -> bool:
+        with self._cerrojo:
+            return any(dueno == owner_id and x.id == documento_id for dueno, x in self._documentos)
 
     def obtener(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> Documento | None:
         return next((x for x in self.listar(licitacion_id, owner_id=owner_id) if x.id == documento_id), None)

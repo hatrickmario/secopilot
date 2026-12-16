@@ -207,3 +207,11 @@ def test_bajar_la_migracion_de_documentos_quita_la_tabla_y_la_columna() -> None:
     assert "DROP TABLE documentos" in ddl
     assert "DROP INDEX uq_documentos_licitacion_huella" not in ddl
     assert ddl.index("DROP TABLE documentos") < ddl.index("DROP COLUMN version_extraccion")
+
+
+def test_bloques_tiene_texto_largo_y_se_borra_con_su_documento() -> None:
+    ddl = _ddl("head")
+
+    assert "texto MEDIUMTEXT NOT NULL" in ddl
+    assert ddl.count("FOREIGN KEY(documento_id) REFERENCES documentos (id) ON DELETE CASCADE") == 2
+    assert "CONSTRAINT uq_bloques_documento_pagina_orden UNIQUE (documento_id, pagina, orden)" in ddl

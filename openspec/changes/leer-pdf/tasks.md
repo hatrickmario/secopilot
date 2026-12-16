@@ -1,11 +1,15 @@
 ## 1. Tareas
 
-- [ ] 1.1 `pdfplumber==0.11.11` en las dependencias (`uv add`): cambia `uv.lock` en un paquete de IA (HITL-4)
-- [ ] 1.2 `leer_pdf` con bloques, cajas, filas de tabla y páginas sin texto
-- [ ] 1.3 Migración de `bloques`; etapa `lectura` registrada en la cola con su efecto de fallo
-- [ ] 1.4 Ruta de bloques y campos nuevos de `Documento`; regenerar `backend/openapi.json`
-- [ ] 1.5 Fábrica: tabla y páginas sin texto en `pliego_sint`
+- [x] 1.1 `pdfplumber==0.11.11` en las dependencias (`uv add`): cambia `uv.lock` en un paquete de IA (HITL-4)
+- [x] 1.2 `leer_pdf` con bloques, cajas, filas de tabla y páginas sin texto
+- [x] 1.3 Migración de `bloques`; etapa `lectura` registrada en la cola con su efecto de fallo
+- [x] 1.4 Ruta de bloques y campos nuevos de `Documento`; regenerar `backend/openapi.json`
+- [x] 1.5 Fábrica: tabla y páginas sin texto en `pliego_sint`
 - [ ] 1.6 PR con `## Evaluación local`: salida de la fila de S1-05 de `make comprobar-local`
+- [x] 1.7 La etapa `lectura` no escribe sus bloques por su cuenta: devuelve el resultado y `cerrar` lo escribe en la
+  misma transacción que comprueba `token_reclamo` (criterio de aceptación de EBI-66, decisión de MJ del 15-dic). Si el
+  trabajo se reencoló por latido vencido, el resultado tardío se descarta entero: un worker vencido que intenta cerrar
+  no deja bloques escritos (prueba unitaria en memoria y de integración contra la cola real)
 
 ## 2. Lista de pruebas
 
@@ -18,7 +22,8 @@ Aceptación en `backend/tests/aceptacion/test_leer_pdf.py`, con `@pytest.mark.fr
 - `leer-pdf:pagina-sin-texto`
 - `leer-pdf:pdf-ilegible`
 
-Integración (G2, del dev): la etapa `lectura` en la cola real. Comprobación local y HITL-4 (ingeniero): fila de
+Integración (G2, del dev, `backend/tests/integracion/test_lectura_mariadb.py`): la etapa `lectura` en la cola real y
+un worker vencido que intenta cerrar sin dejar bloques. Comprobación local y HITL-4 (ingeniero): fila de
 S1-05.
 
 ## Contact set

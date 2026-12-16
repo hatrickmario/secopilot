@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from secopilot.dominio.bloques import Bloque as BloqueDominio
+from secopilot.dominio.bloques import ResumenLectura, TipoBloque
 from secopilot.dominio.documentos import Causa
 from secopilot.dominio.documentos import Documento as DocumentoDominio
 from secopilot.dominio.trabajos import EstadoDocumento
@@ -17,15 +19,33 @@ class Documento(BaseModel):
     huella_sha256: str
     tamano_bytes: int
     estado: EstadoDocumento
+    paginas: int | None = Field(default=None, description="Páginas del PDF; `null` mientras no se ha leído.")
+    paginas_requieren_ocr: list[int] | None = Field(
+        default=None,
+        description="Números de página (desde 1) sin texto, que necesitan OCR y no tienen bloques; `null` sin leer.",
+    )
+    causa_fallo: str | None = Field(
+        default=None,
+        description="Solo con estado `error_lectura`: `lectura:pdf_ilegible` o `lectura:pdf_cifrado`.",
+    )
 
     @classmethod
-    def desde_dominio(cls, documento: DocumentoDominio, estado: EstadoDocumento) -> "Documento":
+    def desde_dominio(
+        cls,
+        documento: DocumentoDominio,
+        estado: EstadoDocumento,
+        lectura: ResumenLectura | None = None,
+        causa_fallo: str | None = None,
+    ) -> "Documento":
         return cls(
             id=documento.id,
             nombre=documento.nombre,
             huella_sha256=documento.huella_sha256,
             tamano_bytes=documento.tamano_bytes,
             estado=estado,
+            paginas=lectura.paginas if lectura is not None else None,
+            paginas_requieren_ocr=list(lectura.paginas_requieren_ocr) if lectura is not None else None,
+            causa_fallo=causa_fallo,
         )
 
 
@@ -49,4 +69,39 @@ class ListaDocumentos(BaseModel):
     """Documentos de una licitación, por orden de adjunto."""
 
     elementos: list[Documento]
+    total: int
+
+
+class Bloque(BaseModel):
+    """Un fragmento de una página con su localizador: una línea de texto o una fila de tabla."""
+
+    id: UUID
+    documento_id: UUID
+    pagina: int = Field(description="Número de página, desde 1.")
+    orden: int = Field(description="Posición en la página, de arriba abajo y de izquierda a derecha, desde 0.")
+    tipo: TipoBloque
+    texto: str = Field(description="Las celdas de una fila de tabla van unidas con ` | `.")
+    caja: list[float] = Field(
+        min_length=4,
+        max_length=4,
+        description="`[x0, top, x1, bottom]` en puntos PDF, con el origen arriba a la izquierda.",
+    )
+
+    @classmethod
+    def desde_dominio(cls, bloque: BloqueDominio) -> "Bloque":
+        return cls(
+            id=bloque.id,
+            documento_id=bloque.documento_id,
+            pagina=bloque.pagina,
+            orden=bloque.orden,
+            tipo=bloque.tipo,
+            texto=bloque.texto,
+            caja=list(bloque.caja),
+        )
+
+
+class ListaBloques(BaseModel):
+    """Bloques de un documento por página y orden. `total` cuenta los que cumplen el filtro, sin paginar."""
+
+    elementos: list[Bloque]
     total: int

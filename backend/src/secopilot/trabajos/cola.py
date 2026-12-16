@@ -7,6 +7,7 @@ from collections.abc import Callable, Collection
 from typing import TypeVar
 from uuid import UUID
 
+from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -76,10 +77,17 @@ def reencolar_vencidos(contenedor: Contenedor) -> int:
     return contenedor.trabajos.reencolar_vencidos(umbrales.latido_vencimiento_s, umbrales.intentos_max)
 
 
-def cerrar(contenedor: Contenedor, trabajo: Trabajo, estado: EstadoTrabajo, causa: str | None = None) -> bool:
-    """Cierra con el `token_reclamo` del trabajo. Si queda `hecho`, encola en la misma transacción la etapa siguiente.
+def cerrar(
+    contenedor: Contenedor,
+    trabajo: Trabajo,
+    estado: EstadoTrabajo,
+    causa: str | None = None,
+    resultado: ResultadoLectura | None = None,
+) -> bool:
+    """Cierra con el `token_reclamo` del trabajo. Si queda `hecho`, escribe su `resultado` y encola la etapa siguiente.
 
-    `False` si el trabajo se reencoló mientras tanto: el resultado se descarta.
+    El resultado, el estado y la etapa siguiente van en la misma transacción que comprueba el token (ADR-008 §3.7).
+    `False` si el trabajo se reencoló mientras tanto: el resultado se descarta entero.
     """
     assert trabajo.token_reclamo is not None  # noqa: S101 - un trabajo reclamado siempre lo trae
     siguientes: list[NuevoTrabajo] = []
@@ -100,4 +108,4 @@ def cerrar(contenedor: Contenedor, trabajo: Trabajo, estado: EstadoTrabajo, caus
                     traceparent=trabajo.traceparent,
                 )
             )
-    return contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, estado, causa, siguientes)
+    return contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, estado, causa, siguientes, resultado)

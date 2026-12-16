@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from typing import BinaryIO
 from uuid import UUID, uuid4
 
-from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.bloques import Bloque, ResumenLectura
+from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
 from secopilot.dominio.documentos import (
     VENTANA_FIRMA,
     Causa,
@@ -28,10 +29,12 @@ from secopilot.dominio.trabajos import (
     Etapa,
     NuevoTrabajo,
     TipoPropietario,
+    causa_error_lectura,
     estado_documento,
 )
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.ejecuciones import abrir_ejecucion
+from secopilot.servicios.licitaciones import obtener_licitacion
 
 registro = logging.getLogger(__name__)
 
@@ -53,8 +56,12 @@ class ArchivoSubido:
 
 @dataclass(frozen=True)
 class DocumentoConEstado:
+    """El documento con su estado y, si ya se leyó, su resumen; `causa_fallo` solo con `error_lectura`."""
+
     documento: Documento
     estado: EstadoDocumento
+    lectura: ResumenLectura | None = None
+    causa_fallo: str | None = None
 
 
 @dataclass(frozen=True)
@@ -213,10 +220,45 @@ def listar_documentos(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: 
     trabajos = contenedor.trabajos.listar_ambito(
         Ambito.licitacion, licitacion_id, tipo_propietario=TipoPropietario.administracion, owner_id=owner_id
     )
-    return [
-        DocumentoConEstado(x, estado_documento(t for t in trabajos if t.unidad_id == x.id))
-        for x in contenedor.documentos.listar(licitacion_id, owner_id=owner_id)
-    ]
+    lecturas = contenedor.bloques.resumenes(licitacion_id, owner_id=owner_id)
+    resultado: list[DocumentoConEstado] = []
+    for documento in contenedor.documentos.listar(licitacion_id, owner_id=owner_id):
+        propios = [t for t in trabajos if t.unidad_id == documento.id]
+        estado = estado_documento(propios)
+        causa = None
+        if estado is EstadoDocumento.error_lectura:
+            causa = causa_error_lectura(propios)
+        resultado.append(DocumentoConEstado(documento, estado, lecturas.get(documento.id), causa))
+    return resultado
+
+
+def listar_bloques(
+    contenedor: Contenedor,
+    perfil: Perfil,
+    licitacion_id: UUID,
+    documento_id: UUID,
+    *,
+    pagina: int | None = None,
+    limite: int,
+    desplazamiento: int = 0,
+) -> tuple[list[Bloque], int] | None:
+    """Los bloques del documento (de una página, si se pide) y su total; un documento sin leer da `([], 0)`.
+
+    `None` si la licitación o el documento no existen, o el documento es de otra licitación. Una empresa solo ve las
+    licitaciones publicadas (`CatalogoPublicado`); los documentos son siempre de administración.
+    """
+    if obtener_licitacion(contenedor, perfil, licitacion_id) is None:
+        return None
+    if contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION) is None:
+        return None
+    return contenedor.bloques.listar(
+        documento_id,
+        ambito_id=licitacion_id,
+        owner_id=OWNER_ADMINISTRACION,
+        pagina=pagina,
+        limite=limite,
+        desplazamiento=desplazamiento,
+    )
 
 
 def abrir_contenido(

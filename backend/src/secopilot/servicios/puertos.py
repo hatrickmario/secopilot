@@ -8,6 +8,7 @@ from collections.abc import Collection, Iterator, Sequence
 from typing import BinaryIO, Protocol
 from uuid import UUID
 
+from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.documentos import Documento
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
@@ -105,11 +106,13 @@ class AlmacenTrabajos(Protocol):
         estado: EstadoTrabajo,
         causa: str | None = None,
         siguientes: Sequence[NuevoTrabajo] = (),
+        resultado: ResultadoLectura | None = None,
     ) -> bool:
-        """Cierra el trabajo y encola `siguientes` en la misma operación, solo si el token sigue siendo suyo.
+        """Cierra el trabajo, escribe su `resultado` y encola `siguientes` en la misma operación, solo si el token es suyo.
 
-        Libera el token y el latido. `False` (sin escribir nada) si el trabajo ya no está `en_curso` con ese token,
-        por ejemplo porque se reencoló mientras se ejecutaba.
+        Libera el token y el latido. `False` (sin escribir nada, tampoco el resultado) si el trabajo ya no está
+        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El `resultado` de una lectura
+        reemplaza los bloques que el documento tuviera.
         """
         ...
 
@@ -221,6 +224,35 @@ class RepositorioDocumentos(Protocol):
 
     def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
         """Los documentos de la licitación de ese propietario, por orden de creación."""
+        ...
+
+
+class RepositorioBloques(Protocol):
+    """Bloques de los documentos leídos (tabla de producto, ADR-008 §3.4): toda lectura filtra por `owner_id`.
+
+    No hay escritura aquí: el resultado de la lectura lo escribe `AlmacenTrabajos.cerrar` en la transacción que
+    comprueba el token de reclamo.
+    """
+
+    def listar(
+        self,
+        documento_id: UUID,
+        *,
+        ambito_id: UUID,
+        owner_id: OwnerId,
+        pagina: int | None = None,
+        limite: int,
+        desplazamiento: int = 0,
+    ) -> tuple[list[Bloque], int]:
+        """Los bloques del documento (de esa pagina, si se pide) por página y orden, y el total sin paginar."""
+        ...
+
+    def resumen(self, documento_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> ResumenLectura | None:
+        """Páginas y páginas sin texto del documento, o `None` si no se ha leído."""
+        ...
+
+    def resumenes(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
+        """El resumen de cada documento leído de la licitación, por `documento_id`."""
         ...
 
 

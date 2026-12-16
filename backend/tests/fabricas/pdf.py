@@ -1,31 +1,111 @@
-"""PDF sintético (`SINT-`) mínimo, con capa de texto, para las pruebas de adjuntar documentos (S1-04).
+"""PDF sintético (`SINT-`) mínimo, con capa de texto, para las pruebas de adjuntar y leer documentos (S1-04 y S1-05).
 
 Es determinista: el mismo `(paginas, texto)` da siempre los mismos bytes (reportlab con `invariant`), así que dos
 llamadas iguales son un duplicado por huella y dos con `texto` distinto no lo son. No contiene ningún dato real.
+
+`tabla` se dibuja con bordes en la primera página con texto; `paginas_sin_texto` son páginas (desde 1) que solo llevan
+una imagen PNG de texto rasterizado con Pillow, sin objetos de texto (hay que leerlas con OCR).
 """
 
+from collections.abc import Sequence
 from io import BytesIO
 
+from PIL import Image, ImageDraw, ImageFont
 from reportlab.lib.pagesizes import LETTER
+from reportlab.lib.pdfencrypt import StandardEncryption
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
 PREFIJO = "SINT-"
 TEXTO_POR_DEFECTO = "SINT pliego de condiciones sintetico"
+ANCHO_COLUMNA = 130
+ALTO_FILA = 24
+TOPE_TABLA = 150  # distancia desde arriba de la página al borde superior de la tabla, bajo las dos líneas de texto
 
 
-def pliego_sint(paginas: int = 1, texto: str | None = None) -> bytes:
-    """Un PDF de `paginas` páginas (al menos una) con `texto` (o el de por defecto) y el número de cada página."""
+def pdf_ilegible() -> bytes:
+    """Empieza por `%PDF-1.7` (pasa la firma de S1-04) y sigue con 2 KB fijos que no forman un PDF."""
+    return b"%PDF-1.7\n" + bytes((i * 7 + 3) % 256 for i in range(2048))
+
+
+def pdf_cifrado() -> bytes:
+    """Un PDF de una página con texto, cifrado con clave de usuario: `leer_pdf` lo rechaza con `lectura:pdf_cifrado`."""
+    salida = BytesIO()
+    cifra = StandardEncryption("clave-usuario", ownerPassword="clave-dueno")
+    lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0, encrypt=cifra)
+    lienzo.setFont("Helvetica", 12)
+    lienzo.drawString(72, LETTER[1] - 72, f"{PREFIJO}secreto")
+    lienzo.showPage()
+    lienzo.save()
+    return salida.getvalue()
+
+
+def _imagen_de_texto(texto: str) -> BytesIO:
+    """Un PNG con `texto` rasterizado: determinista y sin objetos de texto al incrustarlo en el PDF."""
+    imagen = Image.new("L", (480, 120), 255)
+    ImageDraw.Draw(imagen).text((16, 40), texto, fill=0, font=ImageFont.load_default(size=28))
+    salida = BytesIO()
+    imagen.save(salida, format="PNG")
+    salida.seek(0)
+    return salida
+
+
+def _dibujar_tabla(lienzo: Canvas, tabla: Sequence[Sequence[str]], alto_pagina: float) -> None:
+    """La tabla con bordes (rejilla completa) desde `TOPE_TABLA` puntos bajo el borde superior."""
+    columnas = max(len(fila) for fila in tabla)
+    arriba = alto_pagina - TOPE_TABLA
+    izquierda = 72
+    derecha = izquierda + columnas * ANCHO_COLUMNA
+    lienzo.setLineWidth(1)
+    for i in range(len(tabla) + 1):
+        lienzo.line(izquierda, arriba - i * ALTO_FILA, derecha, arriba - i * ALTO_FILA)
+    for j in range(columnas + 1):
+        lienzo.line(
+            izquierda + j * ANCHO_COLUMNA, arriba, izquierda + j * ANCHO_COLUMNA, arriba - len(tabla) * ALTO_FILA
+        )
+    lienzo.setFont("Helvetica", 10)
+    for i, fila in enumerate(tabla):
+        for j, celda in enumerate(fila):
+            lienzo.drawString(izquierda + j * ANCHO_COLUMNA + 6, arriba - i * ALTO_FILA - 16, celda)
+
+
+def pliego_sint(
+    paginas: int = 1,
+    texto: str | None = None,
+    *,
+    tabla: Sequence[Sequence[str]] | None = None,
+    paginas_sin_texto: Sequence[int] = (),
+) -> bytes:
+    """Un PDF de `paginas` páginas (al menos una) con `texto` (o el de por defecto) y el número de cada página.
+
+    `tabla` (filas de celdas, que deben ser únicas) va en la primera página con texto. `paginas_sin_texto` son números
+    de página, desde 1, que solo llevan una imagen.
+    """
     if paginas < 1:
         raise ValueError("un PDF tiene al menos una página")
+    sin_texto = set(paginas_sin_texto)
+    if any(n < 1 or n > paginas for n in sin_texto):
+        raise ValueError("una página sin texto cae fuera del documento")
+    con_texto = [n for n in range(1, paginas + 1) if n not in sin_texto]
+    if tabla and not con_texto:
+        raise ValueError("la tabla necesita una página con texto")
+    pagina_de_tabla = con_texto[0] if tabla else None
     contenido = texto if texto is not None else TEXTO_POR_DEFECTO
     salida = BytesIO()
     lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0)
     lienzo.setTitle(f"{PREFIJO}pliego")
     alto = LETTER[1]
     for numero in range(1, paginas + 1):
-        lienzo.setFont("Helvetica", 12)
-        lienzo.drawString(72, alto - 72, contenido)
-        lienzo.drawString(72, alto - 96, f"Pagina {numero} de {paginas}")
+        if numero in sin_texto:
+            lienzo.drawImage(
+                ImageReader(_imagen_de_texto(f"SINT imagen {numero}")), 72, alto - 200, width=360, height=90
+            )
+        else:
+            lienzo.setFont("Helvetica", 12)
+            lienzo.drawString(72, alto - 72, contenido)
+            lienzo.drawString(72, alto - 96, f"Pagina {numero} de {paginas}")
+            if numero == pagina_de_tabla and tabla:
+                _dibujar_tabla(lienzo, tabla, alto)
         lienzo.showPage()
     lienzo.save()
     return salida.getvalue()
