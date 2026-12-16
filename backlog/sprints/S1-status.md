@@ -69,7 +69,8 @@ Otros PR del sprint:
 - **PR #58 (MJ, 15-dic):** ejecuciones de administración con `OWNER_ADMINISTRACION`; definiciones del resumen
   confirmadas (duración en reloj de pared). `reintentos_http` = 0 con el cliente real se deja y se documenta como
   «no medido».
-- **PR #66 (MJ, 16-dic):** se mantiene la tabla `lecturas` y `design.md` de `leer-pdf` se actualiza en el close. El
+- **PR #66 (MJ, 16-dic):** se aceptan las dependencias transitivas de pdfplumber (todas con licencia permisiva). Se
+  mantiene la tabla `lecturas` y `design.md` de `leer-pdf` se actualiza en el close. El
   documento «En cola» sin trabajo (doble fallo al encolar y compensar) se deja como está en S1: resubir el archivo ya lo
   repara. Se propone para S2 una reconciliación en el worker, junto a `POST …/trabajos/{t}/reintentar` (S2-08), que
   necesita una función `@acceso_global` (ADR-008 §3.4).
@@ -97,6 +98,7 @@ Otros PR del sprint:
 - **G4 y respuestas binarias**: `tests/contrato/test_openapi.py` exige JSON en toda 2xx; la descarga de PDF se declara
   también como `application/json` para pasar.
 - Anotar en ADR-008 §3.2 la unidad de trabajo por operación del almacén.
+- ADR-005: añadir las transitivas de pdfplumber y sus licencias; ADR-008 §3: `pillow` y `pypdfium2` pasan a producción (#66).
 - Anotar en ADR-008 §3.7 dónde se registran las etapas y cómo se tipa el resultado que escribe `cerrar` (hoy la cola
   solo sabe escribir `ResultadoLectura`; S1-06 necesitará un `ResultadoEtapa` abierto). Gate 2 de #66.
 - `design.md` de `leer-pdf` (tabla `lecturas`, `EtapaFallida`, `cerrar(resultado=)`) y de `repositorio-empresa`
