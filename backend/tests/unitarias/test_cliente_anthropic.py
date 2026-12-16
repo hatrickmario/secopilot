@@ -125,3 +125,15 @@ class Arbol(BaseModel):
 def test_esquema_recursivo_se_rechaza() -> None:
     with pytest.raises(ValueError, match="recursivo"):
         esquema_estricto(Arbol)
+
+
+def test_el_esfuerzo_solo_se_envia_si_la_peticion_lo_pide() -> None:
+    cliente, mensajes = _cliente(_respuesta())
+    peticion = _peticion()
+    cliente.completar(peticion)
+    cliente.completar(peticion.model_copy(update={"parametros": {**peticion.parametros, "esfuerzo": "medium"}}))
+
+    sin_esfuerzo, con_esfuerzo = (x["output_config"] for x in mensajes.llamadas)
+    assert "effort" not in sin_esfuerzo
+    assert con_esfuerzo["effort"] == "medium"
+    assert con_esfuerzo["format"] == sin_esfuerzo["format"]
