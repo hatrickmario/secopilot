@@ -13,7 +13,7 @@ from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, Perfil
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
 from secopilot.dominio.requisitos import Requisito
 from secopilot.dominio.trabajos import Ambito, EstadoDocumento, EstadoTrabajo, Etapa, Trabajo
-from secopilot.ia.modelo import ClienteSimulado, ClienteValidado
+from secopilot.ia.modelo import ClienteSimulado, ClienteValidado, Cruda, FalloModelo, PeticionModelo
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, DocumentoConEstado, adjuntar, listar_documentos
 from secopilot.servicios.requisitos import listar_requisitos
@@ -35,9 +35,29 @@ def _salida(*propuestas: dict[str, Any]) -> dict[str, Any]:
     return {"requisitos": list(propuestas)}
 
 
+RECHAZO = "SINT rechazo"
+
+
+class _SimuladoQueRechaza(ClienteSimulado):
+    """Como `ClienteSimulado`, pero la respuesta `RECHAZO` es una negativa del modelo a responder."""
+
+    def completar(self, peticion: PeticionModelo, intento: int = 0) -> Cruda:
+        cruda = super().completar(peticion, intento)
+        if cruda.texto == RECHAZO:
+            raise FalloModelo(
+                "rechazo",
+                prompt_id=peticion.prompt_id,
+                huella="h",
+                reintentos=intento,
+                tokens_entrada=cruda.tokens_entrada,
+                tokens_salida=cruda.tokens_salida,
+            )
+        return cruda
+
+
 def _contenedor(*respuestas: str | dict[str, Any], **extra: Any) -> Contenedor:
     cliente = ClienteValidado(
-        ClienteSimulado(list(respuestas)), concurrencia_max=1, precios=RAIZ / "prompts" / "precios.yaml"
+        _SimuladoQueRechaza(list(respuestas)), concurrencia_max=1, precios=RAIZ / "prompts" / "precios.yaml"
     )
     return Contenedor.en_memoria(etapas={"lectura", "extraccion"}, cliente_modelo=cliente, **extra)
 
@@ -84,6 +104,7 @@ def test_un_requisito_repetido_se_guarda_una_vez_y_no_cuenta_como_descarte() -> 
     assert (requisito.texto_literal, total) == (LINEA, 1)
     documento = _documento(contenedor, licitacion_id)
     assert (documento.estado, documento.requisitos_descartados) == (EstadoDocumento.procesado, 0)
+    assert documento.paginas_sin_extraer == ()
 
 
 def test_una_pagina_sin_texto_no_se_pide_al_modelo() -> None:
@@ -111,6 +132,53 @@ def test_si_falla_una_pagina_no_se_guarda_nada_del_documento() -> None:
     assert documento.requisitos_descartados is None
     trabajo = _trabajo(contenedor, licitacion_id, Etapa.extraccion)
     assert (trabajo.estado, trabajo.intentos) == (EstadoTrabajo.fallido, 1)
+
+
+def test_una_pagina_rechazada_queda_sin_extraer_y_las_demas_se_guardan() -> None:
+    exportador = InMemorySpanExporter()
+    proveedor = TracerProvider()
+    proveedor.add_span_processor(SimpleSpanProcessor(exportador))
+    contenedor = _contenedor(_salida(_propuesta()), RECHAZO, _salida(_propuesta(pagina=3)))
+    contenedor.tracer = proveedor.get_tracer("prueba")
+    licitacion_id = _licitacion(contenedor)
+    documento_id = _adjuntar(contenedor, licitacion_id, pliego_sint(3, LINEA))
+    assert _documento(contenedor, licitacion_id).paginas_sin_extraer is None  # aún no se ha extraído
+
+    drenar(contenedor)
+
+    requisitos, _ = _requisitos(contenedor, licitacion_id)
+    assert [r.pagina for r in requisitos] == [1, 3]
+    documento = _documento(contenedor, licitacion_id)
+    assert (documento.estado, documento.causa_fallo) == (EstadoDocumento.procesado, None)
+    assert documento.paginas_sin_extraer == (2,)
+    eventos = [e for s in exportador.get_finished_spans() for e in s.events if e.name == "secopilot.pagina_sin_extraer"]
+    assert [dict(e.attributes or {}) for e in eventos] == [
+        {"secopilot.documento.id": str(documento_id), "secopilot.pagina": 2, "secopilot.causa": "modelo:rechazo"}
+    ]
+
+
+def test_si_el_modelo_rechaza_todas_las_paginas_falla_la_extraccion() -> None:
+    contenedor = _contenedor(RECHAZO, RECHAZO)
+    licitacion_id = _licitacion(contenedor)
+    _adjuntar(contenedor, licitacion_id, pliego_sint(2, LINEA))
+
+    drenar(contenedor)
+
+    documento = _documento(contenedor, licitacion_id)
+    assert (documento.estado, documento.causa_fallo) == (EstadoDocumento.extraccion_fallida, "modelo:rechazo")
+    assert documento.paginas_sin_extraer is None
+
+
+def test_un_rechazo_no_salva_al_documento_de_otro_fallo_del_modelo() -> None:
+    contenedor = _contenedor(_salida(_propuesta()), RECHAZO, "no es JSON", "no es JSON")
+    licitacion_id = _licitacion(contenedor)
+    _adjuntar(contenedor, licitacion_id, pliego_sint(3, LINEA))
+
+    drenar(contenedor)
+
+    assert _requisitos(contenedor, licitacion_id) == ([], 0)
+    documento = _documento(contenedor, licitacion_id)
+    assert (documento.estado, documento.causa_fallo) == (EstadoDocumento.extraccion_fallida, "modelo:json_invalido")
 
 
 def test_un_documento_retirado_falla_sin_llamar_al_modelo() -> None:

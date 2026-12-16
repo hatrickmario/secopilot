@@ -38,6 +38,7 @@ from secopilot.dominio.requisitos import (
     EstadoRevision,
     Requisito,
     ResultadoExtraccion,
+    ResumenExtraccion,
     con_decision,
     esta_pendiente,
 )
@@ -236,8 +237,8 @@ class RequisitoRepositorioMemoria:
         fin = None if limite is None else desplazamiento + limite
         return coinciden[desplazamiento:fin], len(coinciden)
 
-    def descartados(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, int]:
-        return {x.documento_id: x.descartados for x in self._propias(ambito_id, owner_id)}
+    def resumenes(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenExtraccion]:
+        return {x.documento_id: x.resumen for x in self._propias(ambito_id, owner_id)}
 
 
 class AlmacenTrabajosMemoria:

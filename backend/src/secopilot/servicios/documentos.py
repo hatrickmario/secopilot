@@ -55,7 +55,7 @@ class ArchivoSubido:
 class DocumentoConEstado:
     """El documento con su estado y, si ya se leyó, su resumen; `causa_fallo` solo si falló una etapa.
 
-    `requisitos_descartados` es `None` mientras no se han extraído sus requisitos.
+    `requisitos_descartados` y `paginas_sin_extraer` son `None` mientras no se han extraído sus requisitos.
     """
 
     documento: Documento | DocumentoEmpresa
@@ -63,6 +63,7 @@ class DocumentoConEstado:
     lectura: ResumenLectura | None = None
     causa_fallo: str | None = None
     requisitos_descartados: int | None = None
+    paginas_sin_extraer: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -224,17 +225,19 @@ def listar_documentos(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: 
         Ambito.licitacion, licitacion_id, tipo_propietario=TipoPropietario.administracion, owner_id=owner_id
     )
     lecturas = contenedor.bloques.resumenes(licitacion_id, owner_id=owner_id)
-    descartados = contenedor.requisitos.descartados(licitacion_id, owner_id=owner_id)
+    extracciones = contenedor.requisitos.resumenes(licitacion_id, owner_id=owner_id)
     resultado: list[DocumentoConEstado] = []
     for documento in contenedor.documentos.listar(licitacion_id, owner_id=owner_id):
         propios = [t for t in trabajos if t.unidad_id == documento.id]
+        extraccion = extracciones.get(documento.id)
         resultado.append(
             DocumentoConEstado(
                 documento,
                 estado_documento(propios),
                 lecturas.get(documento.id),
                 causa_fallo_documento(propios),
-                descartados.get(documento.id),
+                extraccion.descartados if extraccion is not None else None,
+                extraccion.paginas_sin_extraer if extraccion is not None else None,
             )
         )
     return resultado

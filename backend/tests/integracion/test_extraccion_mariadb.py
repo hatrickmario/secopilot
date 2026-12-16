@@ -13,7 +13,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
-from secopilot.dominio.requisitos import CategoriaRequisito, Requisito, ResultadoExtraccion, TipoRequisito
+from secopilot.dominio.requisitos import (
+    CategoriaRequisito,
+    Requisito,
+    ResultadoExtraccion,
+    ResumenExtraccion,
+    TipoRequisito,
+)
 from secopilot.dominio.trabajos import Ambito, EstadoDocumento, EstadoTrabajo, Etapa, TipoPropietario
 from secopilot.ia.modelo import ClienteSimulado, ClienteValidado
 from secopilot.persistencia.requisitos import ExtraccionFila, RequisitoFila, RequisitoRepositorio, escribir_extraccion
@@ -69,7 +75,7 @@ def _resultado(licitacion_id: UUID, documento_id: UUID, *textos: str) -> Resulta
         for i, texto in enumerate(textos)
     )
     return ResultadoExtraccion(
-        TipoPropietario.administracion, OWNER_ADMINISTRACION, licitacion_id, documento_id, requisitos, 1
+        TipoPropietario.administracion, OWNER_ADMINISTRACION, licitacion_id, documento_id, requisitos, 1, (2, 5)
     )
 
 
@@ -132,10 +138,12 @@ def test_reescribir_sustituye_y_otro_propietario_no_lee(fabrica_cola: sessionmak
 
     requisitos, total = repositorio.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50)
     assert ([r.texto_literal for r in requisitos], total) == (["SINT tres"], 1)
-    assert repositorio.descartados(licitacion_id, owner_id=OWNER_ADMINISTRACION) == {documento_id: 1}
+    assert repositorio.resumenes(licitacion_id, owner_id=OWNER_ADMINISTRACION) == {
+        documento_id: ResumenExtraccion(descartados=1, paginas_sin_extraer=(2, 5))
+    }
     ajeno = OwnerId(uuid4())
     assert repositorio.listar(licitacion_id, owner_id=ajeno, limite=50) == ([], 0)
-    assert repositorio.descartados(licitacion_id, owner_id=ajeno) == {}
+    assert repositorio.resumenes(licitacion_id, owner_id=ajeno) == {}
 
 
 def test_la_huella_es_unica_por_documento(fabrica_cola: sessionmaker[Session]) -> None:

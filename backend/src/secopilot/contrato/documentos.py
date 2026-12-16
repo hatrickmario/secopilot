@@ -39,6 +39,11 @@ class Documento(BaseModel):
         description="Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; "
         "`null` mientras no se han extraído los requisitos.",
     )
+    paginas_sin_extraer: list[int] | None = Field(
+        default=None,
+        description="Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos "
+        "hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
+    )
 
     @classmethod
     def desde_dominio(
@@ -48,6 +53,7 @@ class Documento(BaseModel):
         lectura: ResumenLectura | None = None,
         causa_fallo: str | None = None,
         requisitos_descartados: int | None = None,
+        paginas_sin_extraer: tuple[int, ...] | None = None,
     ) -> "Documento":
         return cls(
             id=documento.id,
@@ -60,6 +66,7 @@ class Documento(BaseModel):
             fragmentos=lectura.fragmentos if lectura is not None else None,
             causa_fallo=causa_fallo,
             requisitos_descartados=requisitos_descartados,
+            paginas_sin_extraer=list(paginas_sin_extraer) if paginas_sin_extraer is not None else None,
         )
 
 

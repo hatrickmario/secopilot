@@ -249,10 +249,17 @@ def rutina_extraccion(contexto: Contexto, fila: Fila) -> str:
     guardados, descartados = por_pagina.total(), documento.requisitos_descartados
     propuestas = guardados + descartados
     verificadas = f"{100 * guardados / propuestas:.1f} %" if propuestas else "sin propuestas"
+    rechazadas = documento.paginas_sin_extraer or []
+    sin_extraer = (
+        f"{len(rechazadas)} páginas sin extraer (rechazadas por el modelo): {', '.join(map(str, rechazadas))}; "
+        if rechazadas
+        else ""
+    )
     reparto = ", ".join(f"p. {pagina}: {n}" for pagina, n in sorted(por_pagina.items())) or "ninguno"
     return (
         f"{documento.paginas} páginas; {propuestas} propuestas ({propuestas / documento.paginas:.2f} por página); "
         f"{guardados} con cita verificada ({verificadas}); {descartados} descartadas; "
+        f"{sin_extraer}"
         f"{segundos / documento.paginas:.1f} s por página ({segundos:.0f} s en total); "
         f"tokens {ejecucion.tokens_entrada} de entrada y {ejecucion.tokens_salida} de salida; "
         f"modelo {', '.join(ejecucion.modelos) or '-'}; {adjunto.previo}. Verificadas por página: {reparto}"

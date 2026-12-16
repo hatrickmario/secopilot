@@ -23,7 +23,7 @@ from secopilot.harness.comprobaciones_locales import (
     leer_filas,
     main,
 )
-from secopilot.ia.modelo import ClienteSimulado, ClienteValidado
+from secopilot.ia.modelo import ClienteSimulado, ClienteValidado, FalloModelo, PeticionModelo, RespuestaModelo
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pliego_sint
@@ -346,6 +346,27 @@ def test_sin_propuestas_la_rutina_de_extraccion_lo_dice(raiz: Path, worker: Call
     assert resultado.estado == "ok"
     assert "0 propuestas" in resultado.detalle
     assert resultado.detalle.endswith("Verificadas por página: ninguno")
+
+
+def test_la_rutina_de_extraccion_nombra_las_paginas_rechazadas(
+    raiz: Path, worker: Callable[[Contenedor], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contenedor = _con_modelo([{"requisitos": [_propuesta("SINT comprobacion")]}])
+    completar = contenedor.cliente_modelo.completar_json
+
+    def rechaza_la_segunda(peticion: PeticionModelo) -> RespuestaModelo:
+        try:
+            return completar(peticion)
+        except FalloModelo as fallo:  # el simulado solo tiene una respuesta
+            raise FalloModelo("rechazo", prompt_id=fallo.prompt_id, huella=fallo.huella) from fallo
+
+    monkeypatch.setattr(contenedor.cliente_modelo, "completar_json", rechaza_la_segunda)
+    worker(contenedor)
+
+    resultado = _comprobar_extraccion(contenedor, raiz)
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert "1 páginas sin extraer (rechazadas por el modelo): 2" in resultado.detalle
 
 
 def test_una_extraccion_fallida_es_un_fallo_con_su_causa(raiz: Path, worker: Callable[[Contenedor], None]) -> None:

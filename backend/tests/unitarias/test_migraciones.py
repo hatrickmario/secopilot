@@ -297,3 +297,10 @@ def test_resultados_por_version_y_requisito_y_vinculos_fijados_que_caen_con_su_r
     assert "FOREIGN KEY(resultado_id) REFERENCES resultados (id) ON DELETE CASCADE" in ddl
     bajar = _ddl("0013:0012", bajar=True)
     assert bajar.index("DROP TABLE vinculos_fijados") < bajar.index("DROP TABLE resultados")
+
+
+def test_las_extracciones_anteriores_nacen_sin_paginas_sin_extraer() -> None:
+    ddl = _ddl("0013:0014")
+
+    assert re.search(r"ALTER TABLE extracciones ADD COLUMN paginas_sin_extraer \w+ NOT NULL DEFAULT '\[\]'", ddl)
+    assert "DROP COLUMN paginas_sin_extraer" in _ddl("0014:0013", bajar=True)

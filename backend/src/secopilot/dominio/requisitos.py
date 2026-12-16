@@ -119,8 +119,19 @@ def para_empresa(requisito: Requisito) -> Requisito:
 
 
 @dataclass(frozen=True)
+class ResumenExtraccion:
+    """Lo que se sabe de un documento ya extraído, además de sus requisitos."""
+
+    descartados: int
+    paginas_sin_extraer: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class ResultadoExtraccion:
-    """El resultado de la etapa `extraccion` de un documento: lo escribe `cerrar` con el estado del trabajo."""
+    """El resultado de la etapa `extraccion` de un documento: lo escribe `cerrar` con el estado del trabajo.
+
+    `paginas_sin_extraer` son las que el modelo se negó a responder: de ellas no hay requisitos.
+    """
 
     causa_retirado: ClassVar[str] = "extraccion:documento_retirado"
 
@@ -130,6 +141,11 @@ class ResultadoExtraccion:
     documento_id: UUID
     requisitos: tuple[Requisito, ...]
     descartados: int
+    paginas_sin_extraer: tuple[int, ...] = ()
+
+    @property
+    def resumen(self) -> ResumenExtraccion:
+        return ResumenExtraccion(self.descartados, self.paginas_sin_extraer)
 
 
 def normalizar(texto: str) -> str:
