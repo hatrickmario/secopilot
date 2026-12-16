@@ -38,8 +38,19 @@ class Documento:
     creado_en: datetime
 
 
+@dataclass(frozen=True)
+class DocumentoEmpresa:
+    """Un documento del repositorio de una empresa (FR-03). La empresa es su `owner_id`: no viaja en el documento."""
+
+    id: UUID
+    nombre: str
+    huella_sha256: str
+    tamano_bytes: int
+    creado_en: datetime
+
+
 class DocumentoExistente(Exception):
-    """La licitación ya tiene un documento con esa huella."""
+    """La licitación (o el repositorio de la empresa) ya tiene un documento con esa huella."""
 
 
 class ClaveAjena(Exception):
@@ -98,6 +109,11 @@ def prefijo_objetos(owner_id: OwnerId) -> str:
 def clave_objeto(licitacion_id: UUID, documento_id: UUID) -> str:
     """La clave del original de un documento de licitación: siempre de administración."""
     return f"{prefijo_objetos(OWNER_ADMINISTRACION)}licitaciones/{licitacion_id}/documentos/{documento_id}"
+
+
+def clave_objeto_empresa(owner_id: OwnerId, documento_id: UUID) -> str:
+    """La clave del original de un documento del repositorio de la empresa: cuelga de `empresas/{owner_id}/`."""
+    return f"{prefijo_objetos(owner_id)}documentos/{documento_id}"
 
 
 def exigir_clave_propia(clave: str, owner_id: OwnerId) -> None:

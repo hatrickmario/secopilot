@@ -9,8 +9,8 @@ from uuid import uuid4
 
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.documentos import clave_objeto
-from secopilot.dominio.trabajos import Trabajo
+from secopilot.dominio.documentos import clave_objeto, clave_objeto_empresa
+from secopilot.dominio.trabajos import Ambito, Trabajo
 from secopilot.lectores.pdf import LecturaFallida, leer_pdf
 from secopilot.servicios.etapas import EtapaFallida
 
@@ -23,10 +23,15 @@ class DocumentoSinOriginal(LookupError):
 
 
 def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectura:
-    """Lee el PDF del documento del trabajo. `EtapaFallida` si no se puede abrir; los fallos de S3 se propagan."""
+    """Lee el PDF del documento del trabajo, de una licitación o del repositorio de una empresa. `EtapaFallida` si no se puede abrir; los fallos de S3 se propagan."""
     licitacion_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
-    documento = contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=propietario)
-    trozos = contenedor.objetos.abrir(clave_objeto(licitacion_id, documento_id), owner_id=propietario)
+    if trabajo.ambito is Ambito.repositorio:  # el ámbito es la empresa: `ambito_id` es su `owner_id`
+        documento: object | None = contenedor.documentos_empresa.obtener(documento_id, owner_id=propietario)
+        clave = clave_objeto_empresa(propietario, documento_id)
+    else:
+        documento = contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=propietario)
+        clave = clave_objeto(licitacion_id, documento_id)
+    trozos = contenedor.objetos.abrir(clave, owner_id=propietario)
     if documento is None or trozos is None:
         raise DocumentoSinOriginal(str(documento_id))
     try:

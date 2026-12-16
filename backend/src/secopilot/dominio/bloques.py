@@ -42,7 +42,7 @@ class ResultadoLectura:
 
     tipo_propietario: TipoPropietario
     owner_id: OwnerId
-    licitacion_id: UUID
+    licitacion_id: UUID  # el id del ámbito: la licitación o, en el repositorio, la empresa (que es su `owner_id`)
     documento_id: UUID
     resumen: ResumenLectura
     bloques: tuple[Bloque, ...]

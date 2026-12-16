@@ -10,7 +10,7 @@ from uuid import UUID
 
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
-from secopilot.dominio.documentos import Documento
+from secopilot.dominio.documentos import Documento, DocumentoEmpresa
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
@@ -224,6 +224,33 @@ class RepositorioDocumentos(Protocol):
 
     def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
         """Los documentos de la licitación de ese propietario, por orden de creación."""
+        ...
+
+
+class RepositorioDocumentosEmpresa(Protocol):
+    """Documentos del repositorio de una empresa (misma tabla que los de licitación, `licitacion_id` nulo).
+
+    El propietario es la empresa y es obligatorio en toda operación: otra empresa nunca los ve (ADR-008 §3.4).
+    """
+
+    def crear(self, documento: DocumentoEmpresa, *, owner_id: OwnerId) -> None:
+        """Guarda el documento. Lanza `DocumentoExistente` si el repositorio de esa empresa ya tiene esa huella."""
+        ...
+
+    def obtener(self, documento_id: UUID, *, owner_id: OwnerId) -> DocumentoEmpresa | None:
+        """El documento de ese repositorio, o `None` (también si es de otra empresa)."""
+        ...
+
+    def obtener_por_huella(self, huella_sha256: str, *, owner_id: OwnerId) -> DocumentoEmpresa | None:
+        """El documento de ese repositorio con esa huella, o `None`."""
+        ...
+
+    def eliminar(self, documento_id: UUID, *, owner_id: OwnerId) -> None:
+        """Borra el documento de ese repositorio; si no existe, no hace nada (compensación de `crear`)."""
+        ...
+
+    def listar(self, *, owner_id: OwnerId) -> list[DocumentoEmpresa]:
+        """Los documentos del repositorio por orden de creación."""
         ...
 
 

@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura
 from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
-from secopilot.dominio.documentos import Documento, DocumentoExistente, exigir_clave_propia
+from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente, exigir_clave_propia
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente
 from secopilot.dominio.trabajos import (
@@ -418,6 +418,38 @@ class DocumentoRepositorioMemoria:
     def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
         with self._cerrojo:
             propios = [x for dueno, x in self._documentos if dueno == owner_id and x.licitacion_id == licitacion_id]
+        return sorted(propios, key=lambda x: x.creado_en)  # estable: a igual hora, el orden de creación
+
+
+class DocumentoEmpresaRepositorioMemoria:
+    """`RepositorioDocumentosEmpresa` sobre una lista. Reproduce la unicidad de `(empresa, huella_sha256)` de la tabla."""
+
+    def __init__(self) -> None:
+        self._cerrojo = threading.RLock()
+        self._documentos: list[tuple[OwnerId, DocumentoEmpresa]] = []  # conserva el orden de creación
+
+    def crear(self, documento: DocumentoEmpresa, *, owner_id: OwnerId) -> None:
+        with self._cerrojo:
+            if any(
+                dueno == owner_id and propio.huella_sha256 == documento.huella_sha256
+                for dueno, propio in self._documentos
+            ):
+                raise DocumentoExistente(documento.huella_sha256)
+            self._documentos.append((owner_id, documento))
+
+    def obtener(self, documento_id: UUID, *, owner_id: OwnerId) -> DocumentoEmpresa | None:
+        return next((x for x in self.listar(owner_id=owner_id) if x.id == documento_id), None)
+
+    def obtener_por_huella(self, huella_sha256: str, *, owner_id: OwnerId) -> DocumentoEmpresa | None:
+        return next((x for x in self.listar(owner_id=owner_id) if x.huella_sha256 == huella_sha256), None)
+
+    def eliminar(self, documento_id: UUID, *, owner_id: OwnerId) -> None:
+        with self._cerrojo:
+            self._documentos = [(d, x) for d, x in self._documentos if not (d == owner_id and x.id == documento_id)]
+
+    def listar(self, *, owner_id: OwnerId) -> list[DocumentoEmpresa]:
+        with self._cerrojo:
+            propios = [x for dueno, x in self._documentos if dueno == owner_id]
         return sorted(propios, key=lambda x: x.creado_en)  # estable: a igual hora, el orden de creación
 
 

@@ -17,6 +17,7 @@ from secopilot.dominio.documentos import (
     VENTANA_FIRMA,
     Causa,
     Documento,
+    DocumentoEmpresa,
     DocumentoExistente,
     causa_de_rechazo,
     clave_objeto,
@@ -58,7 +59,7 @@ class ArchivoSubido:
 class DocumentoConEstado:
     """El documento con su estado y, si ya se leyó, su resumen; `causa_fallo` solo con `error_lectura`."""
 
-    documento: Documento
+    documento: Documento | DocumentoEmpresa
     estado: EstadoDocumento
     lectura: ResumenLectura | None = None
     causa_fallo: str | None = None
@@ -81,7 +82,7 @@ def _exigir_licitacion(contenedor: Contenedor, licitacion_id: UUID, owner_id: Ow
         raise LicitacionInexistente(licitacion_id)
 
 
-def _medir(contenido: BinaryIO) -> tuple[int, bytes]:
+def medir_archivo(contenido: BinaryIO) -> tuple[int, bytes]:
     """El tamaño real y los primeros bytes (la ventana de la firma); deja el cursor al principio."""
     contenido.seek(0, 2)
     tamano = contenido.tell()
@@ -91,7 +92,7 @@ def _medir(contenido: BinaryIO) -> tuple[int, bytes]:
     return tamano, inicio
 
 
-def _huella(contenido: BinaryIO) -> str:
+def huella_contenido(contenido: BinaryIO) -> str:
     resumen = hashlib.sha256()
     while trozo := contenido.read(TROZO):
         resumen.update(trozo)
@@ -114,12 +115,12 @@ def adjuntar(
     rechazados: list[RechazoArchivo] = []
     for archivo in archivos:
         nombre = nombre_base(archivo.nombre)
-        tamano, inicio = _medir(archivo.contenido)
+        tamano, inicio = medir_archivo(archivo.contenido)
         causa = causa_de_rechazo(
             nombre, umbrales.formatos_admitidos, inicio, tamano, umbrales.subida_max_archivo_mb * MB
         )
         if causa is None:
-            huella = _huella(archivo.contenido)
+            huella = huella_contenido(archivo.contenido)
             if _reparar_duplicado(contenedor, licitacion_id, huella, owner_id):
                 causa = Causa.duplicado
         if causa is not None:
@@ -148,7 +149,7 @@ def adjuntar(
     return ResultadoAdjuntar(guardados, rechazados)
 
 
-def _limpiar(descripcion: str, accion: Callable[[], None]) -> None:
+def limpiar(descripcion: str, accion: Callable[[], None]) -> None:
     """Ejecuta una compensación: si falla, lo registra y sigue, para que salga el error que la provocó."""
     try:
         accion()
@@ -159,11 +160,11 @@ def _limpiar(descripcion: str, accion: Callable[[], None]) -> None:
 def _compensar(contenedor: Contenedor, documento: Documento, owner_id: OwnerId) -> None:
     """Deshace la fila y el objeto de un documento cuyo encolado falló. Cada paso se intenta aunque el otro falle."""
     clave = clave_objeto(documento.licitacion_id, documento.id)
-    _limpiar(
+    limpiar(
         f"borrar el documento {documento.id}",
         lambda: contenedor.documentos.eliminar(documento.id, licitacion_id=documento.licitacion_id, owner_id=owner_id),
     )
-    _limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
+    limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
 
 
 def _reparar_duplicado(contenedor: Contenedor, licitacion_id: UUID, huella: str, owner_id: OwnerId) -> bool:
@@ -189,10 +190,10 @@ def _guardar(contenedor: Contenedor, documento: Documento, contenido: BinaryIO, 
     try:
         contenedor.documentos.crear(documento, owner_id=owner_id)
     except DocumentoExistente:
-        _limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
+        limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
         return False
     except Exception:
-        _limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
+        limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
         raise
     return True
 

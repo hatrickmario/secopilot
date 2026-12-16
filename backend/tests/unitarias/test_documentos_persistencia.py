@@ -9,9 +9,13 @@ from pydantic import SecretStr
 from sqlalchemy.dialects.mysql.mariadb import MariaDBDialect
 from sqlalchemy.exc import IntegrityError
 
-from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
-from secopilot.dominio.documentos import Documento, DocumentoExistente
-from secopilot.persistencia.documentos import DocumentoRepositorio
+from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
+from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente
+from secopilot.persistencia.documentos import (
+    DocumentoEmpresaRepositorio,
+    DocumentoRepositorio,
+    a_fila_empresa,
+)
 from secopilot.persistencia.objetos import ConfigS3
 
 
@@ -62,7 +66,7 @@ def _crear(error: Exception) -> None:
 
 def test_la_violacion_de_la_huella_unica_es_documento_existente() -> None:
     with pytest.raises(DocumentoExistente):
-        _crear(_integridad("Duplicate entry 'x-y' for key 'uq_documentos_licitacion_huella'"))
+        _crear(_integridad("Duplicate entry 'x-y' for key 'uq_documentos_ambito_huella'"))
 
 
 def test_el_codigo_1062_con_la_columna_de_la_huella_tambien_es_documento_existente() -> None:
@@ -107,6 +111,70 @@ def test_obtener_por_huella_filtra_por_licitacion_huella_y_propietario() -> None
     assert resultado is None
     for condicion in ("documentos.licitacion_id = ", "documentos.huella_sha256 = ", "documentos.owner_id = "):
         assert condicion in sql
+
+
+EMPRESA = OwnerId(uuid4())
+
+
+def _sql(sesion: _Sesion) -> str:
+    return str(sesion.consultas[-1].compile(dialect=MariaDBDialect())).replace("\n", " ")
+
+
+def test_la_fila_de_un_documento_de_empresa_no_lleva_licitacion_y_es_de_la_empresa() -> None:
+    documento = DocumentoEmpresa(uuid4(), "SINT-a.pdf", "a" * 64, 10, datetime(2026, 12, 16, tzinfo=UTC))
+
+    fila = a_fila_empresa(documento, EMPRESA)
+
+    assert (fila.tipo_propietario, fila.owner_id, fila.licitacion_id) == ("empresa", EMPRESA, None)
+
+
+def test_la_huella_repetida_en_el_repositorio_es_documento_existente_y_otro_error_sale_tal_cual() -> None:
+    documento = DocumentoEmpresa(uuid4(), "SINT-a.pdf", "a" * 64, 10, datetime(2026, 12, 16, tzinfo=UTC))
+    repetida = _integridad("Duplicate entry 'x' for key 'uq_documentos_ambito_huella'")
+    fk = _integridad("a foreign key constraint fails", 1452)
+
+    with pytest.raises(DocumentoExistente):
+        DocumentoEmpresaRepositorio(_Fabrica(_Sesion(repetida))).crear(documento, owner_id=EMPRESA)  # type: ignore[arg-type]
+    with pytest.raises(IntegrityError) as capturado:
+        DocumentoEmpresaRepositorio(_Fabrica(_Sesion(fk))).crear(documento, owner_id=EMPRESA)  # type: ignore[arg-type]
+    assert capturado.value is fk
+
+
+def test_toda_consulta_del_repositorio_filtra_por_empresa_y_sin_licitacion() -> None:
+    sesion = _Sesion()
+    repositorio = DocumentoEmpresaRepositorio(_Fabrica(sesion))  # type: ignore[arg-type]
+
+    assert repositorio.obtener(uuid4(), owner_id=EMPRESA) is None
+    obtener = _sql(sesion)
+    assert repositorio.obtener_por_huella("a" * 64, owner_id=EMPRESA) is None
+    por_huella = _sql(sesion)
+    repositorio.eliminar(uuid4(), owner_id=EMPRESA)
+    eliminar = _sql(sesion)
+
+    for sql in (obtener, por_huella, eliminar):
+        for condicion in (
+            "documentos.tipo_propietario = ",
+            "documentos.owner_id = ",
+            "documentos.licitacion_id IS NULL",
+        ):
+            assert condicion in sql
+    assert eliminar.startswith("DELETE FROM documentos WHERE")
+
+
+def test_el_listado_del_repositorio_filtra_por_empresa_y_ordena() -> None:
+    class _Listado(_Sesion):
+        def execute(self, consulta: Any) -> Any:
+            self.consultas.append(consulta)
+            return type("_R", (), {"scalars": lambda self: []})()
+
+    sesion = _Listado()
+
+    assert DocumentoEmpresaRepositorio(_Fabrica(sesion)).listar(owner_id=EMPRESA) == []  # type: ignore[arg-type]
+
+    sql = _sql(sesion)
+    assert "documentos.owner_id = " in sql
+    assert "documentos.licitacion_id IS NULL" in sql
+    assert "ORDER BY documentos.creado_en" in sql
 
 
 def test_la_clave_secreta_de_s3_es_un_secreto_y_no_sale_en_la_representacion() -> None:
