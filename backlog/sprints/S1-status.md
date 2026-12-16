@@ -4,9 +4,9 @@ Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
 Actualizado: 2026-12-16, 01:50 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: HITL-4 de #66 (fila S1-05 de `make comprobar-local`, «Evaluación local» y `hitl-approved`) y
-fusionar #66 y después #67 con *merge commit*. S1-06, S1-07 y S1-11b esperan `make grabar`; S1-08, S1-10 y S1-11a
-dependen de ellas. Siguen abiertos los puntos de «Pendiente de decidir».
+Próxima acción: #66 y #67 fusionados. Lo siguiente del lote 1 necesita `make grabar` (S1-06, S1-07, S1-11b) o
+depende de esas historias (S1-08, S1-10, S1-11a). S1-09b (EBI-131) es HITL-4 y puede empezar: depende de S1-09a.
+Siguen abiertos los puntos de «Pendiente de decidir».
 
 ## Historias
 
@@ -20,11 +20,11 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 4 | S1-03 · EBI-43 · Borrador desde SECOP II | merged | #57 | — |
 | 1 | 5 | S1-12b · EBI-133 · Registro y trazas | merged | #58 | G6 pendiente: `make humo` y `make humo-observabilidad` en la máquina del ingeniero |
 | 1 | 6 | S1-04 · EBI-44 · Adjuntar PDF | merged | #59 | Fila S1-04 de `make comprobar-local` |
-| 1 | 7 | S1-05 · EBI-66 · Leer PDF | in-review | #66 | HITL-4: «Evaluación local» con la fila S1-05 de `make comprobar-local` y `hitl-approved` |
+| 1 | 7 | S1-05 · EBI-66 · Leer PDF | merged | #66 | Fila S1-05 de `make comprobar-local` (aprobación en solitario de MJ; se confirma en el close) |
 | 1 | 8 | S1-06 · EBI-69 · Extraer requisitos | todo | — | HITL-4 y `make grabar` |
 | 1 | 9 | S1-07 · EBI-72 · Validación por agente | todo | — | HITL-4 y `make grabar` |
 | 1 | 10 | S1-08 · EBI-75 · Pendientes y publicar | todo | — | — |
-| 1 | 11 | S1-09a · EBI-94 · Repositorio de empresa | in-review | #67 (apilado sobre #66) | Fila S1-09a de `make comprobar-local`; se reapunta a `master` al fusionar #66 |
+| 1 | 11 | S1-09a · EBI-94 · Repositorio de empresa | merged | #67 | Fila S1-09a de `make comprobar-local` |
 | 1 | 12 | S1-09b · EBI-131 · Indexar el repositorio | todo | — | HITL-4 |
 | 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | todo | — | — |
 | 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | todo | — | — |
