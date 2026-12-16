@@ -1,0 +1,48 @@
+"""Bloques de texto con localizador que produce la etapa `lectura` (FR-05). Reglas puras, sin E/S."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+from uuid import UUID
+
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.trabajos import TipoPropietario
+
+
+class TipoBloque(StrEnum):
+    """Una línea de texto o una fila de tabla (valores del contrato de la API)."""
+
+    texto = "texto"
+    fila_tabla = "fila_tabla"
+
+
+@dataclass(frozen=True)
+class Bloque:
+    """Un fragmento de una página. `caja` es `(x0, top, x1, bottom)` en puntos, con el origen arriba a la izquierda."""
+
+    id: UUID
+    documento_id: UUID
+    pagina: int
+    orden: int
+    tipo: TipoBloque
+    texto: str
+    caja: tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class ResumenLectura:
+    """Lo que se sabe de un documento leído: su número de páginas y las que no tenían texto (requieren OCR)."""
+
+    paginas: int
+    paginas_requieren_ocr: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class ResultadoLectura:
+    """El resultado de la etapa `lectura`: lo escribe `cerrar` junto con el estado del trabajo (ADR-008 §3.7)."""
+
+    tipo_propietario: TipoPropietario
+    owner_id: OwnerId
+    licitacion_id: UUID
+    documento_id: UUID
+    resumen: ResumenLectura
+    bloques: tuple[Bloque, ...]

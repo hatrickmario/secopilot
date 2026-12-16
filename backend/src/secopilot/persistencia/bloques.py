@@ -1,0 +1,195 @@
+"""Tablas `bloques` y `lecturas` y su repositorio sobre MariaDB (FR-05, ADR-008 §3.4).
+
+La escritura no es de este repositorio: `escribir_lectura` la llama `AlmacenTrabajosSql.cerrar` con la sesión que ya
+comprobó el token de reclamo, para que el resultado y el estado del trabajo se confirmen (o se descarten) juntos.
+"""
+
+from uuid import UUID
+
+from sqlalchemy import (
+    JSON,
+    Double,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    delete,
+    func,
+    insert,
+    select,
+)
+from sqlalchemy.dialects import mysql
+from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
+
+from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.persistencia.base import Base
+
+LOTE = 1000  # filas por INSERT: una página de PDF tiene decenas de bloques, un pliego largo miles
+
+# `TEXT` de MariaDB admite 64 KB; una fila de tabla ancha puede pasarse.
+TEXTO_LARGO = Text().with_variant(mysql.MEDIUMTEXT(), "mariadb")
+
+
+class LecturaFila(Base):
+    """Fila de `lecturas`: lo que se sabe de un documento leído. Una por documento."""
+
+    __tablename__ = "lecturas"
+    __table_args__ = (Index("ix_lecturas_licitacion", "licitacion_id"),)
+
+    documento_id: Mapped[UUID] = mapped_column(
+        Uuid(native_uuid=True), ForeignKey("documentos.id", ondelete="CASCADE"), primary_key=True
+    )
+    tipo_propietario: Mapped[str] = mapped_column(String(20))
+    owner_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    licitacion_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    paginas: Mapped[int] = mapped_column(Integer)
+    paginas_requieren_ocr: Mapped[list[int]] = mapped_column(JSON)
+
+
+class BloqueFila(Base):
+    """Fila de `bloques`. `(documento_id, pagina, orden)` es único y sirve de índice de la clave foránea."""
+
+    __tablename__ = "bloques"
+    __table_args__ = (
+        UniqueConstraint("documento_id", "pagina", "orden", name="uq_bloques_documento_pagina_orden"),
+        Index("ix_bloques_propietario", "tipo_propietario", "owner_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True), primary_key=True)
+    tipo_propietario: Mapped[str] = mapped_column(String(20))
+    owner_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    documento_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True), ForeignKey("documentos.id", ondelete="CASCADE"))
+    licitacion_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    pagina: Mapped[int] = mapped_column(Integer)
+    orden: Mapped[int] = mapped_column(Integer)
+    tipo: Mapped[str] = mapped_column(String(20))
+    texto: Mapped[str] = mapped_column(TEXTO_LARGO)
+    caja_x0: Mapped[float] = mapped_column(Double)
+    caja_top: Mapped[float] = mapped_column(Double)
+    caja_x1: Mapped[float] = mapped_column(Double)
+    caja_bottom: Mapped[float] = mapped_column(Double)
+
+
+def a_bloque(fila: BloqueFila) -> Bloque:
+    return Bloque(
+        id=fila.id,
+        documento_id=fila.documento_id,
+        pagina=fila.pagina,
+        orden=fila.orden,
+        tipo=TipoBloque(fila.tipo),
+        texto=fila.texto,
+        caja=(fila.caja_x0, fila.caja_top, fila.caja_x1, fila.caja_bottom),
+    )
+
+
+def a_resumen(fila: LecturaFila) -> ResumenLectura:
+    return ResumenLectura(fila.paginas, tuple(fila.paginas_requieren_ocr))
+
+
+def valores_de_bloques(resultado: ResultadoLectura) -> list[dict[str, object]]:
+    """Las filas de `bloques` del resultado, listas para un INSERT múltiple."""
+    return [
+        {
+            "id": b.id,
+            "tipo_propietario": resultado.tipo_propietario.value,
+            "owner_id": resultado.owner_id,
+            "documento_id": b.documento_id,
+            "licitacion_id": resultado.licitacion_id,
+            "pagina": b.pagina,
+            "orden": b.orden,
+            "tipo": b.tipo.value,
+            "texto": b.texto,
+            "caja_x0": b.caja[0],
+            "caja_top": b.caja[1],
+            "caja_x1": b.caja[2],
+            "caja_bottom": b.caja[3],
+        }
+        for b in resultado.bloques
+    ]
+
+
+def escribir_lectura(sesion: Session, resultado: ResultadoLectura) -> None:
+    """Sustituye la lectura del documento (resumen y bloques) dentro de la transacción de `sesion`."""
+    sesion.execute(
+        delete(BloqueFila).where(
+            BloqueFila.documento_id == resultado.documento_id, BloqueFila.owner_id == resultado.owner_id
+        )
+    )
+    sesion.execute(
+        delete(LecturaFila).where(
+            LecturaFila.documento_id == resultado.documento_id, LecturaFila.owner_id == resultado.owner_id
+        )
+    )
+    sesion.execute(
+        insert(LecturaFila).values(
+            documento_id=resultado.documento_id,
+            tipo_propietario=resultado.tipo_propietario.value,
+            owner_id=resultado.owner_id,
+            licitacion_id=resultado.licitacion_id,
+            paginas=resultado.resumen.paginas,
+            paginas_requieren_ocr=list(resultado.resumen.paginas_requieren_ocr),
+        )
+    )
+    filas = valores_de_bloques(resultado)
+    for desde in range(0, len(filas), LOTE):
+        sesion.execute(insert(BloqueFila), filas[desde : desde + LOTE])
+
+
+class BloqueRepositorio:
+    """`RepositorioBloques` (`servicios.puertos`) sobre las tablas `bloques` y `lecturas`. Todo filtra por `owner_id`."""
+
+    def __init__(self, fabrica: sessionmaker[Session]) -> None:
+        self._fabrica = fabrica
+
+    def listar(
+        self,
+        documento_id: UUID,
+        *,
+        licitacion_id: UUID,
+        owner_id: OwnerId,
+        pagina: int | None = None,
+        limite: int,
+        desplazamiento: int = 0,
+    ) -> tuple[list[Bloque], int]:
+        """Los bloques del documento por página y orden, y cuántos hay en total (con el filtro de página)."""
+        condiciones = [
+            BloqueFila.documento_id == documento_id,
+            BloqueFila.licitacion_id == licitacion_id,
+            BloqueFila.owner_id == owner_id,
+        ]
+        if pagina is not None:
+            condiciones.append(BloqueFila.pagina == pagina)
+        consulta = (
+            select(BloqueFila)
+            .where(*condiciones)
+            .order_by(BloqueFila.pagina, BloqueFila.orden)
+            .limit(limite)
+            .offset(desplazamiento)
+        )
+        with self._fabrica() as sesion:
+            filas = sesion.execute(consulta).scalars().all()
+            total = sesion.execute(select(func.count()).select_from(BloqueFila).where(*condiciones)).scalar_one()
+            return [a_bloque(fila) for fila in filas], int(total)
+
+    def resumen(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> ResumenLectura | None:
+        """Páginas y páginas sin texto del documento, o `None` si no se ha leído."""
+        consulta = select(LecturaFila).where(
+            LecturaFila.documento_id == documento_id,
+            LecturaFila.licitacion_id == licitacion_id,
+            LecturaFila.owner_id == owner_id,
+        )
+        with self._fabrica() as sesion:
+            fila = sesion.execute(consulta).scalars().first()
+            return a_resumen(fila) if fila is not None else None
+
+    def resumenes(self, licitacion_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
+        """El resumen de cada documento leído de la licitación, por `documento_id`."""
+        consulta = select(LecturaFila).where(
+            LecturaFila.licitacion_id == licitacion_id, LecturaFila.owner_id == owner_id
+        )
+        with self._fabrica() as sesion:
+            return {fila.documento_id: a_resumen(fila) for fila in sesion.execute(consulta).scalars()}

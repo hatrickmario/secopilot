@@ -13,6 +13,7 @@ from sqlalchemy import DateTime, Index, Integer, Select, String, Uuid, select, u
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
+from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import (
     Ambito,
@@ -25,6 +26,7 @@ from secopilot.dominio.trabajos import (
     hora_utc_sin_zona,
 )
 from secopilot.persistencia.base import Base
+from secopilot.persistencia.bloques import escribir_lectura
 
 Reloj = Callable[[], datetime]
 
@@ -218,14 +220,15 @@ class AlmacenTrabajosSql:
         estado: EstadoTrabajo,
         causa: str | None = None,
         siguientes: Sequence[NuevoTrabajo] = (),
+        resultado: ResultadoLectura | None = None,
     ) -> bool:
-        """Cierra el trabajo y encola los siguientes en la misma transacción, solo si el token sigue siendo suyo.
+        """Cierra el trabajo, escribe su resultado y encola los siguientes en la misma transacción, si el token es suyo.
 
-        `False` si el trabajo se reencoló mientras tanto: no se escribe nada.
+        `False` si el trabajo se reencoló mientras tanto: no se escribe nada, tampoco el resultado.
         """
         ahora = self._ahora()
         with self._fabrica.begin() as sesion:
-            resultado = sesion.execute(
+            actualizado = sesion.execute(
                 update(TrabajoFila)
                 .where(
                     TrabajoFila.id == trabajo_id,
@@ -234,8 +237,10 @@ class AlmacenTrabajosSql:
                 )
                 .values(estado=estado.value, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=ahora)
             )
-            if resultado.rowcount == 0:  # type: ignore[attr-defined]
+            if actualizado.rowcount == 0:  # type: ignore[attr-defined]
                 return False
+            if resultado is not None and estado is EstadoTrabajo.hecho:
+                escribir_lectura(sesion, resultado)
             for nuevo in siguientes:
                 self._insertar(sesion, nuevo)
             return True
