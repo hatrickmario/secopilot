@@ -4,7 +4,9 @@ import io
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from secopilot.config import Config
@@ -200,6 +202,25 @@ def test_el_resultado_de_cerrar_reemplaza_el_anterior_y_respeta_al_propietario(
     assert contenedor.bloques.resumen(
         documento_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION
     ) == ResumenLectura(3, (2,))
+
+
+def test_un_fallo_al_insertar_los_bloques_deja_el_trabajo_sin_cerrar(fabrica_cola: sessionmaker[Session]) -> None:
+    contenedor = _contenedor(fabrica_cola, Reloj())
+    licitacion_id = _licitacion(contenedor)
+    (documento_id,) = _adjuntar(contenedor, licitacion_id, ("SINT-a.pdf", pliego_sint()))
+    # Misma `(documento_id, pagina, orden)`: viola `uq_bloques_documento_pagina_orden` en el INSERT de los bloques.
+    repetido = _resultado(licitacion_id, documento_id, _bloque(documento_id, 1, 0), _bloque(documento_id, 1, 0))
+    trabajo = contenedor.trabajos.reclamar({Etapa.lectura})
+    assert trabajo is not None
+    assert trabajo.token_reclamo is not None
+
+    with pytest.raises(IntegrityError):
+        contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, None, (), repetido)
+
+    (propio,) = [t for t in _todos(contenedor, licitacion_id) if t.unidad_id == documento_id]
+    assert propio.estado is EstadoTrabajo.en_curso  # el cambio de estado se deshizo con los bloques
+    assert propio.token_reclamo == trabajo.token_reclamo
+    assert _filas(fabrica_cola, documento_id) == (0, 0)
 
 
 def _nuevo(licitacion_id: UUID, documento_id: UUID, version: int) -> NuevoTrabajo:
