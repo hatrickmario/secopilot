@@ -20,18 +20,29 @@ from secopilot.ia.modelo import ClienteModelo, ClienteSimulado, ClienteValidado,
 from secopilot.ia.umbrales import RUTA_UMBRALES, Umbrales, cargar_umbrales
 from secopilot.persistencia.base import crear_fabrica, crear_motor
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
+from secopilot.persistencia.documentos import DocumentoRepositorio
 from secopilot.persistencia.ejecuciones import AlmacenEjecucionesSql
 from secopilot.persistencia.licitaciones import CatalogoPublicado, LicitacionRepositorio
+from secopilot.persistencia.objetos import AlmacenObjetosS3
 from secopilot.persistencia.secop import ClienteSecop, ClienteSecopReal, ClienteSecopReproductor
 from secopilot.persistencia.trabajos import AlmacenTrabajosSql
 from secopilot.servicios.etapas import RegistroEtapas
 from secopilot.servicios.memoria import (
     AlmacenCuentasMemoria,
     AlmacenEjecucionesMemoria,
+    AlmacenObjetosMemoria,
     AlmacenTrabajosMemoria,
+    DocumentoRepositorioMemoria,
     LicitacionRepositorioMemoria,
 )
-from secopilot.servicios.puertos import AlmacenCuentas, AlmacenEjecuciones, AlmacenTrabajos, RepositorioLicitaciones
+from secopilot.servicios.puertos import (
+    AlmacenCuentas,
+    AlmacenEjecuciones,
+    AlmacenObjetos,
+    AlmacenTrabajos,
+    RepositorioDocumentos,
+    RepositorioLicitaciones,
+)
 from secopilot.servicios.sesiones import Reloj, ServicioSesiones
 
 # Las grabaciones del repositorio (`backend/tests/grabaciones/secop`), resueltas desde este archivo: no dependen del
@@ -80,6 +91,8 @@ class Contenedor:
         etapas: set[str] | None = None,
         *,
         ejecuciones: AlmacenEjecuciones | None = None,
+        documentos: RepositorioDocumentos | None = None,
+        objetos: AlmacenObjetos | None = None,
         cliente_modelo: ClienteModelo | None = None,
         tracer_provider: TracerProvider | None = None,
         commit: str = "desconocido",
@@ -96,6 +109,8 @@ class Contenedor:
         self.licitaciones = licitaciones
         self.catalogo = CatalogoPublicado(licitaciones)
         self.cliente_secop = cliente_secop
+        self.documentos: RepositorioDocumentos = documentos or DocumentoRepositorioMemoria()
+        self.objetos: AlmacenObjetos = objetos or AlmacenObjetosMemoria()
         self.ejecuciones: AlmacenEjecuciones = ejecuciones or AlmacenEjecucionesMemoria()
         # Asignable: las pruebas ponen un modelo simulado; el worker lo da a cada etapa (`Contexto.modelo`).
         self.cliente_modelo: ClienteModelo = cliente_modelo or ClienteValidado(
@@ -168,6 +183,8 @@ class Contenedor:
             crear_cliente_secop(config),
             cargar_umbrales(),
             ejecuciones=AlmacenEjecucionesSql(fabrica),
+            documentos=DocumentoRepositorio(fabrica),
+            objetos=AlmacenObjetosS3.desde_config(),
             cliente_modelo=crear_cliente_modelo(config),
             tracer_provider=tracer_provider,
             commit=config.commit,

@@ -1,11 +1,11 @@
 ## 1. Tareas
 
-- [ ] 1.1 reportlab 5.1.3 y Pillow 13.0.0 en el grupo `dev` (`uv add --dev`); fábrica `backend/tests/fabricas/pdf.py`
-- [ ] 1.2 `AlmacenObjetos` (S3 y en memoria) con `owner_id` de palabra clave
-- [ ] 1.3 Migración de `documentos` con índice único (`licitacion_id`, `huella_sha256`)
-- [ ] 1.4 Servicio de subida: extensión, firma, tamaño, duplicado y trabajo `lectura` en cola
-- [ ] 1.5 Rutas de documentos y de contenido; regenerar `backend/openapi.json`
-- [ ] 1.6 `secopilot.harness.comprobaciones_locales` y la fila de S1-04 en `eval/comprobaciones-locales.md`
+- [x] 1.1 reportlab 5.1.3 y Pillow 13.0.0 en el grupo `dev` (`uv add --dev`); fábrica `backend/tests/fabricas/pdf.py`
+- [x] 1.2 `AlmacenObjetos` (S3 y en memoria) con `owner_id` de palabra clave
+- [x] 1.3 Migración de `documentos` con índice único (`licitacion_id`, `huella_sha256`)
+- [x] 1.4 Servicio de subida: extensión, firma, tamaño, duplicado y trabajo `lectura` en cola
+- [x] 1.5 Rutas de documentos y de contenido; regenerar `backend/openapi.json`
+- [x] 1.6 `secopilot.harness.comprobaciones_locales` y la fila de S1-04 en `eval/comprobaciones-locales.md`
   (la fila ya la escribe el PR de planning)
 
 ## 2. Lista de pruebas

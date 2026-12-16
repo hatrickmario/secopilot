@@ -1,0 +1,282 @@
+"""`secopilot.harness.comprobaciones_locales`: filas, rutinas, informe y salida (change `adjuntar-pdf`).
+
+Las pruebas usan `tmp_path` con un PDF `SINT-` y la API en memoria; nunca la carpeta del gold set.
+"""
+
+import warnings
+from collections.abc import Callable
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from secopilot.harness import comprobaciones_locales as modulo
+from secopilot.harness.comprobaciones_locales import (
+    ComprobacionFallida,
+    Contexto,
+    comprobar,
+    ejecutar,
+    informe,
+    leer_filas,
+    main,
+)
+from secopilot.servicios.contenedor import Contenedor
+from tests.fabricas.pdf import pliego_sint
+
+CODIGO = "CO1.NTC.10633812"
+RELATIVO = f"{CODIGO}/1-Pliegos/SINT-pliego.pdf"
+TABLA = f"""# Comprobaciones locales
+
+Texto que no es una fila.
+
+| Id | Issue | Perfil | Archivo (bajo `$SECOPILOT_GOLD_DIR`) | Orden | Valor esperado |
+|---|---|---|---|---|---|
+| S1-04-sha | S1-04 · EBI-44 | administración | `{RELATIVO}` | Crear, adjuntar y descargar | El SHA-256 es igual |
+| S1-05-lectura | S1-05 · EBI-66 | administración | El mismo pliego de S1-04-sha | Esperar | 68 páginas |
+"""
+ENTORNO = {"SECOPILOT_CLAVE_ADMIN": "SINT-clave-admin"}
+
+
+def _fabrica_cliente(contenedor: Contenedor) -> Any:
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", r"The opentelemetry\._logs module is deprecated", DeprecationWarning)
+        from fastapi.testclient import TestClient
+
+        from secopilot.api.app import crear_app
+    app = crear_app(contenedor)
+    return lambda: TestClient(app, headers=dict(modulo.CABECERA_CSRF))
+
+
+@pytest.fixture
+def contenedor() -> Contenedor:
+    instancia = Contenedor.en_memoria()
+    instancia.crear_cuenta("admin", "SINT-clave-admin", "administracion")
+    return instancia
+
+
+@pytest.fixture
+def raiz(tmp_path: Path) -> Path:
+    carpeta = tmp_path / "raiz"
+    (carpeta / "CO1.NTC.10633812" / "1-Pliegos").mkdir(parents=True)
+    (carpeta / RELATIVO).write_bytes(pliego_sint(paginas=2, texto="SINT comprobacion"))
+    return carpeta
+
+
+def test_lee_solo_las_filas_de_datos() -> None:
+    filas = leer_filas(TABLA)
+
+    assert [f.id for f in filas] == ["S1-04-sha", "S1-05-lectura"]
+    assert filas[0].archivo == RELATIVO  # sin las comillas invertidas
+    assert filas[0].issue == "S1-04 · EBI-44"
+
+
+def test_la_tabla_real_del_repositorio_tiene_la_fila_de_s1_04() -> None:
+    texto = (Path(__file__).resolve().parents[3] / "eval" / "comprobaciones-locales.md").read_text(encoding="utf-8")
+
+    ids = [f.id for f in leer_filas(texto)]
+
+    assert "S1-04-sha" in ids
+    assert set(modulo.RUTINAS) <= set(ids)
+
+
+def test_la_rutina_sha_compara_lo_descargado_con_el_archivo_y_salta_las_filas_sin_rutina(
+    contenedor: Contenedor, raiz: Path
+) -> None:
+    contexto = Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor))
+
+    resultados = comprobar(leer_filas(TABLA), contexto)
+    contexto.cerrar()
+
+    assert [(r.fila.id, r.estado) for r in resultados] == [("S1-04-sha", "ok"), ("S1-05-lectura", "sin rutina")]
+    assert resultados[0].detalle.startswith("SHA-256 descargado igual al del archivo: sí")
+    assert "adjuntado ahora" in resultados[0].detalle
+    assert resultados[1].detalle == "sin rutina, se salta"
+
+
+def test_repetir_la_comprobacion_reconoce_el_duplicado_y_sigue_pasando(contenedor: Contenedor, raiz: Path) -> None:
+    fabrica = _fabrica_cliente(contenedor)
+    for _ in range(2):
+        contexto = Contexto(raiz, ENTORNO, fabrica)
+        resultados = comprobar(leer_filas(TABLA)[:1], contexto)
+        contexto.cerrar()
+
+    assert resultados[0].estado == "ok"
+    assert "ya estaba adjunto" in resultados[0].detalle
+
+
+@pytest.mark.parametrize("relativo", ["../fuera.pdf", "CO1.NTC.10633812/no-existe.pdf"])
+def test_un_archivo_fuera_de_la_carpeta_o_ausente_es_un_fallo(raiz: Path, relativo: str) -> None:
+    (raiz.parent / "fuera.pdf").write_bytes(pliego_sint())
+    contexto = Contexto(raiz, ENTORNO, lambda: httpx.Client())
+
+    with pytest.raises(ComprobacionFallida):
+        contexto.archivo(relativo)
+
+
+def test_sin_la_clave_la_fila_falla_con_el_nombre_de_la_variable(contenedor: Contenedor, raiz: Path) -> None:
+    contexto = Contexto(raiz, {}, _fabrica_cliente(contenedor))
+
+    (resultado,) = comprobar(leer_filas(TABLA)[:1], contexto)
+
+    assert (resultado.estado, resultado.detalle) == ("falla", "falta la variable SECOPILOT_CLAVE_ADMIN")
+
+
+def test_una_clave_incorrecta_falla_sin_decir_mas_que_el_codigo(contenedor: Contenedor, raiz: Path) -> None:
+    contexto = Contexto(raiz, {"SECOPILOT_CLAVE_ADMIN": "otra"}, _fabrica_cliente(contenedor))
+
+    (resultado,) = comprobar(leer_filas(TABLA)[:1], contexto)
+
+    assert resultado.estado == "falla"
+    assert "401" in resultado.detalle
+
+
+def test_un_error_de_red_es_un_fallo_de_la_fila_y_no_detiene_las_demas(raiz: Path) -> None:
+    def sin_servidor(_: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("sin API")
+
+    def cliente() -> httpx.Client:
+        return httpx.Client(base_url="http://127.0.0.1:1", transport=httpx.MockTransport(sin_servidor))
+
+    contexto = Contexto(raiz, ENTORNO, cliente)
+
+    resultados = comprobar(leer_filas(TABLA), contexto)
+
+    assert [(r.fila.id, r.estado) for r in resultados] == [("S1-04-sha", "falla"), ("S1-05-lectura", "sin rutina")]
+    assert resultados[0].detalle == "error de red: ConnectError"
+
+
+def _api(manejador: Any) -> Any:
+    return lambda: httpx.Client(base_url="http://api", transport=httpx.MockTransport(manejador))
+
+
+def _respuestas(descarga: bytes, rechazo: str | None = None) -> Callable[[httpx.Request], httpx.Response]:
+    def manejador(peticion: httpx.Request) -> httpx.Response:
+        ruta = peticion.url.path
+        if ruta.endswith("/sesion"):
+            return httpx.Response(200, json={"usuario": "admin", "perfil": "administracion", "empresa_id": None})
+        if ruta.endswith("/secop/procesos"):
+            ficha = dict.fromkeys(("nombre", "descripcion", "referencia", "entidad", "fase"))
+            ficha |= {"codigo": CODIGO, "fecha_cierre": None, "presupuesto_oficial": None, "url": "https://x"}
+            return httpx.Response(200, json={"fichas": [ficha]})
+        if ruta.endswith("/licitaciones"):
+            ficha = dict.fromkeys(("nombre", "descripcion", "referencia", "entidad", "fase", "fecha_cierre"))
+            ficha |= {"codigo": CODIGO, "presupuesto_oficial": None, "url": "https://x"}
+            cuerpo: dict[str, Any] = {
+                "id": "11111111-1111-4111-8111-111111111111",
+                "codigo": CODIGO,
+                "estado": "borrador",
+            }
+            cuerpo |= {"ficha": ficha, "creada_en": "2026-12-15T10:00:00Z", "publicada_en": None}
+            return httpx.Response(201, json=cuerpo)
+        if ruta.endswith("/contenido"):
+            return httpx.Response(200, content=descarga)
+        causa = rechazo or "firma_no_coincide"
+        return httpx.Response(
+            201, json={"guardados": [], "rechazados": [{"nombre": "SINT-pliego.pdf", "causa": causa}]}
+        )
+
+    return manejador
+
+
+def test_un_rechazo_de_la_subida_es_un_fallo_con_su_causa(raiz: Path) -> None:
+    contexto = Contexto(raiz, ENTORNO, _api(_respuestas(b"")))
+
+    (resultado,) = comprobar(leer_filas(TABLA)[:1], contexto)
+
+    assert (resultado.estado, resultado.detalle) == ("falla", "el archivo se rechazó: firma_no_coincide")
+
+
+def test_un_duplicado_que_el_listado_no_tiene_es_un_fallo(raiz: Path) -> None:
+    duplicado = _respuestas(b"", "duplicado")
+
+    def manejador(peticion: httpx.Request) -> httpx.Response:
+        if peticion.url.path.endswith("/documentos") and peticion.method == "GET":
+            return httpx.Response(200, json={"elementos": [], "total": 0})
+        return duplicado(peticion)
+
+    contexto = Contexto(raiz, ENTORNO, _api(manejador))
+
+    (resultado,) = comprobar(leer_filas(TABLA)[:1], contexto)
+
+    assert resultado.estado == "falla"
+    assert "no tiene esa huella" in resultado.detalle
+
+
+def test_una_descarga_distinta_es_un_fallo(raiz: Path) -> None:
+    base = _respuestas(b"otro contenido")
+
+    def manejador(peticion: httpx.Request) -> httpx.Response:
+        if peticion.url.path.endswith("/documentos") and peticion.method == "POST":
+            doc: dict[str, Any] = {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "nombre": "SINT-pliego.pdf",
+                "huella_sha256": "a" * 64,
+            }
+            doc |= {"tamano_bytes": 1, "estado": "en_cola"}
+            return httpx.Response(201, json={"guardados": [doc], "rechazados": []})
+        return base(peticion)
+
+    contexto = Contexto(raiz, ENTORNO, _api(manejador))
+
+    (resultado,) = comprobar(leer_filas(TABLA)[:1], contexto)
+
+    assert (resultado.estado, resultado.detalle.split(";")[0]) == (
+        "falla",
+        "SHA-256 descargado igual al del archivo: no",
+    )
+
+
+def test_la_fila_sin_fichas_falla(raiz: Path) -> None:
+    base = _respuestas(b"")
+
+    def manejador(peticion: httpx.Request) -> httpx.Response:
+        if peticion.url.path.endswith("/secop/procesos"):
+            return httpx.Response(200, json={"fichas": []})
+        return base(peticion)
+
+    contexto = Contexto(raiz, ENTORNO, _api(manejador))
+
+    (resultado,) = comprobar(leer_filas(TABLA)[:1], contexto)
+
+    assert resultado.detalle == "SECOP II no devolvió fichas del proceso"
+
+
+def test_el_informe_no_lleva_huellas_ni_texto(contenedor: Contenedor, raiz: Path, tmp_path: Path) -> None:
+    tabla = tmp_path / "tabla.md"
+    tabla.write_text(TABLA, encoding="utf-8")
+
+    destino, resultados = ejecutar(
+        tabla,
+        raiz,
+        tmp_path / "corridas",
+        entorno=ENTORNO,
+        hoy=date(2026, 12, 20),
+        crear_cliente=_fabrica_cliente(contenedor),
+    )
+
+    assert destino == tmp_path / "corridas" / "comprobaciones-2026-12-20.md"
+    texto = destino.read_text(encoding="utf-8")
+    assert texto == informe(resultados, date(2026, 12, 20))
+    assert "| S1-04-sha | S1-04 · EBI-44 | ok | SHA-256 descargado igual al del archivo: sí" in texto
+    assert "| S1-05-lectura | S1-05 · EBI-66 | sin rutina | sin rutina, se salta |" in texto
+    assert "sint comprobacion" not in texto.lower()
+    assert "a" * 64 not in texto
+
+
+def test_main_devuelve_1_si_una_fila_falla_y_0_si_no(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, raiz: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tabla = tmp_path / "tabla.md"
+    tabla.write_text(TABLA, encoding="utf-8")
+    monkeypatch.delenv("SECOPILOT_CLAVE_ADMIN", raising=False)
+    argumentos = ["--raiz", str(raiz), "--tabla", str(tabla), "--salida", str(tmp_path / "salida")]
+
+    assert main(argumentos) == 1
+    salida = capsys.readouterr().out
+    assert "S1-04-sha: falla" in salida
+    assert "S1-05-lectura: sin rutina" in salida
+
+    tabla.write_text(TABLA.split("| S1-04-sha")[0] + "| S1-05-lectura | S1 | a | b | c | d |\n", encoding="utf-8")
+    assert main(argumentos) == 0

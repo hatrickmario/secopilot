@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import importlib.util
 import json
 import os
@@ -257,9 +258,11 @@ def _esperar_salud(url: str, proceso: subprocess.Popen[bytes]) -> None:
 def _pliego_sint() -> bytes:
     """PDF SINT- de la fábrica de pruebas (S1-06); humo.py se ejecuta desde backend/."""
     sys.path.insert(0, str(Path.cwd()))
-    from tests.fabricas.pdf import pliego_sint_s1  # type: ignore[import-not-found]
-
-    return bytes(pliego_sint_s1())
+    # Import dinámico: mypy no resuelve el módulo, así que no hace falta `type: ignore` ni antes de que
+    # exista la fábrica (S1-04) ni antes ni después de que tenga `pliego_sint_s1` (S1-06). Si falta,
+    # falla al ejecutarse; humo_aplicacion solo llega aquí cuando existe el harness (S1-14).
+    fabrica = importlib.import_module("tests.fabricas.pdf")
+    return bytes(fabrica.pliego_sint_s1())
 
 
 def humo_aplicacion() -> None:

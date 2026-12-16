@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 from uuid import UUID
 
-from sqlalchemy import Index, Numeric, String, Text, Uuid, select
+from sqlalchemy import Index, Integer, Numeric, String, Text, Uuid, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
@@ -56,6 +56,7 @@ class LicitacionFila(Base):
     url: Mapped[str] = mapped_column(String(1000))
     creada_en: Mapped[datetime] = mapped_column(HORA)
     publicada_en: Mapped[datetime | None] = mapped_column(HORA)
+    version_extraccion: Mapped[int] = mapped_column(Integer, server_default="1")
 
 
 def _a_utc_sin_zona(momento: datetime | None) -> datetime | None:
@@ -90,6 +91,7 @@ def a_licitacion(fila: LicitacionFila) -> Licitacion:
         ficha=ficha,
         creada_en=creada,
         publicada_en=_de_utc_sin_zona(fila.publicada_en),
+        version_extraccion=fila.version_extraccion,
     )
 
 
@@ -112,6 +114,7 @@ def a_fila(licitacion: Licitacion, owner_id: OwnerId) -> LicitacionFila:
         url=ficha.url,
         creada_en=_a_utc_sin_zona(licitacion.creada_en),
         publicada_en=_a_utc_sin_zona(licitacion.publicada_en),
+        version_extraccion=licitacion.version_extraccion,
     )
 
 

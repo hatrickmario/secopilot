@@ -53,6 +53,8 @@ class Licitacion:
     ficha: FichaSecop
     creada_en: datetime
     publicada_en: datetime | None
+    # Versión del ámbito de la extracción: la `version_ambito` de los trabajos de sus documentos (S1-04).
+    version_extraccion: int = 1
 
 
 class LicitacionExistente(Exception):
