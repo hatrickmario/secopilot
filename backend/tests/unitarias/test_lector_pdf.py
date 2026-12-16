@@ -513,6 +513,7 @@ def test_dos_rotulos_alineados_y_lejanos_en_un_margen_son_dos_bloques() -> None:
     [
         (90, 200),  # lejos de la línea del primero, aunque a la misma altura de la página
         (42, 100),  # en la línea siguiente, pero más abajo en la página
+        (42, 500),  # en la línea siguiente, pero más arriba en la página
     ],
 )
 def test_dos_sellos_girados_independientes_no_forman_un_parrafo(x: float, y: float) -> None:
@@ -526,7 +527,7 @@ def test_dos_sellos_girados_independientes_no_forman_un_parrafo(x: float, y: flo
     (pagina,) = leer_pdf(_pdf(dibujar)).paginas
 
     textos = [b.texto for b in pagina.bloques]
-    assert textos.index("SINT otro") - textos.index("SINT primer sello bastante largo") > 1
+    assert abs(textos.index("SINT otro") - textos.index("SINT primer sello bastante largo")) > 1
 
 
 def test_una_fila_de_tabla_vacia_no_es_un_bloque() -> None:
@@ -550,3 +551,115 @@ def test_los_parrafos_girados_conservan_su_orden_entre_el_texto_derecho() -> Non
     textos = [b.texto for b in pagina.bloques]
     assert [t for t in textos if "girado" in t] == parrafos
     assert [t for t in textos if "cuerpo" in t] == [f"SINT cuerpo {n}" for n in range(30)]
+
+
+@pytest.mark.parametrize(("x", "lineas_del_sello"), [(20, 1), (20, 5), (250, 5)])  # en el margen o entre las columnas
+def test_un_sello_no_cambia_el_orden_de_un_texto_derecho_en_dos_columnas(x: float, lineas_del_sello: int) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 12)
+        for columna, y, texto in ((72, 700, "SINT uno"), (400, 688, "SINT dos"), (72, 676, "SINT tres")):
+            lienzo.drawString(columna, y, texto)
+        _girado(lienzo, 90, x, 100, ["SINT firma electronica " + "0123456789" * 5] * lineas_del_sello)
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    assert [b.texto for b in pagina.bloques if "firma" not in b.texto] == ["SINT uno", "SINT dos", "SINT tres"]
+
+
+@pytest.mark.parametrize("con_tabla", [False, True])
+@pytest.mark.parametrize("giro", [90, 270])
+def test_en_una_pagina_girada_cada_etiqueta_sigue_junto_a_su_valor(giro: int, con_tabla: bool) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        if con_tabla:
+            for x in (500, 540, 580):
+                lienzo.line(x, 60, x, 40)
+            for y in (60, 40):
+                lienzo.line(500, y, 580, y)
+            lienzo.drawString(505, 48, "SINT a")
+        lienzo.translate(300, 400)
+        lienzo.rotate(giro)
+        for n in range(4):
+            lienzo.setFont("Helvetica", 8)
+            lienzo.drawString(-300, -20 * n, f"SINT concepto {n}")
+            lienzo.setFont("Helvetica", 10)  # otro cuerpo de letra en la misma línea
+            lienzo.drawString(50, -20 * n, f"valor {n}")
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    textos = [b.texto for b in pagina.bloques if b.tipo == "texto"]
+    assert textos == [f"SINT concepto {n} valor {n}" for n in range(4)]
+
+
+def _cuadricula(lienzo: Canvas, filas: int) -> None:
+    """Una tabla de dos columnas con su borde superior izquierdo en (400, 160)."""
+    for x in (400, 460, 520):
+        lienzo.line(x, 160, x, 160 - 20 * filas)
+    for n in range(filas + 1):
+        lienzo.line(400, 160 - 20 * n, 520, 160 - 20 * n)
+    for n in range(filas):
+        lienzo.drawString(405, 148 - 20 * n, f"SINT a{n}")
+        lienzo.drawString(465, 148 - 20 * n, f"SINT b{n}")
+
+
+def test_un_texto_al_lado_de_una_tabla_va_entre_sus_filas() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        _cuadricula(lienzo, 2)
+        lienzo.drawString(72, 138, "SINT nota")
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    assert [b.texto for b in pagina.bloques] == ["SINT a0 | SINT b0", "SINT nota", "SINT a1 | SINT b1"]
+
+
+@pytest.mark.parametrize("giro", [90, 180, 270])
+def test_en_una_pagina_girada_las_filas_de_una_tabla_van_juntas_y_como_se_ven(giro: int) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        _cuadricula(lienzo, 3)
+        _girado(lienzo, giro, 250, 450, [f"SINT linea {n}" for n in range(6)])
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    assert [b.texto for b in pagina.bloques if b.tipo == "fila_tabla"] == [f"SINT a{n} | SINT b{n}" for n in range(3)]
+    assert [b.texto for b in pagina.bloques if b.tipo == "texto"] == [f"SINT linea {n}" for n in range(6)]
+
+
+def test_un_hueco_grande_no_parte_una_linea_derecha() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.drawString(72, 700, "SINT valor")
+        lienzo.drawString(450, 700, "SINT 100")
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    assert [b.texto for b in pagina.bloques] == ["SINT valor SINT 100"]
+
+
+@pytest.mark.parametrize(("hueco", "esperados"), [(20, ["SINT a SINT b"]), (80, ["SINT a", "SINT b"])])
+def test_un_rotulo_girado_se_parte_solo_donde_hay_un_hueco_grande(hueco: float, esperados: list[str]) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        for n in range(3):
+            lienzo.drawString(150, 500 - 20 * n, "SINT cuerpo")
+        _girado(lienzo, 90, 40, 300, ["SINT a"])
+        _girado(lienzo, 90, 40, 300 + stringWidth("SINT a", "Helvetica", 8) + hueco, ["SINT b"])
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    assert sorted(b.texto for b in pagina.bloques if b.texto != "SINT cuerpo") == esperados
+
+
+def test_dos_sellos_en_direcciones_opuestas_van_cada_uno_a_su_altura() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        for n in range(30):
+            lienzo.drawString(150, 740 - 20 * n, f"SINT cuerpo {n}")
+        _girado(lienzo, 90, 30, 200, ["SINT sello de abajo"])
+        _girado(lienzo, 270, 590, 725, ["SINT sello de arriba"])
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    textos = [b.texto for b in pagina.bloques]
+    assert textos.index("SINT sello de arriba") < textos.index("SINT cuerpo 3")
+    assert textos.index("SINT sello de abajo") > textos.index("SINT cuerpo 20")

@@ -6,17 +6,17 @@ igualdad de `top`, de izquierda a derecha, salvo el texto girado. Una página si
 `requiere_ocr` y no tiene bloques. Las cajas están en puntos PDF con el origen arriba a la izquierda: `y0` es el `top` y
 `y1` el `bottom`.
 
-El texto girado se lee como se vería al girar la hoja. Cada dirección conserva siempre su propio orden de lectura, y los
-párrafos de las menos usadas se intercalan enteros entre los de la principal: la del texto derecho si hay tablas y, si no,
-la que más texto tiene. Las filas de una tabla son siempre las de la página tal como se ve, aunque el texto de sus celdas
-vaya en vertical (la matriz de riesgos de un pliego tiene una fila por riesgo). Las cajas son las de la página sin girar.
+El texto girado se lee como se vería al girar la hoja. Cada dirección conserva su propio orden de lectura. Manda
+la que tiene más líneas, y los párrafos de las otras se intercalan enteros donde empiezan. Las filas de
+una tabla son siempre las de la página tal como se ve, aunque el texto de sus celdas vaya en vertical (la matriz de
+riesgos de un pliego tiene una fila por riesgo). Las cajas son las de la página sin girar.
 """
 
 from bisect import bisect
 from collections import Counter
 from dataclasses import dataclass
 from io import BytesIO
-from itertools import pairwise, zip_longest
+from itertools import pairwise
 from typing import Any, Literal
 
 import pdfplumber
@@ -181,14 +181,17 @@ def _rotulos(linea: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return rotulos
 
 
-def _bloques_de_texto(vista: _Vista, tablas: list[Any]) -> list[Encontrado]:
-    """Las líneas de la vista que quedan fuera de las tablas, en orden y con su caja en la página sin girar."""
+def _bloques_de_texto(vista: _Vista, tablas: list[Any], partir: bool) -> list[Encontrado]:
+    """Las líneas de la vista que quedan fuera de las tablas, en orden y con su caja en la página sin girar.
+
+    Con `partir`, los rótulos lejanos de una misma línea son bloques distintos.
+    """
     cajas = [vista.desde_pagina(Caja(*t.bbox)) for t in tablas]
     palabras = [w for w in extract_words(vista.caracteres) if not _dentro(w, cajas)]
     resultado: list[Encontrado] = []
     for linea in _lineas(palabras):
         ordenada = sorted(linea, key=lambda w: w["x0"])
-        for trozo in _rotulos(ordenada) if vista.giro else [ordenada]:
+        for trozo in _rotulos(ordenada) if partir else [ordenada]:
             caja = Caja(
                 min(w["x0"] for w in trozo),
                 min(w["top"] for w in trozo),
@@ -212,6 +215,11 @@ def _texto_de_celda(celda: Caja, vistas: list[_Vista]) -> str:
     return _normalizar(" ".join(textos))
 
 
+def _ancho(bloques: list[Encontrado], vista: _Vista) -> tuple[float, float]:
+    cajas = [vista.desde_pagina(b[1]) for b in bloques]
+    return min(c.x0 for c in cajas), max(c.x1 for c in cajas)
+
+
 def _parrafos(lineas: list[Encontrado], vista: _Vista) -> list[list[Encontrado]]:
     """Las líneas de la vista agrupadas en párrafos: cada una va con la que tiene justo encima, si la hay."""
     parrafos: list[list[Encontrado]] = []
@@ -228,61 +236,85 @@ def _parrafos(lineas: list[Encontrado], vista: _Vista) -> list[list[Encontrado]]
     return parrafos
 
 
-def _ordenar(por_vista: list[tuple[_Vista, list[Encontrado]]], principal: int) -> list[Encontrado]:
-    """Todos los bloques en orden de lectura. Cada dirección del texto conserva siempre su propio orden.
+def _ordenar(textos: list[tuple[_Vista, list[Encontrado]]], tablas: list[list[Encontrado]]) -> list[Encontrado]:
+    """Todos los bloques en orden de lectura. Cada dirección del texto conserva su propio orden.
 
-    Los de la dirección `principal` marcan el hilo de la página. Los párrafos de las otras se intercalan enteros donde
-    empiezan, sin adelantar a los anteriores de su misma dirección.
+    La primera de `textos` es la principal y marca, con las tablas, el hilo de la página. Las otras se intercalan donde
+    empieza cada párrafo, sin adelantar a los que tiene encima en su misma dirección.
     """
-    hilo: list[Encontrado] = []
-    resto: list[tuple[_Vista, list[Encontrado]]] = []
-    marco = _Vista([], principal)
+    (principal, propios), *resto = textos
 
     def posicion(bloque: Encontrado) -> tuple[float, float]:
-        caja = marco.desde_pagina(bloque[1])
+        caja = principal.desde_pagina(bloque[1])
         return caja.y0, caja.x0
 
-    for vista, bloques in por_vista:
-        if vista.giro == principal:
-            hilo = sorted(bloques, key=posicion)
-        else:
-            resto.append((vista, bloques))
-    posiciones = [posicion(b) for b in hilo]
+    hilo = [(posicion(b), b) for b in propios]
+    for filas in tablas:
+        if principal.giro == 0:
+            hilo += [(posicion(b), b) for b in filas]
+        else:  # las filas van como se ve la página y el texto no: la tabla entera va donde empieza
+            hilo += [(min(posicion(f) for f in filas), b) for b in filas]
+    hilo.sort(key=lambda b: b[0])  # estable: las filas de una tabla conservan su orden
+    posiciones = [p for p, _ in hilo]
     huecos: list[list[Encontrado]] = [[] for _ in range(len(hilo) + 1)]  # lo que va antes de cada bloque, y al final
     for vista, bloques in resto:
-        hueco = 0
-        for parrafo in _parrafos(bloques, vista):
-            hueco = max(hueco, bisect(posiciones, min(posicion(b) for b in parrafo)))
-            huecos[hueco] += parrafo
-    return [b for antes, propio in zip_longest(huecos, hilo) for b in (*antes, *([propio] if propio else []))]
+        # El texto derecho va línea a línea, como siempre: agruparlo cambiaría el orden de dos columnas.
+        grupos = _parrafos(bloques, vista) if vista.giro else [[b] for b in bloques]
+        puestos: list[tuple[float, float, int]] = []
+        for grupo in grupos:
+            x0, x1 = _ancho(grupo, vista)
+            encima = [h for desde, hasta, h in puestos if vista.giro == 0 or (x0 < hasta and desde < x1)]
+            hueco = max([bisect(posiciones, min(posicion(b) for b in grupo)), *encima])
+            huecos[hueco] += grupo
+            puestos.append((x0, x1, hueco))
+    ordenados = [b for antes, (_, propio) in zip(huecos, hilo, strict=False) for b in (*antes, propio)]
+    return ordenados + huecos[-1]
 
 
-def _filas_de_tabla(vistas: list[_Vista], tablas: list[Any]) -> list[Encontrado]:
-    resultado: list[Encontrado] = []
+def _filas_de_tabla(vistas: list[_Vista], tablas: list[Any]) -> list[list[Encontrado]]:
+    """Las filas de cada tabla que tiene algún texto."""
+    resultado: list[list[Encontrado]] = []
     for tabla in tablas:
+        filas: list[Encontrado] = []
         for fila in tabla.rows:
             # Buscar cada celda solo en su fila: en toda la página, una tabla grande tarda varias veces más.
             de_la_fila = [vista.recortada(Caja(*fila.bbox)) for vista in vistas]
             textos = ["" if celda is None else _texto_de_celda(Caja(*celda), de_la_fila) for celda in fila.cells]
-            if not any(textos):
-                continue
-            resultado.append((SEPARADOR_CELDAS.join(textos), Caja(*fila.bbox), "fila_tabla"))
+            if any(textos):
+                filas.append((SEPARADOR_CELDAS.join(textos), Caja(*fila.bbox), "fila_tabla"))
+        if filas:
+            resultado.append(filas)
     return resultado
+
+
+def _giro_principal(vistas: list[_Vista], tablas: list[Any]) -> int:
+    """La dirección con más líneas, que es la que ordena la página. Con las mismas, la del texto derecho.
+
+    Cuenta líneas y no caracteres, para que no mande un sello largo. Las filas de las tablas cuentan como derechas, porque
+    se leen así aunque sus celdas vayan en vertical.
+    """
+    lineas = Counter({0: sum(len(tabla.rows) for tabla in tablas)})
+    for vista in vistas:
+        lineas[vista.giro] += len(_bloques_de_texto(vista, tablas, partir=False))
+    return max(lineas, key=lambda giro: (lineas[giro], giro == 0))
 
 
 def _leer_pagina(pagina: Any) -> Pagina:
     numero = int(pagina.page_number)
     if not _tiene_texto(pagina):
         return Pagina(numero, True, [])
-    giros = [giro for giro, _ in Counter(_giro(c) for c in pagina.chars if _imprimible(c)).most_common()]
-    vistas = [_Vista([_girar_caracter(c, giro) for c in pagina.chars if _giro(c) == giro], giro) for giro in giros]
     tablas = pagina.find_tables(AJUSTES_TABLA)
-    por_vista = [(vista, _bloques_de_texto(vista, tablas)) for vista in vistas]
-    if tablas:  # las filas van como se ve la página, con el texto derecho
-        derechos = next((bloques for vista, bloques in por_vista if vista.giro == 0), [])
-        por_vista = [(v, b) for v, b in por_vista if v.giro != 0]
-        por_vista.append((_Vista([], 0), derechos + _filas_de_tabla(vistas, tablas)))
-    encontrados = _ordenar(por_vista, principal=0 if tablas else giros[0])
+    usados = Counter(_giro(c) for c in pagina.chars if _imprimible(c))
+    vistas = [
+        _Vista([_girar_caracter(c, giro) for c in pagina.chars if _giro(c) == giro], giro)
+        for giro, _ in usados.most_common()
+    ]
+    principal = _giro_principal(vistas, tablas)
+    textos = [(v, _bloques_de_texto(v, tablas, partir=v.giro not in (0, principal))) for v in vistas]
+    if principal not in usados:
+        textos.append((_Vista([], principal), []))
+    textos.sort(key=lambda t: t[0].giro != principal)
+    encontrados = _ordenar(textos, _filas_de_tabla(vistas, tablas))
     bloques = [Bloque(texto, numero, caja, tipo, orden) for orden, (texto, caja, tipo) in enumerate(encontrados)]
     return Pagina(numero, False, bloques)
 
