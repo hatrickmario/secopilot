@@ -1862,6 +1862,205 @@
         "x-perfil": "empresa"
       }
     },
+    "/api/v1/repositorio/documentos": {
+      "get": {
+        "description": "Los documentos de la empresa de la sesión por orden de carga, con su estado y, si ya se leyeron, sus páginas.",
+        "operationId": "listar_api_v1_repositorio_documentos_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaDocumentos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          }
+        },
+        "summary": "Listar los documentos del repositorio de la empresa",
+        "x-perfil": "empresa"
+      },
+      "post": {
+        "description": "Guarda cada PDF tal cual en el repositorio de la empresa de la sesión, con su huella SHA-256, y lo deja en cola.\n\nMultipart con uno o más campos `archivos`, con las mismas comprobaciones y causas de rechazo que la subida de una\nlicitación (`duplicado` es por repositorio: el mismo PDF en dos empresas no es un duplicado). Si se rechazan todos, la\nrespuesta sigue siendo 201 con `guardados` vacío.",
+        "operationId": "cargar_documentos_api_v1_repositorio_documentos_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "archivos": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "archivos"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoSubida"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La petición pasa del límite por petición (`peticion-demasiado-grande`)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Cargar documentos al repositorio de la empresa",
+        "x-perfil": "empresa"
+      }
+    },
+    "/api/v1/repositorio/documentos/{documento_id}/contenido": {
+      "get": {
+        "description": "El original guardado, sin transformar: su SHA-256 es el de `huella_sha256`.",
+        "operationId": "contenido_api_v1_repositorio_documentos__documento_id__contenido_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "documento_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Documento Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Los bytes del original, tal cual se subieron"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "El documento no existe o es de otra empresa (`documento-no-encontrado`)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Descargar el original de un documento del repositorio",
+        "x-perfil": "empresa"
+      }
+    },
     "/api/v1/salud": {
       "get": {
         "description": "Responde sin sesión mientras el proceso atienda peticiones.",

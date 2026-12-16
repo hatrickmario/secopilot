@@ -71,7 +71,7 @@ def _declarar(extra: dict[int | str, dict[str, Any]], **openapi_extra: Any) -> d
     return argumentos
 
 
-def _con_limite(request: Request, limite: int) -> Request:
+def con_limite(request: Request, limite: int) -> Request:
     """Una vista de la petición que lanza 413 en cuanto el cuerpo recibido pasa de `limite` bytes."""
     recibidos = 0
 
@@ -115,7 +115,7 @@ async def adjuntar_documentos(
     declarado = request.headers.get("content-length", "")
     if declarado.isdigit() and int(declarado) > limite:
         raise peticion_demasiado_grande()
-    formulario = await _con_limite(request, limite).form()
+    formulario = await con_limite(request, limite).form()
     try:
         archivos = [
             ArchivoSubido(x.filename or "", x.file) for x in formulario.getlist(CAMPO) if isinstance(x, UploadFile)
