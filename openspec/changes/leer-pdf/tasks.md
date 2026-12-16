@@ -13,6 +13,8 @@
 - [x] 1.8 El texto girado se lee con las letras en orden. Las filas de una tabla son las de la página tal como se ve,
   aunque sus celdas lleven el texto en vertical, y las cajas son las de la página sin girar. Lo encontró la evaluación
   local de S1-06 en la matriz de riesgos del pliego de la demo (páginas 54 y 55), cuyo texto quedaba al revés
+- [x] 1.9 Correcciones de Gate 2 sobre la 1.8: el origen de la hoja no desplaza el texto girado, un cuerpo de letra
+  negativo no invierte un texto derecho, y las líneas de un texto girado van juntas y en su orden de lectura
 
 ## 2. Lista de pruebas
 
