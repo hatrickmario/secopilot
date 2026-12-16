@@ -138,6 +138,25 @@ def test_registrar_fragmentos_de_un_documento_sin_lectura_no_hace_nada() -> None
     assert contenedor.bloques.resumenes(EMPRESA_A, owner_id=EMPRESA_A) == {}
 
 
+def test_registrar_fragmentos_de_la_lectura_de_otro_propietario_no_la_toca() -> None:
+    contenedor = Contenedor.en_memoria()
+    documento_id = _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor, etapas={"lectura"})
+    ajeno = ResultadoIndexacion(TipoPropietario.empresa, EMPRESA_B, EMPRESA_B, documento_id, 9)
+
+    contenedor.bloques.escribir(ajeno)  # type: ignore[attr-defined]
+
+    (resumen,) = contenedor.bloques.resumenes(EMPRESA_A, owner_id=EMPRESA_A).values()
+    assert resumen.fragmentos is None
+    assert contenedor.bloques.resumenes(EMPRESA_B, owner_id=EMPRESA_B) == {}
+
+
+def test_escribir_un_resultado_desconocido_en_el_almacen_en_memoria_falla() -> None:
+    contenedor = Contenedor.en_memoria()
+    with pytest.raises(AssertionError):
+        contenedor.bloques.escribir(object())  # type: ignore[attr-defined]
+
+
 def test_el_contenedor_en_memoria_usa_el_embebedor_dado() -> None:
     llamadas: list[list[str]] = []
 
