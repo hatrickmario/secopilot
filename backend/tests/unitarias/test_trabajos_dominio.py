@@ -1,5 +1,6 @@
 """Reglas puras de trabajos: estado de un documento, encadenado y huella (ADR-008 §3.7)."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
@@ -11,6 +12,7 @@ from secopilot.dominio.trabajos import (
     NuevoTrabajo,
     TipoPropietario,
     Trabajo,
+    causa_error_lectura,
     crear_trabajo,
     estado_documento,
     etapa_siguiente,
@@ -156,3 +158,17 @@ def test_crear_trabajo_nace_pendiente_y_sin_intentos() -> None:
     assert (trabajo.version_prompt, trabajo.version_ambito, trabajo.traceparent) == ("v2", 3, "tp")
     assert trabajo.huella_trabajo == huella_trabajo(nuevo)
     assert trabajo.creado_en == trabajo.actualizado_en == ahora
+
+
+def test_la_causa_del_error_de_lectura_es_la_del_trabajo_lectura_fallido() -> None:
+    fallido = replace(_trabajo(Etapa.lectura, EstadoTrabajo.fallido), causa_fallo="lectura:pdf_cifrado")
+    otro = replace(_trabajo(Etapa.extraccion, EstadoTrabajo.fallido), causa_fallo="extraccion:otra")
+
+    assert causa_error_lectura([otro, fallido]) == "lectura:pdf_cifrado"
+
+
+def test_sin_lectura_fallida_no_hay_causa_de_error_de_lectura() -> None:
+    otro = replace(_trabajo(Etapa.extraccion, EstadoTrabajo.fallido), causa_fallo="extraccion:otra")
+
+    assert causa_error_lectura([_trabajo(Etapa.lectura, EstadoTrabajo.hecho), otro]) is None
+    assert causa_error_lectura([]) is None
