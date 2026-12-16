@@ -6,7 +6,7 @@ Actualizado: 2026-12-16, 01:50 UTC, por la sesión del run (Claude Code). Fuente
 no coincide con ellos, mandan ellos y se corrige aquí.
 Próxima acción: HITL-4 de #66 (fila S1-05 de `make comprobar-local`, «Evaluación local» y `hitl-approved`) y
 fusionar #66 y después #67 con *merge commit*. S1-06, S1-07 y S1-11b esperan `make grabar`; S1-08, S1-10 y S1-11a
-dependen de ellas. Siguen abiertos los tres puntos de «Pendiente de decidir».
+dependen de ellas. Siguen abiertos los puntos de «Pendiente de decidir».
 
 ## Historias
 
@@ -69,6 +69,10 @@ Otros PR del sprint:
 - **PR #58 (MJ, 15-dic):** ejecuciones de administración con `OWNER_ADMINISTRACION`; definiciones del resumen
   confirmadas (duración en reloj de pared). `reintentos_http` = 0 con el cliente real se deja y se documenta como
   «no medido».
+- **PR #66 (MJ, 16-dic):** se mantiene la tabla `lecturas` y `design.md` de `leer-pdf` se actualiza en el close. El
+  documento «En cola» sin trabajo (doble fallo al encolar y compensar) se deja como está en S1: resubir el archivo ya lo
+  repara. Se propone para S2 una reconciliación en el worker, junto a `POST …/trabajos/{t}/reintentar` (S2-08), que
+  necesita una función `@acceso_global` (ADR-008 §3.4).
 - **Estado del sprint en el repo (MJ, 15-dic):** este archivo, `current`, `S<n>-findings.md` y `S<n>-lessons.md` se
   versionan durante el run, no solo en el close, para que los dos ingenieros vean el mismo estado (ADR-007 v1.8,
   §8.3).
@@ -80,8 +84,6 @@ Otros PR del sprint:
      falso de la descarga; `test_openapi.py` entra en el Contact set de `adjuntar-pdf`).
   2. `ConfigS3` en `persistencia/objetos.py`: propuesta de moverla a `Config` en la próxima historia que declare
      `config.py`.
-  3. Documento «En cola» sin trabajo si fallan el encolado y su compensación: propuesta de reconciliarlo en S1-05
-     (criterio de aceptación en EBI-66).
 
 - **Ejecución del ámbito `repositorio` (#67, code-review):** todas las lecturas del repositorio de una empresa caen en
   la misma ejecución (`version_ambito = 1`). Propuesta: fijar la versión del ámbito en S1-09b y en ADR-008 §3.7.
