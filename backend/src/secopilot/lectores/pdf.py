@@ -179,13 +179,23 @@ def _rotulos(linea: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return rotulos
 
 
+def _sola(lineas: list[list[dict[str, Any]]], n: int) -> bool:
+    """Si la línea no tiene otra justo encima ni debajo. Si la tiene, un hueco puede separar una etiqueta de su valor."""
+    alto = lineas[n][0]["bottom"] - lineas[n][0]["top"]
+    vecinas = [(lineas[n - 1], lineas[n])] if n else []
+    vecinas += [(lineas[n], lineas[n + 1])] if n + 1 < len(lineas) else []
+    return all(abajo[0]["top"] - arriba[0]["bottom"] > SEPARACION_MAXIMA_LINEAS * alto for arriba, abajo in vecinas)
+
+
 def _bloques_de_texto(vista: _Vista, tablas: list[Any]) -> list[Encontrado]:
     """Las líneas de la vista que quedan fuera de las tablas, en orden y con su caja en la página sin girar."""
     cajas = [vista.desde_pagina(Caja(*t.bbox)) for t in tablas]
     palabras = [w for w in extract_words(vista.caracteres) if not _dentro(w, cajas)]
     lineas = [sorted(linea, key=lambda w: w["x0"]) for linea in _lineas(palabras)]
-    if vista.giro and len(lineas) == 1:  # con más líneas, un hueco puede separar una etiqueta de su valor
-        lineas = _rotulos(lineas[0])
+    if vista.giro:
+        lineas = [
+            trozo for n, linea in enumerate(lineas) for trozo in (_rotulos(linea) if _sola(lineas, n) else [linea])
+        ]
     resultado: list[Encontrado] = []
     for linea in lineas:
         caja = Caja(

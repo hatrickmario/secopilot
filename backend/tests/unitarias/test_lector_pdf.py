@@ -500,11 +500,12 @@ def test_dos_rotulos_alineados_y_lejanos_en_un_margen_son_dos_bloques() -> None:
         lienzo.drawString(120, 400, "SINT cuerpo")
         _girado(lienzo, 90, 40, 600, ["SINT sello arriba"])
         _girado(lienzo, 90, 40, 150, ["SINT sello abajo"])
+        _girado(lienzo, 90, 590, 300, ["SINT otro margen"])
 
     (pagina,) = leer_pdf(_pdf(dibujar)).paginas
 
     cajas = {b.texto: b.caja for b in pagina.bloques}
-    assert set(cajas) == {"SINT cuerpo", "SINT sello arriba", "SINT sello abajo"}
+    assert set(cajas) == {"SINT cuerpo", "SINT sello arriba", "SINT sello abajo", "SINT otro margen"}
     assert cajas["SINT sello arriba"].y1 < cajas["SINT cuerpo"].y0 < cajas["SINT sello abajo"].y0
 
 
@@ -715,3 +716,19 @@ def test_dos_sellos_en_direcciones_opuestas_debajo_del_texto_van_por_su_altura()
     (pagina,) = leer_pdf(_pdf(dibujar)).paginas
 
     assert [b.texto for b in pagina.bloques] == ["SINT cuerpo", "SINT arriba", "SINT sello largo de abajo"]
+
+
+@pytest.mark.parametrize(("x_abajo", "x_arriba"), [(200, 550), (550, 200)])
+def test_un_texto_de_cabeza_no_espera_a_otro_que_esta_al_lado(x_abajo: float, x_arriba: float) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        for n in range(30):
+            lienzo.drawString(250, 740 - 20 * n, f"SINT cuerpo {n}")
+        _girado(lienzo, 180, x_abajo, 200, ["SINT abajo"])
+        _girado(lienzo, 180, x_arriba, 700, ["SINT arriba"])
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    textos = [b.texto for b in pagina.bloques]
+    assert textos.index("SINT arriba") < textos.index("SINT cuerpo 5")
+    assert textos.index("SINT abajo") > textos.index("SINT cuerpo 20")
