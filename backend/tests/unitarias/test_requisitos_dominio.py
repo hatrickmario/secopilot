@@ -99,3 +99,15 @@ def test_la_huella_no_cambia_con_mayusculas_ni_espacios_y_si_con_la_pagina() -> 
 )
 def test_una_propuesta_invalida_se_descarta_con_su_causa(cambios: dict[str, str], causa: CausaDescarte) -> None:
     assert _verificar(_bloques("El proponente debe aportar el RUT."), **cambios) is causa
+
+
+def test_las_celdas_vacias_de_una_fila_de_tabla_no_cambian_el_texto_normalizado() -> None:
+    assert normalizar("SINT A |  |  | B") == normalizar("SINT A | | | B") == normalizar("SINT A B") == "sint a b"
+
+
+def test_una_cita_de_tabla_con_los_espacios_juntados_se_verifica() -> None:
+    bloques = _bloques("SINT Capital |  |  | mayor a 1,5")
+
+    assert isinstance(_verificar(bloques, texto_literal="SINT Capital | | | mayor a 1,5"), Requisito)
+    assert isinstance(_verificar(bloques, texto_literal="SINT Capital mayor a 1,5"), Requisito)
+    assert bloque_de_cita("| |", bloques) is None  # solo barras no es una cita
