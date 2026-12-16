@@ -2,6 +2,8 @@
 
 import math
 import sys
+import threading
+import time
 from types import ModuleType
 from typing import Any
 
@@ -58,4 +60,34 @@ def test_bge_m3_carga_el_modelo_una_vez_y_devuelve_floats(monkeypatch: pytest.Mo
     assert cargas == []  # sin textos no se carga nada
     assert embebedor.embeber(["a", "b"]) == [[1.0, 0.0], [1.0, 0.0]]
     embebedor.embeber(["c"])
+    assert cargas == ["modelo/falso"]
+
+
+def test_bge_m3_con_varios_hilos_construye_el_modelo_una_sola_vez(monkeypatch: pytest.MonkeyPatch) -> None:
+    cargas: list[str] = []
+    todos_listos = threading.Barrier(8)
+
+    class ModeloLento:
+        def __init__(self, nombre: str) -> None:
+            time.sleep(0.05)  # ensancha la ventana de la carrera
+            cargas.append(nombre)
+
+        def encode(self, textos: list[str], **opciones: Any) -> list[tuple[float, ...]]:
+            return [(1.0, 0.0)] * len(textos)
+
+    falso = ModuleType("sentence_transformers")
+    falso.SentenceTransformer = ModeloLento  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "sentence_transformers", falso)
+    embebedor = EmbebedorBgeM3("modelo/falso")
+
+    def usar() -> None:
+        todos_listos.wait()
+        embebedor.embeber(["a"])
+
+    hilos = [threading.Thread(target=usar) for _ in range(8)]
+    for hilo in hilos:
+        hilo.start()
+    for hilo in hilos:
+        hilo.join()
+
     assert cargas == ["modelo/falso"]

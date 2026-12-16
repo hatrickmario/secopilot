@@ -6,6 +6,7 @@ G2 (`tests/integracion/test_indice_qdrant.py`).
 
 import inspect
 from collections.abc import Callable
+from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -126,6 +127,33 @@ def test_borrar_quita_solo_el_documento_de_esa_empresa(indice: IndiceFragmentos)
     indice.borrar(uuid4(), owner_id=EMPRESA_A)  # sin fragmentos, no hace nada
 
 
+def test_borrar_salvo_conserva_los_ids_dados_y_solo_toca_ese_documento_y_esa_empresa(
+    indice: IndiceFragmentos,
+) -> None:
+    doc = uuid4()
+    fragmentos = _fragmentos(EMPRESA_A, doc, EXISTENCIA, CONTRATO)
+    indice.indexar(fragmentos, owner_id=EMPRESA_A)
+    otro = _fragmentos(
+        EMPRESA_A, uuid4(), "certificado de existencia y representación legal", "póliza de seriedad de la oferta"
+    )
+    indice.indexar(otro, owner_id=EMPRESA_A)
+    indice.indexar(_fragmentos(EMPRESA_B, uuid4(), EXISTENCIA, CONTRATO), owner_id=EMPRESA_B)
+
+    indice.borrar_salvo(doc, {fragmentos[0].id}, owner_id=EMPRESA_A)
+
+    propios = indice.buscar("desarrollo", owner_id=EMPRESA_A).lexica
+    assert {h.id for h in propios if h.payload["documento_id"] == str(doc)} == {str(fragmentos[0].id)}
+    assert indice.buscar("certificado", owner_id=EMPRESA_A).lexica  # el otro documento de la empresa sigue
+    assert indice.buscar("desarrollo", owner_id=EMPRESA_B).lexica
+
+
+def test_borrar_salvo_sin_ids_que_conservar_borra_todo_el_documento(indice: IndiceFragmentos) -> None:
+    doc = uuid4()
+    indice.indexar(_fragmentos(EMPRESA_A, doc, EXISTENCIA), owner_id=EMPRESA_A)
+    indice.borrar_salvo(doc, set(), owner_id=EMPRESA_A)
+    assert indice.buscar("desarrollo", owner_id=EMPRESA_A).lexica == []
+
+
 def test_no_se_escriben_fragmentos_de_otro_propietario(indice: IndiceFragmentos) -> None:
     ajenos = _fragmentos(EMPRESA_B, uuid4(), EXISTENCIA)
     with pytest.raises(ValueError, match="no son del propietario"):
@@ -167,9 +195,31 @@ def test_toda_operacion_del_indice_exige_owner_id_de_palabra_clave_sin_valor_por
         metodos = [
             m for n, m in inspect.getmembers(clase, inspect.isfunction) if not n.startswith("_") and n != "close"
         ]
-        assert {m.__name__ for m in metodos} >= {"indexar", "borrar", "buscar"}, clase.__name__
+        assert {m.__name__ for m in metodos} >= {"indexar", "borrar", "borrar_salvo", "buscar"}, clase.__name__
         for metodo in metodos:
             parametro = inspect.signature(metodo).parameters.get("owner_id")
             assert parametro is not None, f"{clase.__name__}.{metodo.__name__} no recibe `owner_id`"
             assert parametro.kind is inspect.Parameter.KEYWORD_ONLY, f"{clase.__name__}.{metodo.__name__}"
             assert parametro.default is inspect.Parameter.empty, f"{clase.__name__}.{metodo.__name__}"
+
+
+def test_la_coleccion_indexa_el_payload_por_los_cuatro_campos_de_filtro() -> None:
+    cliente = MagicMock(spec=QdrantClient)
+    cliente.collection_exists.return_value = False
+
+    IndiceFragmentosQdrant(cliente, "fragmentos", EmbebedorDeterminista())._preparar()
+
+    campos = [llamada.args[1] for llamada in cliente.create_payload_index.call_args_list]
+    assert campos == ["owner_id", "owner_type", "documento_id", "level"]
+
+
+def test_desde_config_construye_el_indice_de_qdrant_sin_conectar() -> None:
+    from secopilot.config import Config
+
+    config = Config(qdrant_url="http://127.0.0.1:1", qdrant_coleccion="SINT-coleccion")
+
+    indice = IndiceFragmentosQdrant.desde_config(config, EmbebedorDeterminista())
+
+    assert isinstance(indice, IndiceFragmentosQdrant)
+    assert indice._coleccion == "SINT-coleccion"
+    indice.close()

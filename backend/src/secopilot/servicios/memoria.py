@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
-from typing import BinaryIO
+from typing import BinaryIO, assert_never
 from uuid import UUID, uuid4
 
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura
@@ -79,10 +79,13 @@ class BloqueRepositorioMemoria:
 
     def escribir(self, resultado: ResultadoLectura | ResultadoIndexacion) -> None:
         """Escribe el resultado según su tipo; lo llama `cerrar` con el cerrojo de la cola tomado."""
-        if isinstance(resultado, ResultadoIndexacion):
-            self._registrar_fragmentos(resultado)
-        else:
-            self._reemplazar(resultado)
+        match resultado:
+            case ResultadoIndexacion():
+                self._registrar_fragmentos(resultado)
+            case ResultadoLectura():
+                self._reemplazar(resultado)
+            case _:
+                assert_never(resultado)
 
     def _reemplazar(self, resultado: ResultadoLectura) -> None:
         """Sustituye la lectura del documento: sus fragmentos vuelven a `None` hasta que se indexe de nuevo."""

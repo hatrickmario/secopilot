@@ -20,12 +20,14 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 from secopilot.config import Config
 from secopilot.contrato.huellas import huella_prompts
+from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, Trabajo
 from secopilot.ia.modelo import FalloModelo
 from secopilot.servicios.contenedor import Contenedor, directorio_de_prompts
 from secopilot.servicios.ejecuciones import ejecucion_del_trabajo
 from secopilot.servicios.etapas import EtapaFallida
+from secopilot.servicios.indexacion import limpiar_si_retirado
 from secopilot.trabajos import cola
 from secopilot.trabajos.etapas import Contexto
 from secopilot.trabajos.registro import ClienteRegistrado
@@ -151,6 +153,10 @@ def procesar_siguiente(
         estado, causa, resultado = _ejecutar(contenedor, trabajo)
         if not cola.cerrar(contenedor, trabajo, estado, causa, resultado):
             registro.warning("trabajo %s reencolado mientras se ejecutaba: resultado descartado", trabajo.id)
+        elif isinstance(resultado, ResultadoIndexacion):
+            limpiar_si_retirado(
+                contenedor, resultado
+            )  # el cierre pudo dejarlo `documento_retirado` con puntos escritos
     finally:
         if en_curso is not None:
             en_curso.quitar(trabajo.token_reclamo)
