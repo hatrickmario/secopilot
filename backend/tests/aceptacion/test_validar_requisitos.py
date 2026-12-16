@@ -314,7 +314,9 @@ def test_detalle_de_la_propuesta(cliente_admin: Any, contenedor: Any, licitacion
     "contenedor",
     [
         [
-            {"requisitos": [_propuesta(REQUISITO_EXISTENCIA, 1), _propuesta(REQUISITO_SEMBRADO_S1_07, 3)]},
+            {"requisitos": [_propuesta(REQUISITO_EXISTENCIA, 1)]},
+            {"requisitos": []},
+            {"requisitos": [_propuesta(REQUISITO_SEMBRADO_S1_07, 3)]},
             _veredicto(True),
             _veredicto(True),
         ]
