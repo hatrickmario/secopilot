@@ -2,11 +2,11 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-16, 05:11 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-16, 05:18 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: revisar los PR encadenados del lote 1, en este orden: #69, #71, #72, #70, #73 y #74 (ver «PR
-encadenados»). A #71 le falta la grabación de `test_propuesta_respaldada`, la única prueba en rojo de #71, #72, #73 y
-#74. Siguen abiertos los puntos de «Pendiente de decidir».
+Próxima acción: revisar los PR encadenados del lote 1, en este orden: #69, #71, #72, #70, #73, #74 y #76 (ver «PR
+encadenados»). Faltan grabaciones: `test_propuesta_respaldada` en #71, que deja en rojo también los siguientes, y las
+dos de S1-11b en #76. Siguen abiertos los puntos de «Pendiente de decidir».
 
 ## Historias
 
@@ -28,7 +28,7 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 12 | S1-09b · EBI-131 · Indexar el repositorio | en revisión | #70 | HITL-4 |
 | 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | en revisión | #73 | Necesita #72 y #70 |
 | 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | en revisión | #74 | Va encima de #73 |
-| 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | todo | — | HITL-4 y `make grabar` |
+| 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | en revisión | #76 | HITL-4 y `make grabar` (`test_existencia_y_representacion_legal` y `test_objeto_de_la_experiencia`) |
 | 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | todo | — | Empieza con S1-08 fusionada |
 | 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | todo | — | Empieza con S1-11b fusionada |
 | 3 | 1 | S1-14 · EBI-114 · Harness v0 | todo | — | Empieza con S1-04, S1-07 y S1-12b fusionadas |
@@ -42,7 +42,7 @@ Otros PR del sprint:
 
 ## PR encadenados
 
-S1-06 a S1-11a dependen unas de otras y ninguna está fusionada. Cada PR apunta a la rama de la anterior, para que su diff
+S1-06 a S1-11b dependen unas de otras y ninguna está fusionada. Cada PR apunta a la rama de la anterior, para que su diff
 solo muestre su historia.
 
 | PR | Historia | Base |
@@ -53,6 +53,7 @@ solo muestre su historia.
 | #70 | S1-09b | `master` |
 | #73 | S1-10 | `factory/integracion-s1-08-s1-09b`, que junta #72 y #70 |
 | #74 | S1-11a | rama de #73 |
+| #76 | S1-11b | rama de #74 |
 
 - **Al fusionar uno, cambia la base del siguiente a `master`.** La rama `factory/integracion-s1-08-s1-09b` no tiene PR y
   se borra cuando #73 esté en `master`.
