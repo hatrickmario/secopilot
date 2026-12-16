@@ -111,10 +111,10 @@ flowchart LR
 | Evento | Span | Atributos |
 |---|---|---|
 | `secopilot.esquema_invalido` | `llamada modelo` | `secopilot.intento` |
-| `secopilot.cita_descartada` | `validacion salida` | `secopilot.fragmento.id` |
+| `secopilot.cita_descartada` | `validacion salida` | En `extraccion`: `secopilot.documento.id` · `secopilot.pagina` · `secopilot.causa`. En las etapas que citan fragmentos: `secopilot.fragmento.id` |
 | `secopilot.no_analizado` | `trabajo valoracion` | `secopilot.requisito.id` · `secopilot.causa` |
 
-`secopilot.causa` y la descripción de estado de un span fallido usan los valores de `causa_fallo` de la tabla `trabajos`.
+`secopilot.causa` y la descripción de estado de un span fallido usan los valores de `causa_fallo` de la tabla `trabajos`. En `secopilot.cita_descartada`, `secopilot.causa` es el motivo del descarte: `cita_no_verificada`, `tipo_desconocido` o `categoria_desconocida`.
 
 ### 3.3 Reglas de privacidad
 
