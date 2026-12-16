@@ -2,10 +2,11 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-16, madrugada, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-16, 01:50 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: decidir los tres puntos de «Pendiente de decidir» (#59 ya fusionado) y lanzar la fila S1-04 de
-`make comprobar-local`. Después, S1-05 (HITL-4), con los criterios de aceptación añadidos en EBI-66.
+Próxima acción: #66 y #67 fusionados. Lo siguiente del lote 1 necesita `make grabar` (S1-06, S1-07, S1-11b) o
+depende de esas historias (S1-08, S1-10, S1-11a). S1-09b (EBI-131) es HITL-4 y puede empezar: depende de S1-09a.
+Siguen abiertos los puntos de «Pendiente de decidir».
 
 ## Historias
 
@@ -19,11 +20,11 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 4 | S1-03 · EBI-43 · Borrador desde SECOP II | merged | #57 | — |
 | 1 | 5 | S1-12b · EBI-133 · Registro y trazas | merged | #58 | G6 pendiente: `make humo` y `make humo-observabilidad` en la máquina del ingeniero |
 | 1 | 6 | S1-04 · EBI-44 · Adjuntar PDF | merged | #59 | Fila S1-04 de `make comprobar-local` |
-| 1 | 7 | S1-05 · EBI-66 · Leer PDF | todo | — | HITL-4 |
+| 1 | 7 | S1-05 · EBI-66 · Leer PDF | merged | #66 | Fila S1-05 de `make comprobar-local` (aprobación en solitario de MJ; se confirma en el close) |
 | 1 | 8 | S1-06 · EBI-69 · Extraer requisitos | todo | — | HITL-4 y `make grabar` |
 | 1 | 9 | S1-07 · EBI-72 · Validación por agente | todo | — | HITL-4 y `make grabar` |
 | 1 | 10 | S1-08 · EBI-75 · Pendientes y publicar | todo | — | — |
-| 1 | 11 | S1-09a · EBI-94 · Repositorio de empresa | todo | — | Depende de S1-05 |
+| 1 | 11 | S1-09a · EBI-94 · Repositorio de empresa | merged | #67 | Fila S1-09a de `make comprobar-local` |
 | 1 | 12 | S1-09b · EBI-131 · Indexar el repositorio | todo | — | HITL-4 |
 | 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | todo | — | — |
 | 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | todo | — | — |
@@ -68,6 +69,15 @@ Otros PR del sprint:
 - **PR #58 (MJ, 15-dic):** ejecuciones de administración con `OWNER_ADMINISTRACION`; definiciones del resumen
   confirmadas (duración en reloj de pared). `reintentos_http` = 0 con el cliente real se deja y se documenta como
   «no medido».
+- **PR #66 (MJ, 16-dic):** se aceptan las dependencias transitivas de pdfplumber (todas con licencia permisiva). Se
+  mantiene la tabla `lecturas` y `design.md` de `leer-pdf` se actualiza en el close. El
+  documento «En cola» sin trabajo (doble fallo al encolar y compensar) se deja como está en S1: resubir el archivo ya lo
+  repara. Se propone para S2 una reconciliación en el worker, junto a `POST …/trabajos/{t}/reintentar` (S2-08), que
+  necesita una función `@acceso_global` (ADR-008 §3.4).
+- **PR #67 (MJ, 16-dic):** la versión de la ejecución del ámbito `repositorio` se fija en S1-09b (EBI-131) y en
+  ADR-008 §3.7; hoy hay una ejecución por empresa, igual que una por licitación. El flujo de subida duplicado entre
+  licitación y repositorio se unifica en una historia técnica al inicio de S2, antes de S2-02. `bloques` y `lecturas` conservan `ambito_id`, el mismo vocabulario que
+  `trabajos` y `ejecuciones` (ADR-008 §3.7).
 - **Estado del sprint en el repo (MJ, 15-dic):** este archivo, `current`, `S<n>-findings.md` y `S<n>-lessons.md` se
   versionan durante el run, no solo en el close, para que los dos ingenieros vean el mismo estado (ADR-007 v1.8,
   §8.3).
@@ -79,8 +89,6 @@ Otros PR del sprint:
      falso de la descarga; `test_openapi.py` entra en el Contact set de `adjuntar-pdf`).
   2. `ConfigS3` en `persistencia/objetos.py`: propuesta de moverla a `Config` en la próxima historia que declare
      `config.py`.
-  3. Documento «En cola» sin trabajo si fallan el encolado y su compensación: propuesta de reconciliarlo en S1-05
-     (criterio de aceptación en EBI-66).
 
 ## Pendiente para el close
 
@@ -91,9 +99,23 @@ Otros PR del sprint:
 - **G4 y respuestas binarias**: `tests/contrato/test_openapi.py` exige JSON en toda 2xx; la descarga de PDF se declara
   también como `application/json` para pasar.
 - Anotar en ADR-008 §3.2 la unidad de trabajo por operación del almacén.
+- ADR-005: añadir las transitivas de pdfplumber y sus licencias; ADR-008 §3: `pillow` y `pypdfium2` pasan a producción (#66).
+- Anotar en ADR-008 §3.7 dónde se registran las etapas y cómo se tipa el resultado que escribe `cerrar` (hoy la cola
+  solo sabe escribir `ResultadoLectura`; S1-06 necesitará un `ResultadoEtapa` abierto). Gate 2 de #66.
+- `design.md` de `leer-pdf` (tabla `lecturas`, `EtapaFallida`, `cerrar(resultado=)`) y de `repositorio-empresa`
+  (nombres de las fábricas) desactualizados.
+- Flujo de subida casi duplicado entre licitación y repositorio (`servicios/repositorio.py` y `servicios/documentos.py`).
 - Linear va por detrás de GitHub: EBI-43 y EBI-133 siguen en *In Progress* con su PR fusionado. Pasarlas a *Done*.
 
 ## Resumen del lote 1
 
 Para el `dev` de la siguiente historia (V4). Las decisiones que afectan a las siguientes están arriba, en «Decisiones
 tomadas en Gate 2». Los commits de cada historia están en su PR.
+
+- **S1-05 (#66):** `leer_pdf` con pdfplumber 0.11.11; etapa `lectura` registrada en `Contenedor.__init__`; la etapa
+  devuelve `ResultadoLectura` y `cerrar(..., resultado=)` lo escribe con el token. `EtapaFallida(causa)` = fallo de
+  datos sin reintento. Tablas `bloques` y `lecturas` con `ambito_id`. `cerrar` comprueba con `FOR UPDATE` que el
+  documento sigue existiendo (`lectura:documento_retirado`).
+- **S1-09a (#67):** `documentos` con `tipo_propietario`, `licitacion_id` nulo y `ambito_id` generado (sin `NOT NULL`:
+  MariaDB no lo admite en columnas generadas). La base de la cola de G2 no se revierte entre pruebas: usar empresas
+  `uuid4()` propias.
