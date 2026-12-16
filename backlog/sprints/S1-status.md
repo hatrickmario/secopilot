@@ -76,7 +76,8 @@ Otros PR del sprint:
   necesita una función `@acceso_global` (ADR-008 §3.4).
 - **PR #67 (MJ, 16-dic):** la versión de la ejecución del ámbito `repositorio` se fija en S1-09b (EBI-131) y en
   ADR-008 §3.7; hoy hay una ejecución por empresa, igual que una por licitación. El flujo de subida duplicado entre
-  licitación y repositorio se unifica en una historia técnica al inicio de S2, antes de S2-02.
+  licitación y repositorio se unifica en una historia técnica al inicio de S2, antes de S2-02. `bloques` y `lecturas` conservan `ambito_id`, el mismo vocabulario que
+  `trabajos` y `ejecuciones` (ADR-008 §3.7).
 - **Estado del sprint en el repo (MJ, 15-dic):** este archivo, `current`, `S<n>-findings.md` y `S<n>-lessons.md` se
   versionan durante el run, no solo en el close, para que los dos ingenieros vean el mismo estado (ADR-007 v1.8,
   §8.3).
