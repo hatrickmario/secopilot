@@ -5,7 +5,7 @@ tabla con bordes, una fila (celdas unidas con ` | `). Los bloques de una página
 igualdad de `top`, de izquierda a derecha, salvo el texto girado. Una página sin ningún carácter imprimible `requiere_ocr` y no tiene bloques.
 Las cajas están en puntos PDF con el origen arriba a la izquierda: `y0` es el `top` y `y1` el `bottom`.
 
-El texto girado se lee como se vería al girar la hoja, y sus líneas van juntas y en su orden de lectura. Una página sin
+El texto girado se lee como se vería al girar la hoja, y las líneas de cada párrafo van juntas y en su orden de lectura. Una página sin
 tablas con la mayoría del texto girado se ordena entera como se lee. Las filas de una tabla son siempre las de la página tal como se ve,
 aunque el texto de sus celdas vaya en vertical (la matriz de riesgos de un pliego tiene una fila por riesgo). Las cajas
 son las de la página sin girar.
@@ -24,6 +24,7 @@ from pdfplumber.utils.exceptions import PdfminerException
 from pdfplumber.utils.text import extract_text, extract_words
 
 TOLERANCIA_LINEA_PT = 3.0
+SEPARACION_MAXIMA_LINEAS = 1.5  # en alturas de línea; con más hueco es otro párrafo
 SEPARADOR_CELDAS = " | "
 # ADR-005 §21 y respuesta 3 de `leer-pdf`: solo tablas con bordes; las demás salen como líneas de texto.
 AJUSTES_TABLA: dict[str, Any] = {
@@ -116,14 +117,12 @@ def _girar_caja(caja: Caja, giro: int) -> Caja:
 
 def _girar_caracter(caracter: dict[str, Any], giro: int) -> dict[str, Any]:
     """El carácter visto, ya derecho, al girar la hoja `giro` grados a la derecha."""
-    if giro == 0:
-        return caracter
     caja = _girar_caja(Caja(caracter["x0"], caracter["top"], caracter["x1"], caracter["bottom"]), giro)
     return caracter | {
         "x0": caja.x0,
         "x1": caja.x1,
         "top": caja.y0,
-        "doctop": caja.y0,
+        "doctop": caja.y0,  # basta para ordenar: cada página se lee por separado
         "bottom": caja.y1,
         "upright": True,
     }
@@ -159,6 +158,11 @@ class _Vista:
     def a_pagina(self, caja: Caja) -> Caja:
         return _girar_caja(caja, -self.giro % 360)
 
+    def recortada(self, caja: Caja) -> "_Vista":
+        """La vista con solo los caracteres de esa caja de la página."""
+        propia = self.desde_pagina(caja)
+        return _Vista([c for c in self.caracteres if _en_celda(c, propia)], self.giro)
+
 
 def _bloques_de_texto(vista: _Vista, tablas: list[Any]) -> list[tuple[str, Caja, TipoBloque]]:
     """Las líneas de la vista que quedan fuera de las tablas, en orden y con su caja en la página sin girar."""
@@ -186,18 +190,32 @@ def _en_celda(caracter: dict[str, Any], celda: Caja) -> bool:
 
 def _texto_de_celda(celda: Caja, vistas: list[_Vista]) -> str:
     """El texto de una celda; si lo tiene en varias direcciones, primero el de la más usada en la página."""
-    textos = []
-    for vista in vistas:
-        propia = vista.desde_pagina(celda)
-        textos.append(extract_text([c for c in vista.caracteres if _en_celda(c, propia)]))
+    textos = [extract_text(vista.recortada(celda).caracteres) for vista in vistas]
     return _normalizar(" ".join(textos))
+
+
+def _parrafos(lineas: list[tuple[str, Caja, TipoBloque]], vista: _Vista) -> list[list[tuple[str, Caja, TipoBloque]]]:
+    """Las líneas de la vista, en orden, separadas donde dejan de estar una debajo de otra."""
+    parrafos: list[list[tuple[str, Caja, TipoBloque]]] = []
+    anterior = Caja(0, 0, 0, 0)
+    for linea in lineas:
+        caja = vista.desde_pagina(linea[1])
+        cerca = caja.y0 - anterior.y1 <= SEPARACION_MAXIMA_LINEAS * (caja.y1 - caja.y0)
+        if parrafos and cerca and caja.x0 < anterior.x1 and anterior.x0 < caja.x1:
+            parrafos[-1].append(linea)
+        else:
+            parrafos.append([linea])
+        anterior = caja
+    return parrafos
 
 
 def _filas_de_tabla(vistas: list[_Vista], tablas: list[Any]) -> list[tuple[str, Caja, TipoBloque]]:
     resultado: list[tuple[str, Caja, TipoBloque]] = []
     for tabla in tablas:
         for fila in tabla.rows:
-            textos = ["" if celda is None else _texto_de_celda(Caja(*celda), vistas) for celda in fila.cells]
+            # Buscar cada celda solo en su fila: en toda la página, una tabla grande tarda varias veces más.
+            de_la_fila = [vista.recortada(Caja(*fila.bbox)) for vista in vistas]
+            textos = ["" if celda is None else _texto_de_celda(Caja(*celda), de_la_fila) for celda in fila.cells]
             if not any(textos):
                 continue
             resultado.append((SEPARADOR_CELDAS.join(textos), Caja(*fila.bbox), "fila_tabla"))
@@ -221,10 +239,11 @@ def _leer_pagina(pagina: Any) -> Pagina:
     encontrados = [(posicion(b[1]), b) for b in _filas_de_tabla(vistas, tablas)]
     for vista in vistas:
         lineas = _bloques_de_texto(vista, tablas)
-        propias = [posicion(b[1]) for b in lineas]
-        if lineas and vista.giro != orden_de.giro:  # texto en otra dirección: va entero donde empieza
-            propias = [min(propias)] * len(lineas)
-        encontrados += zip(propias, lineas, strict=True)
+        # Las líneas en otra dirección no siguen el orden de la página: cada párrafo va entero donde empieza.
+        grupos = [[b] for b in lineas] if vista.giro == orden_de.giro else _parrafos(lineas, vista)
+        for grupo in grupos:
+            inicio = min(posicion(b[1]) for b in grupo)
+            encontrados += [(inicio, b) for b in grupo]
     encontrados.sort(key=lambda b: b[0])  # estable: las líneas de una misma posición conservan su orden
     bloques = [Bloque(texto, numero, caja, tipo, orden) for orden, (_, (texto, caja, tipo)) in enumerate(encontrados)]
     return Pagina(numero, False, bloques)

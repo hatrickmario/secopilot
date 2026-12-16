@@ -368,3 +368,55 @@ def test_un_texto_ligeramente_inclinado_no_se_pierde() -> None:
     (pagina,) = leer_pdf(_pdf(dibujar)).paginas
 
     assert [b.texto for b in pagina.bloques] == ["SINT sello"]
+
+
+def test_dos_textos_verticales_separados_van_cada_uno_en_su_sitio() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        _matriz(lienzo)
+        for x, y, texto in ((40, 600, "SINT sello arriba"), (400, 150, "SINT nota debajo de la tabla")):
+            lienzo.saveState()
+            lienzo.translate(x, y)
+            lienzo.rotate(90)
+            lienzo.drawString(0, 0, texto)
+            lienzo.restoreState()
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    assert [b.texto for b in pagina.bloques] == [
+        "SINT sello arriba",
+        "SINT matriz de riesgos",
+        *FILAS_MATRIZ,
+        "SINT nota debajo de la tabla",
+    ]
+
+
+def test_el_pie_derecho_de_una_pagina_girada_no_se_mezcla_con_el_encabezado() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 12)
+        lienzo.drawString(60, 750, "SINT encabezado")
+        lienzo.drawString(500, 30, "SINT pie")
+        lienzo.translate(ANCHO, 0)
+        lienzo.rotate(90)
+        for n in range(4):
+            lienzo.drawString(72, 450 - 20 * n, f"SINT linea girada {n}")
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    assert [b.texto for b in pagina.bloques] == [
+        "SINT encabezado",
+        *(f"SINT linea girada {n}" for n in range(4)),
+        "SINT pie",
+    ]
+
+
+def test_un_texto_reflejado_en_vertical_no_separa_sus_letras() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        texto = lienzo.beginText()
+        texto.setFont("Helvetica", 12)
+        texto.setTextTransform(1, 0, 0, -1, 72, 700)
+        texto.textOut("SINT texto reflejado")
+        lienzo.drawText(texto)
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    assert [b.texto for b in pagina.bloques] == ["SINT texto reflejado"]
