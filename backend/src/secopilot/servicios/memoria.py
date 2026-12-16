@@ -112,12 +112,12 @@ class AlmacenTrabajosMemoria:
     """`AlmacenTrabajos` sobre un diccionario, con el reloj inyectado y un cerrojo (el worker usa hilos).
 
     El orden de reclamo es el de creación y, a igual hora, el de encolado: no depende de los identificadores.
-    `bloques` es donde `cerrar` escribe el resultado de una lectura: se comparte con el contenedor.
+    `bloques` es donde `cerrar` escribe el resultado de una lectura; el `Contenedor` lee de ese mismo repositorio.
     """
 
     def __init__(self, reloj: Callable[[], datetime], bloques: BloqueRepositorioMemoria | None = None) -> None:
         self._reloj = reloj
-        self._bloques = bloques if bloques is not None else BloqueRepositorioMemoria()
+        self.bloques = bloques if bloques is not None else BloqueRepositorioMemoria()
         self._cerrojo = threading.RLock()
         self._trabajos: dict[UUID, Trabajo] = {}  # los diccionarios conservan el orden de inserción
         self._por_huella: dict[str, UUID] = {}
@@ -229,7 +229,7 @@ class AlmacenTrabajosMemoria:
             for nuevo in siguientes:
                 self._insertar(nuevo)
             if resultado is not None and estado is EstadoTrabajo.hecho:
-                self._bloques.reemplazar(resultado)
+                self.bloques.reemplazar(resultado)
             return True
 
     def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
