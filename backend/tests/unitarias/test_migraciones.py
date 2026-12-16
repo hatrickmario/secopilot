@@ -223,7 +223,8 @@ def test_documentos_de_empresa_licitacion_nula_ambito_generado_e_indice_unico_nu
     assert "CREATE INDEX ix_documentos_licitacion ON documentos (licitacion_id)" in ddl
     assert ddl.index("CREATE INDEX ix_documentos_licitacion") < ddl.index("DROP INDEX uq_documentos_licitacion_huella")
     assert "MODIFY licitacion_id UUID NULL" in ddl
-    assert "ambito_id UUID GENERATED ALWAYS AS (coalesce(licitacion_id, owner_id)) STORED NOT NULL" in ddl
+    assert "ambito_id UUID GENERATED ALWAYS AS (coalesce(licitacion_id, owner_id)) STORED" in ddl
+    assert "STORED NOT NULL" not in ddl  # MariaDB no admite NOT NULL en una columna generada (error 1064)
     assert "CONSTRAINT uq_documentos_ambito_huella UNIQUE (tipo_propietario, ambito_id, huella_sha256)" in ddl
 
 

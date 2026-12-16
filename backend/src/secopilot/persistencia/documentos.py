@@ -49,8 +49,8 @@ class DocumentoFila(Base):
     owner_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
     licitacion_id: Mapped[UUID | None] = mapped_column(Uuid(native_uuid=True), ForeignKey("licitaciones.id"))
     ambito_id: Mapped[UUID] = mapped_column(
-        Uuid(native_uuid=True), Computed("coalesce(licitacion_id, owner_id)", persisted=True), nullable=False
-    )
+        Uuid(native_uuid=True), Computed("coalesce(licitacion_id, owner_id)", persisted=True), nullable=True
+    )  # nunca es nulo (`owner_id` no lo es), pero MariaDB no admite NOT NULL en una columna generada
     nombre: Mapped[str] = mapped_column(String(255))
     huella_sha256: Mapped[str] = mapped_column(String(64))
     tamano_bytes: Mapped[int] = mapped_column(BigInteger)

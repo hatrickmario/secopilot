@@ -24,7 +24,7 @@ def upgrade() -> None:
     # El ámbito es la licitación o, si no hay, la empresa: MariaDB no indexa expresiones, por eso la columna generada.
     op.add_column(
         "documentos",
-        sa.Column("ambito_id", UUID, sa.Computed("coalesce(licitacion_id, owner_id)", persisted=True), nullable=False),
+        sa.Column("ambito_id", UUID, sa.Computed("coalesce(licitacion_id, owner_id)", persisted=True), nullable=True),
     )
     op.create_unique_constraint(
         "uq_documentos_ambito_huella", "documentos", ["tipo_propietario", "ambito_id", "huella_sha256"]
