@@ -114,8 +114,9 @@ class AlmacenTrabajos(Protocol):
         """Cierra el trabajo, escribe su `resultado` y encola `siguientes` en la misma operación, solo si el token es suyo.
 
         Libera el token y el latido. `False` (sin escribir nada, tampoco el resultado) si el trabajo ya no está
-        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El `resultado` reemplaza
-        el que el documento tuviera de esa etapa (sus bloques o sus requisitos).
+        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El `resultado` se escribe según
+        su tipo: el de una lectura o una extracción reemplaza lo que el documento tuviera de esa etapa, el de una
+        indexación guarda su recuento y el de una validación, el estado de su requisito.
         """
         ...
 
