@@ -256,4 +256,3 @@ def test_la_revision_de_requisitos_anade_columnas_sin_romper_las_filas_que_exist
 
     assert "ADD COLUMN fragmento_citado MEDIUMTEXT NOT NULL DEFAULT ''" in ddl
     assert "ADD COLUMN motivo_revision MEDIUMTEXT" in ddl
-    assert "ADD COLUMN estado_validacion VARCHAR(30)" in ddl

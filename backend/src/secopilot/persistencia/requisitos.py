@@ -66,7 +66,6 @@ class RequisitoFila(Base):
     huella: Mapped[str] = mapped_column(String(64))
     fragmento_citado: Mapped[str] = mapped_column(TEXTO_LARGO)
     motivo_revision: Mapped[str | None] = mapped_column(TEXTO_LARGO)
-    estado_validacion: Mapped[str | None] = mapped_column(String(30))
 
 
 def a_requisito(fila: RequisitoFila) -> Requisito:
@@ -82,7 +81,6 @@ def a_requisito(fila: RequisitoFila) -> Requisito:
         fragmento_citado=fila.fragmento_citado,
         estado_revision=EstadoRevision(fila.estado_revision) if fila.estado_revision is not None else None,
         motivo_revision=fila.motivo_revision,
-        estado_validacion=EstadoRevision(fila.estado_validacion) if fila.estado_validacion is not None else None,
     )
 
 
@@ -105,7 +103,6 @@ def valores_de_requisitos(resultado: ResultadoExtraccion) -> list[dict[str, obje
             "huella": r.huella,
             "fragmento_citado": r.fragmento_citado,
             "motivo_revision": r.motivo_revision,
-            "estado_validacion": r.estado_validacion.value if r.estado_validacion is not None else None,
         }
         for orden, r in enumerate(resultado.requisitos)
     ]
@@ -140,15 +137,10 @@ def escribir_extraccion(sesion: Session, resultado: ResultadoExtraccion) -> None
 def escribir_validacion(
     sesion: Session, requisito_id: UUID, *, owner_id: UUID, estado: EstadoRevision, motivo: str
 ) -> None:
-    """Guarda lo que decidió la validación dentro de la transacción de `sesion`.
-
-    Si una persona ya revisó el requisito, su estado y su motivo no se tocan.
-    """
-    propio = (RequisitoFila.id == requisito_id, RequisitoFila.owner_id == owner_id)
-    sesion.execute(update(RequisitoFila).where(*propio).values(estado_validacion=estado.value))
+    """Guarda lo que decidió la validación dentro de la transacción de `sesion`."""
     sesion.execute(
         update(RequisitoFila)
-        .where(*propio, RequisitoFila.estado_revision.is_(None))
+        .where(RequisitoFila.id == requisito_id, RequisitoFila.owner_id == owner_id)
         .values(estado_revision=estado.value, motivo_revision=motivo)
     )
 
@@ -204,13 +196,13 @@ class RequisitoRepositorio:
         if not requisito_ids:
             return {}
         consulta = (
-            select(RequisitoFila.estado_validacion, func.count())
+            select(RequisitoFila.estado_revision, func.count())
             .where(
                 RequisitoFila.id.in_(list(requisito_ids)),
                 RequisitoFila.ambito_id == ambito_id,
                 RequisitoFila.owner_id == owner_id,
             )
-            .group_by(RequisitoFila.estado_validacion)
+            .group_by(RequisitoFila.estado_revision)
         )
         with self._fabrica() as sesion:
             return {EstadoRevision(estado): int(n) for estado, n in sesion.execute(consulta) if estado is not None}

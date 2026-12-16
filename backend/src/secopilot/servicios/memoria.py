@@ -133,18 +133,14 @@ class RequisitoRepositorioMemoria:
         return sorted(vigentes, key=lambda x: x.documento_id)
 
     def escribir_validacion(self, requisito_id: UUID, *, estado: EstadoRevision, motivo: str) -> None:
-        """Guarda lo que decidió la validación; si una persona ya revisó el requisito, su estado no se toca."""
-
-        def validado(r: Requisito) -> Requisito:
-            if r.id != requisito_id:
-                return r
-            if r.estado_revision is not None:
-                return replace(r, estado_validacion=estado)
-            return replace(r, estado_validacion=estado, estado_revision=estado, motivo_revision=motivo)
-
+        """Guarda lo que decidió la validación."""
         with self._cerrojo:
             for documento_id, x in self._extracciones.items():
-                self._extracciones[documento_id] = replace(x, requisitos=tuple(validado(r) for r in x.requisitos))
+                requisitos = tuple(
+                    replace(r, estado_revision=estado, motivo_revision=motivo) if r.id == requisito_id else r
+                    for r in x.requisitos
+                )
+                self._extracciones[documento_id] = replace(x, requisitos=requisitos)
 
     def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None:
         propios = (r for x in self._propias(ambito_id, owner_id) for r in x.requisitos)
@@ -156,10 +152,10 @@ class RequisitoRepositorioMemoria:
         pedidos = set(requisito_ids)
         return dict(
             Counter(
-                r.estado_validacion
+                r.estado_revision
                 for x in self._propias(ambito_id, owner_id)
                 for r in x.requisitos
-                if r.id in pedidos and r.estado_validacion is not None
+                if r.id in pedidos and r.estado_revision is not None
             )
         )
 

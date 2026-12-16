@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.requisitos import EstadoRevision
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa
-from secopilot.persistencia.requisitos import RequisitoRepositorio, escribir_validacion
+from secopilot.persistencia.requisitos import RequisitoRepositorio
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.ejecuciones import consultar_ejecucion, ultima_ejecucion_id
 from secopilot.trabajos import cola
@@ -43,7 +43,7 @@ def test_drenar_valida_cada_requisito_y_el_fallo_queda_pendiente(fabrica_cola: s
         (EstadoRevision.validado_automaticamente, "SINT lo exige"),
         (EstadoRevision.pendiente_revision, "validación fallida"),
     }
-    assert {r.fragmento_citado for r in requisitos} == {f"{LINEA}\n{OTRA}"}
+    assert [r.fragmento_citado for r in requisitos] == [f"{LINEA}\n{OTRA}", f"{LINEA}\n{OTRA}\nPagina 1 de 1"]
     (pendiente,), total = repositorio.listar(
         licitacion_id, owner_id=OWNER_ADMINISTRACION, estado_revision=EstadoRevision.pendiente_revision, limite=50
     )
@@ -83,20 +83,3 @@ def test_un_worker_muerto_sin_mas_intentos_deja_el_requisito_pendiente(fabrica_c
         EstadoRevision.pendiente_revision,
         "validación fallida",
     )
-
-
-def test_la_validacion_no_pisa_la_revision_de_una_persona(fabrica_cola: sessionmaker[Session]) -> None:
-    contenedor = _contenedor_extraccion(fabrica_cola, _salida(LINEA))
-    licitacion_id = _preparar(contenedor)
-    drenar(contenedor)
-    repositorio = RequisitoRepositorio(fabrica_cola)
-    (requisito,), _ = repositorio.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50)
-
-    for estado, motivo in ((EstadoRevision.confirmado, "persona"), (EstadoRevision.pendiente_revision, "agente")):
-        with fabrica_cola.begin() as sesion:
-            escribir_validacion(sesion, requisito.id, owner_id=OWNER_ADMINISTRACION, estado=estado, motivo=motivo)
-
-    final = repositorio.obtener(requisito.id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
-    assert final is not None
-    assert (final.estado_revision, final.motivo_revision) == (EstadoRevision.confirmado, "persona")
-    assert final.estado_validacion is EstadoRevision.pendiente_revision

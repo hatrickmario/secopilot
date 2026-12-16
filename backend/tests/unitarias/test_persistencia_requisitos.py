@@ -32,7 +32,6 @@ def _resultado(cuantos: int, estado: EstadoRevision | None = None) -> ResultadoE
             fragmento_citado=f"SINT {i}\nSINT siguiente",
             estado_revision=estado,
             motivo_revision="SINT motivo" if estado else None,
-            estado_validacion=estado,
         )
         for i in range(cuantos)
     )

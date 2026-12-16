@@ -65,8 +65,6 @@ class Requisito:
     fragmento_citado: str
     estado_revision: EstadoRevision | None = None
     motivo_revision: str | None = None
-    # Lo que decidió la validación por agente. No cambia cuando una persona revisa el requisito.
-    estado_validacion: EstadoRevision | None = None
 
 
 @dataclass(frozen=True)

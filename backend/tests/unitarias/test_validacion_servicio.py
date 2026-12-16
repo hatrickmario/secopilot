@@ -127,25 +127,6 @@ def test_un_worker_muerto_sin_mas_intentos_tambien_lo_deja_pendiente() -> None:
     assert _unico(contenedor, licitacion_id).estado_revision is EstadoRevision.pendiente_revision
 
 
-def test_la_validacion_no_pisa_lo_que_ya_reviso_una_persona() -> None:
-    contenedor = _contenedor(_salida(_propuesta()), NO)
-    licitacion_id, _ = _preparar(contenedor)
-    drenar(contenedor, etapas={"lectura", "extraccion"})
-    requisito = _unico(contenedor, licitacion_id)
-    contenedor.trabajos.requisitos.escribir_validacion(  # type: ignore[attr-defined]
-        requisito.id, estado=EstadoRevision.confirmado, motivo="SINT persona"
-    )
-
-    drenar(contenedor)
-
-    revisado = _unico(contenedor, licitacion_id)
-    assert (revisado.estado_revision, revisado.motivo_revision) == (EstadoRevision.confirmado, "SINT persona")
-    assert _por_estado(contenedor, licitacion_id) == {
-        EstadoRevision.validado_automaticamente: 0,
-        EstadoRevision.pendiente_revision: 1,
-    }
-
-
 def test_un_documento_retirado_no_gasta_llamadas_ni_deja_requisitos_a_la_vista() -> None:
     contenedor = _contenedor(_salida(_propuesta()))
     licitacion_id, documento_id = _preparar(contenedor)
