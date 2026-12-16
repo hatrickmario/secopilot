@@ -108,3 +108,15 @@ def test_el_fragmento_son_el_bloque_y_sus_vecinos_que_existan(posicion: int, esp
     bloques = _bloques("a", "b", "c", "d")
 
     assert fragmento_de_cita(bloques[posicion].id, bloques) == esperado
+
+
+def test_las_celdas_vacias_de_una_fila_de_tabla_no_cambian_el_texto_normalizado() -> None:
+    assert normalizar("SINT A |  |  | B") == normalizar("SINT A | | | B") == normalizar("SINT A B") == "sint a b"
+
+
+def test_una_cita_de_tabla_con_los_espacios_juntados_se_verifica() -> None:
+    bloques = _bloques("SINT Capital |  |  | mayor a 1,5")
+
+    assert isinstance(_verificar(bloques, texto_literal="SINT Capital | | | mayor a 1,5"), Requisito)
+    assert isinstance(_verificar(bloques, texto_literal="SINT Capital mayor a 1,5"), Requisito)
+    assert bloque_de_cita("| |", bloques) is None  # solo barras no es una cita
