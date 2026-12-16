@@ -20,12 +20,14 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 from secopilot.config import Config
 from secopilot.contrato.huellas import huella_prompts
-from secopilot.dominio.bloques import ResultadoLectura
+from secopilot.dominio.fragmentos import ResultadoIndexacion
+from secopilot.dominio.resultados import TIPOS_DE_RESULTADO, ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, Trabajo
 from secopilot.ia.modelo import FalloModelo
 from secopilot.servicios.contenedor import Contenedor, directorio_de_prompts
 from secopilot.servicios.ejecuciones import ejecucion_del_trabajo
 from secopilot.servicios.etapas import EtapaFallida
+from secopilot.servicios.indexacion import limpiar_si_retirado
 from secopilot.trabajos import cola
 from secopilot.trabajos.etapas import Contexto
 from secopilot.trabajos.registro import ClienteRegistrado
@@ -84,7 +86,7 @@ def _atributos(contenedor: Contenedor, trabajo: Trabajo) -> dict[str, str | int]
     return atributos
 
 
-Corrida = tuple[EstadoTrabajo, str | None, tuple[str, str] | None, ResultadoLectura | None]
+Corrida = tuple[EstadoTrabajo, str | None, tuple[str, str] | None, ResultadoEtapa | None]
 
 
 def _correr(contenedor: Contenedor, trabajo: Trabajo) -> Corrida:
@@ -111,11 +113,11 @@ def _correr(contenedor: Contenedor, trabajo: Trabajo) -> Corrida:
         if trabajo.intentos < contenedor.umbrales.intentos_max:
             return EstadoTrabajo.pendiente, None, (type(error).__name__, causa), None
         return EstadoTrabajo.fallido, causa, (type(error).__name__, causa), None
-    # Solo un `ResultadoLectura` se escribe; lo que devuelva otra función (antes devolvían `None`) no cuenta.
-    return EstadoTrabajo.hecho, None, None, resultado if isinstance(resultado, ResultadoLectura) else None
+    # Solo un `ResultadoEtapa` se escribe; lo que devuelva otra función (antes devolvían `None`) no cuenta.
+    return EstadoTrabajo.hecho, None, None, resultado if isinstance(resultado, TIPOS_DE_RESULTADO) else None
 
 
-def _ejecutar(contenedor: Contenedor, trabajo: Trabajo) -> tuple[EstadoTrabajo, str | None, ResultadoLectura | None]:
+def _ejecutar(contenedor: Contenedor, trabajo: Trabajo) -> tuple[EstadoTrabajo, str | None, ResultadoEtapa | None]:
     """Corre la etapa dentro del span raíz `trabajo {etapa}` y traduce el resultado.
 
     La causa nunca lleva el mensaje del error, ni el span: no se usa `record_exception` (ADR-009 §3.3).
@@ -151,6 +153,10 @@ def procesar_siguiente(
         estado, causa, resultado = _ejecutar(contenedor, trabajo)
         if not cola.cerrar(contenedor, trabajo, estado, causa, resultado):
             registro.warning("trabajo %s reencolado mientras se ejecutaba: resultado descartado", trabajo.id)
+        elif isinstance(resultado, ResultadoIndexacion):
+            limpiar_si_retirado(
+                contenedor, resultado
+            )  # el cierre pudo dejarlo `documento_retirado` con puntos escritos
     finally:
         if en_curso is not None:
             en_curso.quitar(trabajo.token_reclamo)

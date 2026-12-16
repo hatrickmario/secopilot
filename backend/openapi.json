@@ -195,11 +195,23 @@
                 "type": "null"
               }
             ],
-            "description": "Solo con estado `error_lectura`: `lectura:pdf_ilegible` o `lectura:pdf_cifrado`.",
+            "description": "Con estado `error_lectura`: `lectura:pdf_ilegible` o `lectura:pdf_cifrado`. Con `indexacion_fallida`: `indexacion:<causa>`.",
             "title": "Causa Fallo"
           },
           "estado": {
             "$ref": "#/components/schemas/EstadoDocumento"
+          },
+          "fragmentos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fragmentos que dejó la indexación (solo repositorio de la empresa); `null` mientras no se indexa.",
+            "title": "Fragmentos"
           },
           "huella_sha256": {
             "title": "Huella Sha256",

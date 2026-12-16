@@ -7,7 +7,7 @@ from collections.abc import Callable, Collection
 from typing import TypeVar
 from uuid import UUID
 
-from secopilot.dominio.bloques import ResultadoLectura
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -82,7 +82,7 @@ def cerrar(
     trabajo: Trabajo,
     estado: EstadoTrabajo,
     causa: str | None = None,
-    resultado: ResultadoLectura | None = None,
+    resultado: ResultadoEtapa | None = None,
 ) -> bool:
     """Cierra con el `token_reclamo` del trabajo. Si queda `hecho`, escribe su `resultado` y encola la etapa siguiente.
 

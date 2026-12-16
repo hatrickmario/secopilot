@@ -189,3 +189,20 @@ def causa_error_lectura(trabajos: Iterable[Trabajo]) -> str | None:
     return next(
         (t.causa_fallo for t in trabajos if t.etapa is Etapa.lectura and t.estado is EstadoTrabajo.fallido), None
     )
+
+
+CAUSA_INDEXACION_PREFIJO = "indexacion:"
+
+
+def causa_indexacion_fallida(trabajos: Iterable[Trabajo]) -> str | None:
+    """La causa de un documento en `indexacion_fallida`, siempre con el prefijo `indexacion:`.
+
+    La etapa falla con su propia causa (`indexacion:documento_retirado`) o, si el embebedor o el índice no responden y se
+    agotan los intentos, con la de infraestructura (`infraestructura:RuntimeError`), que aquí se completa.
+    """
+    causa = next(
+        (t.causa_fallo for t in trabajos if t.etapa is Etapa.indexacion and t.estado is EstadoTrabajo.fallido), None
+    )
+    if causa is None or causa.startswith(CAUSA_INDEXACION_PREFIJO):
+        return causa
+    return f"{CAUSA_INDEXACION_PREFIJO}{causa}"

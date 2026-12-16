@@ -8,11 +8,12 @@ from collections.abc import Collection, Iterator, Sequence
 from typing import BinaryIO, Protocol
 from uuid import UUID
 
-from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura
+from secopilot.dominio.bloques import Bloque, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
 
@@ -106,13 +107,13 @@ class AlmacenTrabajos(Protocol):
         estado: EstadoTrabajo,
         causa: str | None = None,
         siguientes: Sequence[NuevoTrabajo] = (),
-        resultado: ResultadoLectura | None = None,
+        resultado: ResultadoEtapa | None = None,
     ) -> bool:
         """Cierra el trabajo, escribe su `resultado` y encola `siguientes` en la misma operación, solo si el token es suyo.
 
         Libera el token y el latido. `False` (sin escribir nada, tampoco el resultado) si el trabajo ya no está
-        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El `resultado` de una lectura
-        reemplaza los bloques que el documento tuviera.
+        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El `resultado` se escribe según su tipo:
+        el de una lectura reemplaza los bloques que el documento tuviera y el de una indexación guarda su recuento.
         """
         ...
 

@@ -3,18 +3,17 @@
 from collections.abc import Callable
 from typing import Any
 
-from secopilot.dominio.bloques import ResultadoLectura
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Etapa, Trabajo
 
-# La etapa devuelve su resultado y `cerrar` lo escribe con el estado del trabajo (ADR-008 §3.7); hoy solo `lectura`.
-ResultadoEtapa = ResultadoLectura
+# La etapa devuelve su resultado y `cerrar` lo escribe con el estado del trabajo (ADR-008 §3.7): `ResultadoEtapa`.
 FuncionEtapa = Callable[[Any, Trabajo], ResultadoEtapa | None]
 
 
 class EtapaFallida(Exception):
     """El trabajo no puede completarse y repetirlo no lo arregla: pasa a `fallido` con esta `causa`, sin reintento.
 
-    Es un fallo de los datos (un PDF ilegible), no de la infraestructura: el documento queda `error_lectura` y los demás
+    Es un fallo de los datos (un PDF ilegible), no de la infraestructura: el documento queda `error_lectura` o `indexacion_fallida` y los demás
     trabajos siguen.
     """
 
