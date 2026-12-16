@@ -33,10 +33,11 @@ class Bloque:
 
 @dataclass(frozen=True)
 class ResumenLectura:
-    """Lo que se sabe de un documento leído: su número de páginas y las que no tenían texto (requieren OCR)."""
+    """Lo que se sabe de un documento leído: sus páginas, las que no tenían texto (requieren OCR) y sus fragmentos."""
 
     paginas: int
     paginas_requieren_ocr: tuple[int, ...]
+    fragmentos: int | None = None  # los que dejó `indexacion`; `None` mientras el documento no se ha indexado
 
 
 @dataclass(frozen=True)

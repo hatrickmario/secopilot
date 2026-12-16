@@ -7,13 +7,14 @@ import threading
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
-from typing import BinaryIO
+from typing import BinaryIO, assert_never
 from uuid import UUID, uuid4
 
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura
 from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente, exigir_clave_propia
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
+from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente
 from secopilot.dominio.requisitos import Requisito, ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
@@ -60,16 +61,34 @@ class AlmacenCuentasMemoria:
 
 
 class BloqueRepositorioMemoria:
-    """`RepositorioBloques` sobre un diccionario. Solo `AlmacenTrabajosMemoria.cerrar` escribe (`reemplazar`)."""
+    """`RepositorioBloques` sobre un diccionario. Solo `AlmacenTrabajosMemoria.cerrar` escribe (`escribir`)."""
 
     def __init__(self) -> None:
         self._cerrojo = threading.RLock()
         self._lecturas: dict[UUID, ResultadoLectura] = {}  # por documento
 
-    def reemplazar(self, resultado: ResultadoLectura) -> None:
-        """Sustituye la lectura del documento; lo llama `cerrar` con el cerrojo de la cola tomado."""
+    def escribir(self, resultado: ResultadoLectura | ResultadoIndexacion) -> None:
+        """Escribe el resultado según su tipo; lo llama `cerrar` con el cerrojo de la cola tomado."""
+        match resultado:
+            case ResultadoIndexacion():
+                self._registrar_fragmentos(resultado)
+            case ResultadoLectura():
+                self._reemplazar(resultado)
+            case _:
+                assert_never(resultado)
+
+    def _reemplazar(self, resultado: ResultadoLectura) -> None:
+        """Sustituye la lectura del documento: sus fragmentos vuelven a `None` hasta que se indexe de nuevo."""
         with self._cerrojo:
             self._lecturas[resultado.documento_id] = resultado
+
+    def _registrar_fragmentos(self, resultado: ResultadoIndexacion) -> None:
+        with self._cerrojo:
+            lectura = self._lecturas.get(resultado.documento_id)
+            if lectura is not None and lectura.owner_id == resultado.owner_id:
+                self._lecturas[resultado.documento_id] = replace(
+                    lectura, resumen=replace(lectura.resumen, fragmentos=resultado.fragmentos)
+                )
 
     def _propia(self, documento_id: UUID, ambito_id: UUID, owner_id: OwnerId) -> ResultadoLectura | None:
         lectura = self._lecturas.get(documento_id)
@@ -285,10 +304,10 @@ class AlmacenTrabajosMemoria:
             for nuevo in siguientes:
                 self._insertar(nuevo)
             if resultado is not None and estado is EstadoTrabajo.hecho:
-                if isinstance(resultado, ResultadoLectura):
-                    self.bloques.reemplazar(resultado)
-                else:
+                if isinstance(resultado, ResultadoExtraccion):
                     self.requisitos.reemplazar(resultado)
+                else:
+                    self.bloques.escribir(resultado)
             return True
 
     def _retirado(self, resultado: ResultadoEtapa) -> bool:

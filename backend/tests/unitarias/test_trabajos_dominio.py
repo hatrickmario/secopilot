@@ -13,6 +13,7 @@ from secopilot.dominio.trabajos import (
     TipoPropietario,
     Trabajo,
     causa_fallo_documento,
+    causa_indexacion_fallida,
     crear_trabajo,
     estado_documento,
     etapa_siguiente,
@@ -173,3 +174,19 @@ def test_sin_etapa_de_documento_fallida_no_hay_causa() -> None:
 
     assert causa_fallo_documento([_trabajo(Etapa.lectura, EstadoTrabajo.hecho), validacion]) is None
     assert causa_fallo_documento([]) is None
+
+
+def _trabajo_fallido(etapa: Etapa, causa: str | None) -> Trabajo:
+    nuevo = NuevoTrabajo(TipoPropietario.empresa, uuid4(), Ambito.repositorio, uuid4(), etapa, uuid4())
+    base = crear_trabajo(nuevo, uuid4(), datetime(2026, 12, 16, tzinfo=UTC))
+    return replace(base, estado=EstadoTrabajo.fallido, causa_fallo=causa)
+
+
+def test_la_causa_de_indexacion_fallida_lleva_siempre_el_prefijo() -> None:
+    lectura = _trabajo_fallido(Etapa.lectura, "lectura:pdf_ilegible")
+    propia = _trabajo_fallido(Etapa.indexacion, "indexacion:documento_retirado")
+    infra = _trabajo_fallido(Etapa.indexacion, "infraestructura:RuntimeError")
+    assert causa_indexacion_fallida([lectura, propia]) == "indexacion:documento_retirado"
+    assert causa_indexacion_fallida([infra]) == "indexacion:infraestructura:RuntimeError"
+    assert causa_indexacion_fallida([lectura]) is None
+    assert causa_indexacion_fallida([_trabajo_fallido(Etapa.indexacion, None)]) is None

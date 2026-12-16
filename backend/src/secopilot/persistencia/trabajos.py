@@ -13,8 +13,8 @@ from sqlalchemy import DateTime, Index, Integer, Select, String, Uuid, column, s
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
-from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.requisitos import ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
@@ -27,7 +27,7 @@ from secopilot.dominio.trabajos import (
     hora_utc_sin_zona,
 )
 from secopilot.persistencia.base import Base
-from secopilot.persistencia.bloques import escribir_lectura
+from secopilot.persistencia.bloques import escribir_resultado
 from secopilot.persistencia.requisitos import escribir_extraccion
 
 # Solo las columnas que `cerrar` consulta; `documentos.py` importa de este módulo, así que no se puede importar su modelo.
@@ -253,10 +253,10 @@ class AlmacenTrabajosSql:
             )
             if actualizado.rowcount == 0:  # type: ignore[attr-defined]
                 return False
-            if isinstance(pendiente, ResultadoLectura):
-                escribir_lectura(sesion, pendiente)
-            elif pendiente is not None:
+            if isinstance(pendiente, ResultadoExtraccion):
                 escribir_extraccion(sesion, pendiente)
+            elif pendiente is not None:
+                escribir_resultado(sesion, pendiente)
             for nuevo in siguientes:
                 self._insertar(sesion, nuevo)
             return True
