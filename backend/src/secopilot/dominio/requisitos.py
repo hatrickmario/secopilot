@@ -82,8 +82,13 @@ class ResultadoExtraccion:
 
 
 def normalizar(texto: str) -> str:
-    """Forma común de la página y de la cita: NFKC, ` | ` como espacio, minúsculas y espacios colapsados. Nada más."""
-    return " ".join(unicodedata.normalize("NFKC", texto).replace(" | ", " ").lower().split())
+    """Forma común de la página y de la cita: NFKC, minúsculas, espacios colapsados y sin los ` | ` que separan celdas.
+
+    Una celda vacía deja varias barras seguidas y el modelo puede juntar sus espacios al copiarlas: se quita toda barra
+    suelta. Una barra pegada a una palabra (`a|b`) es parte del texto.
+    """
+    palabras = unicodedata.normalize("NFKC", texto).lower().split()
+    return " ".join(p for p in palabras if p.strip("|"))
 
 
 def huella_requisito(documento_id: UUID, pagina: int, texto_literal: str) -> str:
