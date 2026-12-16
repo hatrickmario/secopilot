@@ -123,6 +123,12 @@ class Contenedor:
         self.documentos_empresa: RepositorioDocumentosEmpresa = (
             documentos_empresa or DocumentoEmpresaRepositorioMemoria()
         )
+        if isinstance(almacen_trabajos, AlmacenTrabajosMemoria) and isinstance(
+            self.documentos, DocumentoRepositorioMemoria
+        ):
+            almacen_trabajos.documentos = self.documentos  # `cerrar` comprueba que el documento sigue ahí, como la FK
+            if isinstance(self.documentos_empresa, DocumentoEmpresaRepositorioMemoria):
+                almacen_trabajos.documentos_empresa = self.documentos_empresa
         self.bloques: RepositorioBloques = self._bloques_de(almacen_trabajos, bloques)
         self.objetos: AlmacenObjetos = objetos or AlmacenObjetosMemoria()
         self.ejecuciones: AlmacenEjecuciones = ejecuciones or AlmacenEjecucionesMemoria()

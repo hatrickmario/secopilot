@@ -9,11 +9,11 @@ from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Index, Integer, Select, String, Uuid, select, update
+from sqlalchemy import DateTime, Index, Integer, Select, String, Uuid, column, select, table, update
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
-from secopilot.dominio.bloques import ResultadoLectura
+from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO, ResultadoLectura
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import (
     Ambito,
@@ -27,6 +27,14 @@ from secopilot.dominio.trabajos import (
 )
 from secopilot.persistencia.base import Base
 from secopilot.persistencia.bloques import escribir_lectura
+
+# Solo las columnas que `cerrar` consulta; `documentos.py` importa de este módulo, así que no se puede importar su modelo.
+_DOCUMENTOS = table(
+    "documentos",
+    column("id", Uuid(native_uuid=True)),
+    column("tipo_propietario", String(20)),
+    column("owner_id", Uuid(native_uuid=True)),
+)
 
 Reloj = Callable[[], datetime]
 
@@ -228,6 +236,10 @@ class AlmacenTrabajosSql:
         """
         ahora = self._ahora()
         with self._fabrica.begin() as sesion:
+            escribe = resultado is not None and estado is EstadoTrabajo.hecho
+            if escribe and not self._documento_vigente(sesion, resultado):
+                # El documento se retiró mientras se leía: escribir violaría la FK. Se cierra sin escribir nada.
+                estado, causa, siguientes, escribe = EstadoTrabajo.fallido, CAUSA_DOCUMENTO_RETIRADO, (), False
             actualizado = sesion.execute(
                 update(TrabajoFila)
                 .where(
@@ -239,11 +251,27 @@ class AlmacenTrabajosSql:
             )
             if actualizado.rowcount == 0:  # type: ignore[attr-defined]
                 return False
-            if resultado is not None and estado is EstadoTrabajo.hecho:
+            if escribe and resultado is not None:
                 escribir_lectura(sesion, resultado)
             for nuevo in siguientes:
                 self._insertar(sesion, nuevo)
             return True
+
+    @staticmethod
+    def _documento_vigente(sesion: Session, resultado: ResultadoLectura | None) -> bool:
+        """El documento sigue en `documentos` con ese propietario; la fila queda bloqueada hasta el commit."""
+        if resultado is None:
+            return False
+        fila = sesion.execute(
+            select(_DOCUMENTOS.c.id)
+            .where(
+                _DOCUMENTOS.c.id == resultado.documento_id,
+                _DOCUMENTOS.c.tipo_propietario == resultado.tipo_propietario.value,
+                _DOCUMENTOS.c.owner_id == resultado.owner_id,
+            )
+            .with_for_update()
+        ).first()
+        return fila is not None
 
     def latir(self, tokens: Collection[UUID]) -> int:
         """Actualiza el latido de los trabajos `en_curso` con esos tokens."""

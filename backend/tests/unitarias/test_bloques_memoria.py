@@ -1,12 +1,18 @@
 """Bloques en memoria: el resultado de la lectura se escribe en `cerrar`, con la comprobación del token (EBI-66)."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
+from secopilot.dominio.documentos import DocumentoEmpresa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario
-from secopilot.servicios.memoria import AlmacenTrabajosMemoria, BloqueRepositorioMemoria
+from secopilot.servicios.memoria import (
+    AlmacenTrabajosMemoria,
+    BloqueRepositorioMemoria,
+    DocumentoEmpresaRepositorioMemoria,
+    DocumentoRepositorioMemoria,
+)
 from tests.unitarias.test_almacen_trabajos_memoria import AMBITO_ID, Reloj
 
 EMPRESA = OwnerId(UUID("00000000-0000-4000-8000-0000000000e1"))
@@ -145,3 +151,42 @@ def test_sin_resultado_cerrar_no_toca_los_bloques() -> None:
     assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho)
 
     assert _listar(bloques) == ([], 0)
+
+
+def test_si_el_documento_se_retiro_se_cierra_fallido_sin_escribir_nada() -> None:
+    almacen, bloques, _ = _montar()
+    almacen.documentos = DocumentoRepositorioMemoria()  # vacío: el documento ya no existe
+    trabajo_id, token = _reclamar(almacen)
+
+    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado(_bloque(1, 0)))
+
+    trabajo = almacen.obtener(trabajo_id)
+    assert trabajo is not None
+    assert (trabajo.estado, trabajo.causa_fallo, trabajo.token_reclamo) == (
+        EstadoTrabajo.fallido,
+        "lectura:documento_retirado",
+        None,
+    )
+    assert _listar(bloques) == ([], 0)
+    assert bloques.resumen(DOCUMENTO, ambito_id=AMBITO_ID, owner_id=OWNER_ADMINISTRACION) is None
+
+
+def test_un_documento_de_empresa_que_sigue_en_su_repositorio_no_cuenta_como_retirado() -> None:
+    almacen, bloques, _ = _montar()
+    almacen.documentos = DocumentoRepositorioMemoria()  # el documento no es de una licitación
+    empresa = DocumentoEmpresaRepositorioMemoria()
+    empresa.crear(
+        DocumentoEmpresa(DOCUMENTO, "SINT-certificado.pdf", "a" * 64, 10, datetime(2026, 12, 16, tzinfo=UTC)),
+        owner_id=OWNER_ADMINISTRACION,
+    )
+    almacen.documentos_empresa = empresa
+    trabajo_id, token = _reclamar(almacen)
+
+    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado(_bloque(1, 0)))
+
+    trabajo = almacen.obtener(trabajo_id)
+    assert trabajo is not None
+    assert trabajo.estado is EstadoTrabajo.hecho
+    assert _listar(bloques)[1] == 1
+    empresa.eliminar(DOCUMENTO, owner_id=OWNER_ADMINISTRACION)
+    assert not empresa.existe(DOCUMENTO, OWNER_ADMINISTRACION)

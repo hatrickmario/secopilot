@@ -176,7 +176,7 @@ def test_cerrar_escribe_la_lectura_en_la_sesion_que_hace_el_update_con_el_token(
     class _SesionUpdate(_Sesion):
         def execute(self, consulta: Any) -> Any:
             self.consultas.append(consulta)
-            return type("_R", (), {"rowcount": 1})()
+            return type("_R", (), {"rowcount": 1, "first": lambda self: (uuid4(),)})()  # el documento existe
 
     recibidas: list[Any] = []
     monkeypatch.setattr(modulo, "escribir_lectura", lambda sesion, resultado: recibidas.append(sesion))
@@ -189,4 +189,5 @@ def test_cerrar_escribe_la_lectura_en_la_sesion_que_hace_el_update_con_el_token(
     assert almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.hecho, None, (), resultado) is True
 
     assert recibidas == [sesion]  # la misma sesión (y transacción) que el UPDATE con el token
-    assert "UPDATE trabajos" in _sql(sesion.consultas[0])
+    assert "FOR UPDATE" in _sql(sesion.consultas[0])  # primero comprueba el documento (y lo bloquea)
+    assert "UPDATE trabajos" in _sql(sesion.consultas[1])

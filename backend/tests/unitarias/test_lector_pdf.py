@@ -112,3 +112,24 @@ def test_pdf_cifrado() -> None:
         leer_pdf(contenido)
     assert info.value.causa == "lectura:pdf_cifrado"
     assert str(info.value) == "lectura:pdf_cifrado"
+
+
+def test_un_error_inesperado_al_leer_una_pagina_no_es_lectura_fallida(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _rota(pagina: object) -> None:
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr("secopilot.lectores.pdf._leer_pagina", _rota)
+    with pytest.raises(RuntimeError, match="bug"):
+        leer_pdf(pliego_sint(paginas=1))
+
+
+def test_un_error_de_parseo_de_pdfminer_al_leer_una_pagina_es_ilegible(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pdfminer.pdfparser import PDFSyntaxError
+
+    def _rota(pagina: object) -> None:
+        raise PDFSyntaxError("roto")
+
+    monkeypatch.setattr("secopilot.lectores.pdf._leer_pagina", _rota)
+    with pytest.raises(LecturaFallida) as info:
+        leer_pdf(pliego_sint(paginas=1))
+    assert info.value.causa == "lectura:pdf_ilegible"

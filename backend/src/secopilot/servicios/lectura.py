@@ -7,7 +7,7 @@ de reclamo, así que un trabajo reencolado por latido vencido no deja bloques (A
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
+from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO, Bloque, ResultadoLectura, ResumenLectura, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.documentos import clave_objeto, clave_objeto_empresa
 from secopilot.dominio.trabajos import Ambito, Trabajo
@@ -16,9 +16,6 @@ from secopilot.servicios.etapas import EtapaFallida
 
 if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría un ciclo
     from secopilot.servicios.contenedor import Contenedor
-
-
-CAUSA_DOCUMENTO_RETIRADO = "lectura:documento_retirado"
 
 
 class DocumentoSinOriginal(LookupError):
