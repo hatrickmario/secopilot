@@ -172,6 +172,7 @@ def test_el_listado_del_repositorio_filtra_por_empresa_y_ordena() -> None:
     assert DocumentoEmpresaRepositorio(_Fabrica(sesion)).listar(owner_id=EMPRESA) == []  # type: ignore[arg-type]
 
     sql = _sql(sesion)
+    assert "documentos.tipo_propietario = " in sql
     assert "documentos.owner_id = " in sql
     assert "documentos.licitacion_id IS NULL" in sql
     assert "ORDER BY documentos.creado_en" in sql

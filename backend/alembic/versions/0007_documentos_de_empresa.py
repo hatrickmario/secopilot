@@ -32,7 +32,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Los documentos de empresa no caben en la tabla anterior: se borran (sus bloques y lecturas, en cascada).
+    # Los documentos de empresa no caben en la tabla anterior: se borran (sus bloques y lecturas, en cascada) y
+    # también los trabajos del ámbito `repositorio`, que apuntan a ellos sin FK.
+    op.execute("DELETE FROM trabajos WHERE ambito = 'repositorio'")
     op.execute("DELETE FROM documentos WHERE licitacion_id IS NULL")
     op.drop_constraint("uq_documentos_ambito_huella", "documentos", type_="unique")
     op.drop_column("documentos", "ambito_id")

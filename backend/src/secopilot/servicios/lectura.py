@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO, Bloque, ResultadoLectura, ResumenLectura, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.documentos import clave_objeto, clave_objeto_empresa
+from secopilot.dominio.documentos import Documento, DocumentoEmpresa, clave_objeto, clave_objeto_empresa
 from secopilot.dominio.trabajos import Ambito, Trabajo
 from secopilot.lectores.pdf import LecturaFallida, leer_pdf
 from secopilot.servicios.etapas import EtapaFallida
@@ -26,7 +26,9 @@ def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectu
     """Lee el PDF del documento del trabajo, de una licitación o del repositorio de una empresa. `EtapaFallida` si el documento se retiró o no se puede abrir; los fallos de S3 se propagan."""
     ambito_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
     if trabajo.ambito is Ambito.repositorio:  # el ámbito es la empresa: `ambito_id` es su `owner_id`
-        documento: object | None = contenedor.documentos_empresa.obtener(documento_id, owner_id=propietario)
+        documento: Documento | DocumentoEmpresa | None = contenedor.documentos_empresa.obtener(
+            documento_id, owner_id=propietario
+        )
         clave = clave_objeto_empresa(propietario, documento_id)
     else:
         documento = contenedor.documentos.obtener(documento_id, licitacion_id=ambito_id, owner_id=propietario)

@@ -171,22 +171,52 @@ def test_si_el_documento_se_retiro_se_cierra_fallido_sin_escribir_nada() -> None
     assert bloques.resumen(DOCUMENTO, ambito_id=AMBITO_ID, owner_id=OWNER_ADMINISTRACION) is None
 
 
-def test_un_documento_de_empresa_que_sigue_en_su_repositorio_no_cuenta_como_retirado() -> None:
+def _resultado_de_empresa(*bloques: Bloque) -> ResultadoLectura:
+    return ResultadoLectura(TipoPropietario.empresa, EMPRESA, EMPRESA, DOCUMENTO, ResumenLectura(3, ()), bloques)
+
+
+def _reclamar_de_empresa(almacen: AlmacenTrabajosMemoria) -> tuple[UUID, UUID]:
+    almacen.encolar(
+        NuevoTrabajo(TipoPropietario.empresa, EMPRESA, Ambito.repositorio, EMPRESA, Etapa.lectura, DOCUMENTO)
+    )
+    trabajo = almacen.reclamar({Etapa.lectura})
+    assert trabajo is not None
+    assert trabajo.token_reclamo is not None
+    return trabajo.id, trabajo.token_reclamo
+
+
+def _montar_empresa(con_documento: bool) -> tuple[AlmacenTrabajosMemoria, BloqueRepositorioMemoria]:
     almacen, bloques, _ = _montar()
     almacen.documentos = DocumentoRepositorioMemoria()  # el documento no es de una licitación
     empresa = DocumentoEmpresaRepositorioMemoria()
-    empresa.crear(
-        DocumentoEmpresa(DOCUMENTO, "SINT-certificado.pdf", "a" * 64, 10, datetime(2026, 12, 16, tzinfo=UTC)),
-        owner_id=OWNER_ADMINISTRACION,
-    )
+    if con_documento:
+        empresa.crear(
+            DocumentoEmpresa(DOCUMENTO, "SINT-certificado.pdf", "a" * 64, 10, datetime(2026, 12, 16, tzinfo=UTC)),
+            owner_id=EMPRESA,
+        )
     almacen.documentos_empresa = empresa
-    trabajo_id, token = _reclamar(almacen)
+    return almacen, bloques
 
-    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado(_bloque(1, 0)))
+
+def test_un_documento_de_empresa_que_sigue_en_su_repositorio_no_cuenta_como_retirado() -> None:
+    almacen, bloques = _montar_empresa(con_documento=True)
+    trabajo_id, token = _reclamar_de_empresa(almacen)
+
+    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado_de_empresa(_bloque(1, 0)))
 
     trabajo = almacen.obtener(trabajo_id)
     assert trabajo is not None
     assert trabajo.estado is EstadoTrabajo.hecho
-    assert _listar(bloques)[1] == 1
-    empresa.eliminar(DOCUMENTO, owner_id=OWNER_ADMINISTRACION)
-    assert not empresa.existe(DOCUMENTO, OWNER_ADMINISTRACION)
+    assert bloques.listar(DOCUMENTO, ambito_id=EMPRESA, owner_id=EMPRESA, limite=50)[1] == 1
+
+
+def test_un_documento_de_empresa_retirado_antes_de_cerrar_falla_sin_bloques() -> None:
+    almacen, bloques = _montar_empresa(con_documento=False)
+    trabajo_id, token = _reclamar_de_empresa(almacen)
+
+    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado_de_empresa(_bloque(1, 0)))
+
+    trabajo = almacen.obtener(trabajo_id)
+    assert trabajo is not None
+    assert (trabajo.estado, trabajo.causa_fallo) == (EstadoTrabajo.fallido, "lectura:documento_retirado")
+    assert bloques.listar(DOCUMENTO, ambito_id=EMPRESA, owner_id=EMPRESA, limite=50) == ([], 0)

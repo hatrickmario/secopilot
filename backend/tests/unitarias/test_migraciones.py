@@ -231,6 +231,9 @@ def test_documentos_de_empresa_licitacion_nula_ambito_generado_e_indice_unico_nu
 def test_bajar_documentos_de_empresa_borra_los_de_empresa_y_restaura_la_unicidad_por_licitacion() -> None:
     ddl = _ddl("0007:0006", bajar=True)
 
+    assert ddl.index("DELETE FROM trabajos WHERE ambito = 'repositorio'") < ddl.index(
+        "DELETE FROM documentos WHERE licitacion_id IS NULL"
+    )
     assert ddl.index("DELETE FROM documentos WHERE licitacion_id IS NULL") < ddl.index(
         "MODIFY licitacion_id UUID NOT NULL"
     )

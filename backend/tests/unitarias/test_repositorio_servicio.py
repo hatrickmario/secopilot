@@ -216,6 +216,15 @@ def test_la_lectura_deja_el_resumen_en_el_listado_y_solo_para_su_empresa() -> No
     assert documento.lectura is not None
     assert (documento.lectura.paginas, documento.lectura.paginas_requieren_ocr) == (3, (2,))
     assert listar_documentos(contenedor, owner_id=EMPRESA_B) == []
+    propios, total = contenedor.bloques.listar(
+        documento.documento.id, ambito_id=EMPRESA_A, owner_id=EMPRESA_A, limite=50
+    )
+    assert total > 0
+    assert propios
+    assert contenedor.bloques.listar(documento.documento.id, ambito_id=EMPRESA_B, owner_id=EMPRESA_B, limite=50) == (
+        [],
+        0,
+    )
 
 
 def test_un_pdf_ilegible_queda_en_error_de_lectura_con_su_causa() -> None:

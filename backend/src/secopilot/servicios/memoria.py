@@ -121,7 +121,8 @@ class AlmacenTrabajosMemoria:
         self._cerrojo = threading.RLock()
         self._trabajos: dict[UUID, Trabajo] = {}  # los diccionarios conservan el orden de inserción
         self._por_huella: dict[str, UUID] = {}
-        # El `Contenedor` lo asigna. Sin él no se comprueba que el documento exista (la tabla real sí lo exige por FK).
+        # El `Contenedor` los asigna. Sin el de su tipo de propietario no se comprueba que el documento exista (la
+        # tabla real sí lo exige por FK).
         self.documentos: DocumentoRepositorioMemoria | None = None
         self.documentos_empresa: DocumentoEmpresaRepositorioMemoria | None = None
 
@@ -246,12 +247,11 @@ class AlmacenTrabajosMemoria:
             return True
 
     def _retirado(self, resultado: ResultadoLectura) -> bool:
-        if self.documentos is None:
-            return False
-        if self.documentos.existe(resultado.documento_id, resultado.owner_id):
-            return False
-        empresa = self.documentos_empresa
-        return empresa is None or not empresa.existe(resultado.documento_id, resultado.owner_id)
+        """El documento ya no está en el repositorio de su tipo de propietario; sin ese repositorio, no se comprueba."""
+        repositorio: DocumentoRepositorioMemoria | DocumentoEmpresaRepositorioMemoria | None = (
+            self.documentos_empresa if resultado.tipo_propietario is TipoPropietario.empresa else self.documentos
+        )
+        return repositorio is not None and not repositorio.existe(resultado.documento_id, resultado.owner_id)
 
     def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
         with self._cerrojo:

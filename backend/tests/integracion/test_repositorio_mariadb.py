@@ -22,7 +22,7 @@ from secopilot.dominio.documentos import (
     clave_objeto_empresa,
 )
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
-from secopilot.dominio.trabajos import EstadoDocumento
+from secopilot.dominio.trabajos import EstadoDocumento, EstadoTrabajo, Etapa
 from secopilot.ia.umbrales import cargar_umbrales
 from secopilot.persistencia.bloques import BloqueRepositorio
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
@@ -34,6 +34,7 @@ from secopilot.persistencia.secop import ClienteSecopReproductor
 from secopilot.persistencia.trabajos import AlmacenTrabajosSql
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido
+from secopilot.servicios.lectura import leer_documento
 from secopilot.servicios.repositorio import abrir_contenido, cargar, listar_documentos
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import certificado_existencia_sint_a, certificado_experiencia_sint_a
@@ -157,3 +158,30 @@ def test_la_lectura_del_repositorio_escribe_el_resumen_solo_para_su_empresa(
     assert (b.documento.id, b.estado) == (de_b, EstadoDocumento.procesado)
     assert b.lectura is not None
     assert (b.lectura.paginas, b.lectura.paginas_requieren_ocr) == (1, ())
+    propios, total = contenedor.bloques.listar(de_a, ambito_id=empresa_a, owner_id=empresa_a, limite=50)
+    assert propios
+    assert total > 0
+    assert contenedor.bloques.listar(de_a, ambito_id=empresa_b, owner_id=empresa_b, limite=50) == ([], 0)
+
+
+def test_un_documento_de_empresa_borrado_entre_reclamar_y_cerrar_falla_sin_bloques(
+    fabrica_cola: sessionmaker[Session],
+) -> None:
+    empresa = OwnerId(uuid4())  # la base de la cola no se revierte entre pruebas
+    contenedor = _contenedor(fabrica_cola)
+    drenar(contenedor)  # trabajos que dejaron otras pruebas: el siguiente reclamo ha de ser el de este documento
+    documento = _subir(contenedor, empresa, certificado_existencia_sint_a())
+    trabajo = contenedor.trabajos.reclamar({Etapa.lectura})
+    assert trabajo is not None
+    assert trabajo.unidad_id == documento
+    assert trabajo.token_reclamo is not None
+    resultado = leer_documento(contenedor, trabajo)
+    contenedor.documentos_empresa.eliminar(documento, owner_id=empresa)
+
+    assert contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, resultado=resultado)
+
+    cerrado = contenedor.trabajos.obtener(trabajo.id)
+    assert cerrado is not None
+    assert (cerrado.estado, cerrado.causa_fallo) == (EstadoTrabajo.fallido, "lectura:documento_retirado")
+    assert contenedor.bloques.listar(documento, ambito_id=empresa, owner_id=empresa, limite=50) == ([], 0)
+    assert contenedor.bloques.resumen(documento, ambito_id=empresa, owner_id=empresa) is None
