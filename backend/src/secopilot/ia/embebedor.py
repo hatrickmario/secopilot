@@ -8,6 +8,7 @@ import hashlib
 import importlib
 import math
 import struct
+import threading
 from typing import Any, Protocol
 
 DIMENSION = 1024
@@ -49,18 +50,24 @@ class EmbebedorBgeM3:
     def __init__(self, nombre_modelo: str = MODELO_BGE_M3) -> None:
         self._nombre = nombre_modelo
         self._modelo: Any = None
+        self._cerrojo = threading.Lock()  # varios hilos del worker pueden pedir el primer `embeber` a la vez
 
     def _cargar(self) -> Any:
         if self._modelo is None:
-            try:
-                sentence_transformers = importlib.import_module("sentence_transformers")
-            except ImportError as error:
-                raise RuntimeError(
-                    "EmbebedorBgeM3 necesita el extra `modelos` (sentence-transformers, torch y transformers): "
-                    "instálalo con `uv sync --extra modelos`"
-                ) from error
-            self._modelo = sentence_transformers.SentenceTransformer(self._nombre)
+            with self._cerrojo:
+                if self._modelo is None:  # doble comprobación: otro hilo pudo cargarlo mientras se esperaba
+                    self._modelo = self._construir()
         return self._modelo
+
+    def _construir(self) -> Any:
+        try:
+            sentence_transformers = importlib.import_module("sentence_transformers")
+        except ImportError as error:
+            raise RuntimeError(
+                "EmbebedorBgeM3 necesita el extra `modelos` (sentence-transformers, torch y transformers): "
+                "instálalo con `uv sync --extra modelos`"
+            ) from error
+        return sentence_transformers.SentenceTransformer(self._nombre)
 
     def embeber(self, textos: list[str]) -> list[list[float]]:
         if not textos:
