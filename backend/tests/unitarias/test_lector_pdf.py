@@ -169,6 +169,15 @@ def _matriz(lienzo: Canvas, giro: int = 0, arriba: float = 560) -> None:
             lienzo.restoreState()
 
 
+def _girado(lienzo: Canvas, giro: int, x: float, y: float, lineas: list[str]) -> None:
+    lienzo.saveState()
+    lienzo.translate(x, y)
+    lienzo.rotate(giro)
+    for n, linea in enumerate(lineas):
+        lienzo.drawString(0, -12 * n, linea)
+    lienzo.restoreState()
+
+
 @pytest.mark.parametrize("giro", [0, 90, 270])
 def test_una_tabla_con_texto_vertical_conserva_sus_filas_y_el_orden_de_las_letras(giro: int) -> None:
     (pagina,) = leer_pdf(_pdf(lambda lienzo: _matriz(lienzo, giro))).paginas
@@ -268,17 +277,18 @@ def test_el_origen_de_la_hoja_no_cambia_las_celdas_del_texto_girado(giro: int, o
     assert [b.texto for b in pagina.bloques] == ["SINT matriz de riesgos", *FILAS_MATRIZ]
 
 
-def test_un_texto_derecho_con_cuerpo_de_letra_negativo_no_se_invierte() -> None:
+@pytest.mark.parametrize("matriz", [(-1, 0, 0, -1), (0, -1, 1, 0)])  # los dos signos se anulan: derecho y a 90 grados
+def test_un_cuerpo_de_letra_negativo_no_invierte_el_texto(matriz: tuple[int, int, int, int]) -> None:
     def dibujar(lienzo: Canvas) -> None:
         texto = lienzo.beginText()
         texto.setFont("Helvetica", -12)
-        texto.setTextTransform(-1, 0, 0, -1, 72, 700)  # los dos signos se anulan: se ve derecho
-        texto.textOut("SINT texto derecho")
+        texto.setTextTransform(*matriz, 72, 500)
+        texto.textOut("SINT texto legible")
         lienzo.drawText(texto)
 
     (pagina,) = leer_pdf(_pdf(dibujar)).paginas
 
-    assert [b.texto for b in pagina.bloques] == ["SINT texto derecho"]
+    assert [b.texto for b in pagina.bloques] == ["SINT texto legible"]
 
 
 @pytest.mark.parametrize("giro", [90, 180, 270])
@@ -313,9 +323,8 @@ def test_un_sello_vertical_de_varias_lineas_no_parte_sus_lineas_entre_el_texto()
     (pagina,) = leer_pdf(_pdf(dibujar)).paginas
 
     textos = [b.texto for b in pagina.bloques]
-    desde = textos.index("SINT sello corto")
-    assert textos[desde : desde + 3] == ["SINT sello corto", "SINT sello bastante mas largo", "SINT fin"]
-    assert [t for t in textos if "cuerpo" in t] == [f"SINT cuerpo {n}" for n in range(12)]
+    cuerpo = [f"SINT cuerpo {n}" for n in range(12)]  # el sello empieza a la altura del cuarto
+    assert textos == [*cuerpo[:4], "SINT sello corto", "SINT sello bastante mas largo", "SINT fin", *cuerpo[4:]]
 
 
 @pytest.mark.parametrize("giro", [90, 270])
@@ -345,17 +354,21 @@ def test_el_texto_debajo_de_una_tabla_va_despues_de_sus_filas() -> None:
 def test_sin_tablas_manda_la_direccion_con_mas_texto() -> None:
     def dibujar(lienzo: Canvas) -> None:
         lienzo.setFont("Helvetica", 12)
-        lienzo.drawString(300, 750, "SINT n. 1")
-        lienzo.translate(ANCHO, 0)
-        lienzo.rotate(90)
-        for n, sangria in enumerate((100, 72, 130)):  # en la página sin girar, la sangría cambiaría su orden
-            lienzo.drawString(sangria, 400 - 20 * n, f"SINT linea girada {n}")
+        lienzo.drawString(280, 60, "SINT nota derecha")  # entre el segundo y el tercer párrafo girados
+        for n, sangria in enumerate((300, 72, 200)):
+            _girado(lienzo, 90, 100 + 150 * n, sangria, [f"SINT parrafo girado {n}", f"SINT continua {n}"])
 
     (pagina,) = leer_pdf(_pdf(dibujar)).paginas
 
-    textos = [b.texto for b in pagina.bloques]
-    assert [t for t in textos if "girada" in t] == [f"SINT linea girada {n}" for n in range(3)]
-    assert textos[0] == "SINT n. 1" or textos[-1] == "SINT n. 1"
+    assert [b.texto for b in pagina.bloques] == [
+        "SINT parrafo girado 0",
+        "SINT continua 0",
+        "SINT parrafo girado 1",
+        "SINT continua 1",
+        "SINT nota derecha",
+        "SINT parrafo girado 2",
+        "SINT continua 2",
+    ]
 
 
 def test_un_texto_ligeramente_inclinado_no_se_pierde() -> None:
@@ -420,3 +433,120 @@ def test_un_texto_reflejado_en_vertical_no_separa_sus_letras() -> None:
     (pagina,) = leer_pdf(_pdf(dibujar)).paginas
 
     assert [b.texto for b in pagina.bloques] == ["SINT texto reflejado"]
+
+
+@pytest.mark.parametrize("giro", [90, 180, 270])
+def test_un_sello_girado_mas_largo_que_el_texto_no_desordena_los_parrafos(giro: int) -> None:
+    parrafos = [f"SINT parrafo {n}" for n in range(4)]
+
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        for n, parrafo in enumerate(parrafos):
+            lienzo.drawString(72, 700 - 60 * n, parrafo)
+        _girado(lienzo, giro, 400, 400, ["SINT firma electronica " + "0123456789" * 5])
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    assert [b.texto for b in pagina.bloques if "parrafo" in b.texto] == parrafos
+
+
+@pytest.mark.parametrize("giro", [90, 180, 270])
+def test_una_tabla_pequena_no_desordena_una_pagina_girada(giro: int) -> None:
+    parrafos = ["SINT primer parrafo", "SINT segundo parrafo bastante mas largo", "SINT tercero"]
+
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        for x in (500, 540, 580):
+            lienzo.line(x, 60, x, 40)
+        for y in (60, 40):
+            lienzo.line(500, y, 580, y)
+        lienzo.drawString(505, 48, "SINT a")
+        lienzo.drawString(545, 48, "SINT b")
+        lienzo.translate(300, 400)
+        lienzo.rotate(giro)
+        for n, parrafo in enumerate(parrafos):
+            lienzo.drawString(0, -40 * n, parrafo)
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    textos = [b.texto for b in pagina.bloques]
+    assert [t for t in textos if t in parrafos] == parrafos
+    assert "SINT a | SINT b" in textos
+
+
+def test_dos_sellos_en_el_mismo_margen_no_mezclan_sus_lineas() -> None:
+    arriba = [f"SINT arriba {n}" for n in range(3)]
+    abajo = [f"SINT abajo {n}" for n in range(3)]
+
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        for n in range(30):
+            lienzo.drawString(120, 740 - 20 * n, f"SINT cuerpo {n}")
+        _girado(lienzo, 90, 30, 600, arriba)
+        _girado(lienzo, 90, 36, 200, abajo)
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    textos = [b.texto for b in pagina.bloques]
+    for sello in (arriba, abajo):
+        desde = textos.index(sello[0])
+        assert textos[desde : desde + 3] == sello
+    assert [t for t in textos if "cuerpo" in t] == [f"SINT cuerpo {n}" for n in range(30)]
+
+
+def test_dos_rotulos_alineados_y_lejanos_en_un_margen_son_dos_bloques() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        lienzo.drawString(120, 400, "SINT cuerpo")
+        _girado(lienzo, 90, 40, 600, ["SINT sello arriba"])
+        _girado(lienzo, 90, 40, 150, ["SINT sello abajo"])
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    cajas = {b.texto: b.caja for b in pagina.bloques}
+    assert set(cajas) == {"SINT cuerpo", "SINT sello arriba", "SINT sello abajo"}
+    assert cajas["SINT sello arriba"].y1 < cajas["SINT cuerpo"].y0 < cajas["SINT sello abajo"].y0
+
+
+@pytest.mark.parametrize(
+    ("x", "y"),
+    [
+        (90, 200),  # lejos de la línea del primero, aunque a la misma altura de la página
+        (42, 100),  # en la línea siguiente, pero más abajo en la página
+    ],
+)
+def test_dos_sellos_girados_independientes_no_forman_un_parrafo(x: float, y: float) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        for n in range(35):
+            lienzo.drawString(150, 750 - 20 * n, f"SINT cuerpo {n}")
+        _girado(lienzo, 90, 30, 200, ["SINT primer sello bastante largo"])
+        _girado(lienzo, 90, x, y, ["SINT otro"])
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    textos = [b.texto for b in pagina.bloques]
+    assert textos.index("SINT otro") - textos.index("SINT primer sello bastante largo") > 1
+
+
+def test_una_fila_de_tabla_vacia_no_es_un_bloque() -> None:
+    (pagina,) = leer_pdf(pliego_sint(1, tabla=[TABLA[0], ["", "", ""], TABLA[2]])).paginas
+
+    assert len([b for b in pagina.bloques if b.tipo == "fila_tabla"]) == 2
+
+
+def test_los_parrafos_girados_conservan_su_orden_entre_el_texto_derecho() -> None:
+    parrafos = [f"SINT girado {n}" for n in range(3)]
+
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 8)
+        for n in range(30):
+            lienzo.drawString(72, 740 - 20 * n, f"SINT cuerpo {n}")
+        for n, parrafo in enumerate(parrafos):  # de cabeza, el primero es el que está más abajo en la página
+            _girado(lienzo, 180, 500, 300 + 100 * n, [parrafo])
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+
+    textos = [b.texto for b in pagina.bloques]
+    assert [t for t in textos if "girado" in t] == parrafos
+    assert [t for t in textos if "cuerpo" in t] == [f"SINT cuerpo {n}" for n in range(30)]
