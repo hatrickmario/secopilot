@@ -9,6 +9,19 @@ Quién lo lee: la sesión principal, que trabaja con un ingeniero en el checkout
 (`.claude/agents/`), que trabajan solo en `.worktrees/<lote>`. Si la definición de un agente es más estricta que
 este archivo, manda la del agente.
 
+## Al empezar: estado del sprint
+
+El estado del sprint vive en el repo para que los dos ingenieros, cada uno con su Claude Code, vean lo mismo
+(ADR-007 §8.3). Al empezar a trabajar:
+
+1. `git switch master && git pull`. El hook `inject-sprint-state` carga en la sesión `backlog/sprints/current` y
+   `backlog/sprints/S<n>-status.md`: historias, PR abiertos, qué necesita a una persona, decisiones y pendientes.
+2. Empieza por su `Próxima acción`. Si no coincide con Linear o GitHub, mandan ellos: corrige el status.
+3. Si cambias el estado del sprint (abres o fusionas un PR, bloqueas una historia, decides algo que afecta al sprint),
+   actualiza el status antes de terminar la sesión con un **PR de estado**: rama `factory/estado-s<n>-<desc>`, solo
+   archivos de `backlog/sprints/`, `Role: main`, sin `hitl-approved` (no son rutas protegidas). Las decisiones que no
+   quedan ahí, ni en un PR ni en Linear, el otro ingeniero no las ve.
+
 ## Comandos
 
 Los objetivos de `make` se lanzan desde la raíz. Los comandos de `uv` apuntan a `backend/` con `--directory`.
@@ -94,4 +107,5 @@ los lanza el ingeniero o la CI, nunca un agente (el sandbox deja Docker fuera a 
 
 - Producto y requisitos (FR-NN): `docs/PRD_SECOPilot.md` y `docs/workflows/tender-management.md`
 - Decisiones: `docs/adr/` (ADR-007 factory, ADR-008 backend) y `docs/adr/decisiones-sprint-0.md`
-- Estado del sprint: `backlog/sprints/`. Factory, hooks y puesta en marcha: `.claude/README.md`
+- Estado del sprint: `backlog/sprints/current` y `S<n>-status.md` (más `-plan`, `-findings` y `-lessons`)
+- Factory, hooks y puesta en marcha: `.claude/README.md`

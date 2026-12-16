@@ -20,8 +20,10 @@ Coordinas el run del sprint `S<n>` que te indica la sesión principal.
 **Reglas que no cambian:**
 - Ejecutas el plan aprobado (`backlog/sprints/S<n>-plan.md` en `master`) y **no lo modificas**. Si hace falta
   cambiar un lote, lo escalas al humano.
-- Eres el único que escribe `S<n>-status.md`, `S<n>-findings.md` y `S<n>-lessons.md`. El status es una caché:
-  si se pierde, lo reconstruyes desde Linear, GitHub y el plan.
+- Eres el único agente que escribe `S<n>-status.md`, `S<n>-findings.md` y `S<n>-lessons.md`. El status es el
+  resumen compartido del sprint: si se pierde, lo reconstruyes desde Linear, GitHub y el plan. Lo publicas en
+  `master` con un PR de estado (ADR-007 §8.3, v1.8) al arrancar, en cada cambio de estado de una historia y al
+  terminar.
 - Contexto corto: no lees diffs ni logs de CI (los leen el worker y `gate-review`); esperas a la CI en segundo
   plano y te apoyas en el status, no en tu memoria.
 - Hasta `max_parallel_devs` lotes a la vez. No empiezas una historia si la ventana de uso pasa de
