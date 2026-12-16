@@ -16,7 +16,7 @@ from secopilot.servicios.lectura import etapa_lectura
 from secopilot.trabajos import cola
 from secopilot.trabajos.etapas import Contexto, registrar_etapa
 from secopilot.trabajos.worker import _ejecutar, drenar
-from tests.fabricas.pdf import pdf_ilegible, pliego_sint
+from tests.fabricas.pdf import pdf_cifrado, pdf_ilegible, pliego_sint
 
 AHORA = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
 
@@ -89,6 +89,27 @@ def test_un_pdf_ilegible_falla_con_su_causa_sin_reintento_y_sin_afectar_a_los_de
     assert _bloques(contenedor, licitacion_id, malo) == ([], 0)
     fallido = next(t for t in _trabajos(contenedor, licitacion_id) if t.unidad_id == malo)
     assert (fallido.estado, fallido.intentos) == (EstadoTrabajo.fallido, 1)  # un fallo de datos no se reintenta
+
+
+def test_un_pdf_cifrado_falla_con_su_causa_exacta_sin_reintento() -> None:
+    contenedor = Contenedor.en_memoria(etapas={"lectura"})
+    licitacion_id = _licitacion(contenedor)
+    (cifrado,) = _adjuntar(contenedor, licitacion_id, ("SINT-c.pdf", pdf_cifrado()))
+
+    drenar(contenedor)
+
+    (documento,) = listar_documentos(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    assert documento.documento.id == cifrado
+    assert documento.estado is EstadoDocumento.error_lectura
+    assert documento.causa_fallo == "lectura:pdf_cifrado"
+    assert documento.lectura is None
+    assert _bloques(contenedor, licitacion_id, cifrado) == ([], 0)
+    (fallido,) = _trabajos(contenedor, licitacion_id)
+    assert (fallido.estado, fallido.intentos, fallido.causa_fallo) == (
+        EstadoTrabajo.fallido,
+        1,
+        "lectura:pdf_cifrado",
+    )
 
 
 def test_el_resultado_de_un_worker_vencido_se_descarta_entero() -> None:

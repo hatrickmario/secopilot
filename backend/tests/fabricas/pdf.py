@@ -12,6 +12,7 @@ from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont
 from reportlab.lib.pagesizes import LETTER
+from reportlab.lib.pdfencrypt import StandardEncryption
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
@@ -25,6 +26,18 @@ TOPE_TABLA = 150  # distancia desde arriba de la página al borde superior de la
 def pdf_ilegible() -> bytes:
     """Empieza por `%PDF-1.7` (pasa la firma de S1-04) y sigue con 2 KB fijos que no forman un PDF."""
     return b"%PDF-1.7\n" + bytes((i * 7 + 3) % 256 for i in range(2048))
+
+
+def pdf_cifrado() -> bytes:
+    """Un PDF de una página con texto, cifrado con clave de usuario: `leer_pdf` lo rechaza con `lectura:pdf_cifrado`."""
+    salida = BytesIO()
+    cifra = StandardEncryption("clave-usuario", ownerPassword="clave-dueno")
+    lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0, encrypt=cifra)
+    lienzo.setFont("Helvetica", 12)
+    lienzo.drawString(72, LETTER[1] - 72, f"{PREFIJO}secreto")
+    lienzo.showPage()
+    lienzo.save()
+    return salida.getvalue()
 
 
 def _imagen_de_texto(texto: str) -> BytesIO:
