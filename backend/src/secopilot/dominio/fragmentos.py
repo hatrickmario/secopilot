@@ -140,14 +140,15 @@ def _hijos_de_pagina(bloques: Iterable[Bloque]) -> list[str]:
 def trocear(bloques: Sequence[Bloque], *, tipo_propietario: TipoPropietario, owner_id: OwnerId) -> list[Fragmento]:
     """Los hijos de un documento a partir de sus bloques; una página sin texto no da ninguno.
 
-    El id de cada hijo es `uuid5(documento_id, "<pagina>:<orden>")`: indexar dos veces lo mismo escribe los mismos puntos.
+    El id de cada hijo es `uuid5(documento_id, "<owner_id>:<pagina>:<orden>")`: indexar dos veces lo mismo escribe los
+    mismos puntos, y el de un propietario nunca pisa el de otro (FR-27).
     """
     paginas: dict[tuple[UUID, int], list[Bloque]] = {}
     for bloque in sorted(bloques, key=lambda b: (str(b.documento_id), b.pagina, b.orden)):
         paginas.setdefault((bloque.documento_id, bloque.pagina), []).append(bloque)
     return [
         Fragmento(
-            id=uuid5(documento_id, f"{pagina}:{orden}"),
+            id=uuid5(documento_id, f"{owner_id}:{pagina}:{orden}"),
             tipo_propietario=tipo_propietario,
             owner_id=owner_id,
             documento_id=documento_id,
