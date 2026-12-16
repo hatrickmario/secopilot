@@ -182,3 +182,28 @@ def test_entidad_y_fase_no_tienen_limite_de_longitud() -> None:
 
     assert re.search(r"\bentidad TEXT\b", ddl)
     assert re.search(r"\bfase TEXT\b", ddl)
+
+
+def test_documentos_tiene_la_huella_unica_por_licitacion_y_cuelga_de_ella() -> None:
+    ddl = _ddl("0004:0005")
+
+    assert re.search(r"CREATE TABLE documentos \(", ddl)
+    assert "CONSTRAINT uq_documentos_licitacion_huella UNIQUE (licitacion_id, huella_sha256)" in ddl
+    assert "FOREIGN KEY(licitacion_id) REFERENCES licitaciones (id)" in ddl
+    assert "CREATE INDEX ix_documentos_propietario ON documentos (tipo_propietario, owner_id)" in ddl
+    assert "creado_en DATETIME(6) NOT NULL" in ddl
+    assert re.search(r"tamano_bytes BIGINT NOT NULL", ddl)
+
+
+def test_la_licitacion_gana_la_version_de_extraccion_con_valor_1() -> None:
+    ddl = _ddl("0004:0005")
+
+    assert re.search(r"ALTER TABLE licitaciones ADD COLUMN version_extraccion INTEGER NOT NULL DEFAULT '1'", ddl)
+
+
+def test_bajar_la_migracion_de_documentos_quita_la_tabla_y_la_columna() -> None:
+    ddl = _ddl("0005:0004", bajar=True)
+
+    assert "DROP TABLE documentos" in ddl
+    assert "DROP INDEX uq_documentos_licitacion_huella" not in ddl
+    assert ddl.index("DROP TABLE documentos") < ddl.index("DROP COLUMN version_extraccion")
