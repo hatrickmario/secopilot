@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -95,6 +96,41 @@ def test_una_pagina_sin_texto_no_se_pide_al_modelo() -> None:
 
     requisitos, _ = _requisitos(contenedor, licitacion_id)
     assert [r.pagina for r in requisitos] == [1, 3]
+
+
+def test_una_cita_de_otra_pagina_del_documento_se_descarta() -> None:
+    ajena = _propuesta("Pagina 1 de 2", pagina=2)  # existe en el documento, pero no en la página que cita
+    contenedor = _contenedor(_salida(ajena), _salida(ajena))
+    licitacion_id = _licitacion(contenedor)
+    _adjuntar(contenedor, licitacion_id, pliego_sint(2, LINEA))
+
+    drenar(contenedor)
+
+    assert _requisitos(contenedor, licitacion_id) == ([], 0)
+    assert _documento(contenedor, licitacion_id).requisitos_descartados == 2
+
+
+def test_una_propuesta_que_cita_una_pagina_distinta_de_la_enviada_se_descarta() -> None:
+    # La línea está en las dos páginas: la cita se encontraría en la 2, que el modelo no vio en esa llamada.
+    contenedor = _contenedor(_salida(_propuesta(pagina=2)), _salida())
+    licitacion_id = _licitacion(contenedor)
+    _adjuntar(contenedor, licitacion_id, pliego_sint(2, LINEA))
+
+    drenar(contenedor)
+
+    assert _requisitos(contenedor, licitacion_id) == ([], 0)
+    assert _documento(contenedor, licitacion_id).requisitos_descartados == 1
+
+
+def test_un_documento_con_mas_bloques_que_un_lote_se_extrae_entero(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("secopilot.servicios.extraccion.LOTE_BLOQUES", 1)
+    contenedor = _contenedor(*(_salida(_propuesta(pagina=n)) for n in (1, 2, 3)))
+    licitacion_id = _licitacion(contenedor)
+    _adjuntar(contenedor, licitacion_id, pliego_sint(3, LINEA))
+
+    drenar(contenedor)
+
+    assert [r.pagina for r in _requisitos(contenedor, licitacion_id)[0]] == [1, 2, 3]
 
 
 def test_si_falla_una_pagina_no_se_guarda_nada_del_documento() -> None:
