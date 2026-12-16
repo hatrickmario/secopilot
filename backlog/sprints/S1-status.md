@@ -2,11 +2,11 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-16, 01:50 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-16, 05:11 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: #66 y #67 fusionados. Lo siguiente del lote 1 necesita `make grabar` (S1-06, S1-07, S1-11b) o
-depende de esas historias (S1-08, S1-10, S1-11a). S1-09b (EBI-131) es HITL-4 y puede empezar: depende de S1-09a.
-Siguen abiertos los puntos de «Pendiente de decidir».
+Próxima acción: revisar los PR encadenados del lote 1, en este orden: #69, #71, #72, #70, #73 y #74 (ver «PR
+encadenados»). A #71 le falta la grabación de `test_propuesta_respaldada`, la única prueba en rojo de #71, #72, #73 y
+#74. Siguen abiertos los puntos de «Pendiente de decidir».
 
 ## Historias
 
@@ -21,13 +21,13 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 5 | S1-12b · EBI-133 · Registro y trazas | merged | #58 | G6 pendiente: `make humo` y `make humo-observabilidad` en la máquina del ingeniero |
 | 1 | 6 | S1-04 · EBI-44 · Adjuntar PDF | merged | #59 | Fila S1-04 de `make comprobar-local` |
 | 1 | 7 | S1-05 · EBI-66 · Leer PDF | merged | #66 | Fila S1-05 de `make comprobar-local` (aprobación en solitario de MJ; se confirma en el close) |
-| 1 | 8 | S1-06 · EBI-69 · Extraer requisitos | todo | — | HITL-4 y `make grabar` |
-| 1 | 9 | S1-07 · EBI-72 · Validación por agente | todo | — | HITL-4 y `make grabar` |
-| 1 | 10 | S1-08 · EBI-75 · Pendientes y publicar | todo | — | — |
+| 1 | 8 | S1-06 · EBI-69 · Extraer requisitos | en revisión | #69 | HITL-4: «Evaluación local» y `hitl-approved`. Grabaciones hechas |
+| 1 | 9 | S1-07 · EBI-72 · Validación por agente | en revisión | #71 | HITL-4 y `make grabar` (`test_propuesta_respaldada`) |
+| 1 | 10 | S1-08 · EBI-75 · Pendientes y publicar | en revisión | #72 | Va encima de #71 |
 | 1 | 11 | S1-09a · EBI-94 · Repositorio de empresa | merged | #67 | Fila S1-09a de `make comprobar-local` |
-| 1 | 12 | S1-09b · EBI-131 · Indexar el repositorio | todo | — | HITL-4 |
-| 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | todo | — | — |
-| 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | todo | — | — |
+| 1 | 12 | S1-09b · EBI-131 · Indexar el repositorio | en revisión | #70 | HITL-4 |
+| 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | en revisión | #73 | Necesita #72 y #70 |
+| 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | en revisión | #74 | Va encima de #73 |
 | 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | todo | — | HITL-4 y `make grabar` |
 | 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | todo | — | Empieza con S1-08 fusionada |
 | 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | todo | — | Empieza con S1-11b fusionada |
@@ -39,6 +39,27 @@ Otros PR del sprint:
 |---|---|---|
 | #60 | `factory/humo-import-pliego`: `tools/humo.py` importa la fábrica de PDF sin `type: ignore` | merged (devolvió G0 a verde en #59) |
 | #62 | `factory/estado-sprint-en-repo`: estado del sprint versionado en el repo | merged |
+
+## PR encadenados
+
+S1-06 a S1-11a dependen unas de otras y ninguna está fusionada. Cada PR apunta a la rama de la anterior, para que su diff
+solo muestre su historia.
+
+| PR | Historia | Base |
+|---|---|---|
+| #69 | S1-06 | `master` |
+| #71 | S1-07 | rama de #69 |
+| #72 | S1-08 | rama de #71 |
+| #70 | S1-09b | `master` |
+| #73 | S1-10 | `factory/integracion-s1-08-s1-09b`, que junta #72 y #70 |
+| #74 | S1-11a | rama de #73 |
+
+- **Al fusionar uno, cambia la base del siguiente a `master`.** La rama `factory/integracion-s1-08-s1-09b` no tiene PR y
+  se borra cuando #73 esté en `master`.
+- **Migraciones.** #69 y #70 crean las dos una `0008`. En la rama de integración, la de S1-09b es `0011`. Si #70 entra
+  antes que #69, hay que renumerar las de S1-06, S1-07 y S1-08.
+- **Conflictos entre #72 y #70** en `dominio/resultados.py`, `persistencia/bloques.py`, `persistencia/trabajos.py` y sus
+  pruebas. Ya están resueltos en la rama de integración: sirve de referencia al fusionar la segunda.
 
 ## Por qué se detuvo el lote 1 en S1-04
 
@@ -59,6 +80,9 @@ Otros PR del sprint:
 - **El registro de la ejecución se calcula al leer** (S1-12b), no al cerrar cada trabajo, para evitar carreras.
 
 ## Decisiones de los ingenieros
+
+- **Grabaciones de S1-06 (MJ, 16-dic):** MJ autorizó que un agente lanzara `make grabar` para las dos pruebas de S1-06.
+  La autorización no cubre otras historias.
 
 - **Escritura del resultado de una etapa (MJ, 15-dic):** la etapa devuelve el resultado y `cerrar` lo escribe en la
   transacción que comprueba `token_reclamo` (ADR-008 §3.7). Criterio de aceptación de S1-05 (EBI-66).
@@ -83,6 +107,11 @@ Otros PR del sprint:
   §8.3).
 
 ## Pendiente de decidir
+
+- **Evidencia ilegible en una postulación (#74).** Confirmar exige que todas las evidencias estén procesadas, y quitarlas
+  no llega hasta S5-04. Un PDF que falla al leerse deja la postulación sin poder confirmarse.
+- **Nombre de una condición de publicación (#72).** El spec de `publicar-licitacion` dice `sin_documentos_vigentes` y su
+  `design.md`, `sin_documentos`. El código usa el del spec.
 
 - **PR #59 (análisis del 15-dic, [comentario](https://github.com/hatrickmario/secopilot/pull/59#issuecomment-7750727487)):**
   1. G4 y respuestas binarias: propuesta de arreglarlo en #59 (G4 admite 2xx binarias, se quita el `application/json`
