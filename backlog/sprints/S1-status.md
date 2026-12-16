@@ -71,6 +71,16 @@ Otros PR abiertos del sprint:
   versionan durante el run, no solo en el close, para que los dos ingenieros vean el mismo estado (ADR-007 v1.8,
   §8.3).
 
+## Pendiente de decidir
+
+- **PR #59 (análisis del 15-dic, [comentario](https://github.com/hatrickmario/secopilot/pull/59#issuecomment-7750727487)):**
+  1. G4 y respuestas binarias: propuesta de arreglarlo en #59 (G4 admite 2xx binarias, se quita el `application/json`
+     falso de la descarga; `test_openapi.py` entra en el Contact set de `adjuntar-pdf`).
+  2. `ConfigS3` en `persistencia/objetos.py`: propuesta de moverla a `Config` en la próxima historia que declare
+     `config.py`.
+  3. Documento «En cola» sin trabajo si fallan el encolado y su compensación: propuesta de reconciliarlo en S1-05
+     (criterio de aceptación en EBI-66).
+
 ## Pendiente para el close
 
 - Valorar si el script de grabación de SECOP recorta campos con nombres de personas que el código no usa (#57).
