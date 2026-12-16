@@ -247,3 +247,52 @@ def test_cerrar_con_el_documento_retirado_falla_con_la_causa_de_indexacion() -> 
     cerrado = contenedor.trabajos.obtener(trabajo.id)
     assert cerrado is not None
     assert (cerrado.estado, cerrado.causa_fallo) == (EstadoTrabajo.fallido, "indexacion:documento_retirado")
+
+
+def _retirar_al_indexar(contenedor: Contenedor, documento_id: UUID) -> None:
+    """El documento se retira mientras la etapa escribe en el índice: el cierre lo detecta."""
+    indexar = contenedor.indice.indexar
+
+    def indexar_y_retirar(fragmentos: Any, *, owner_id: OwnerId) -> None:
+        indexar(fragmentos, owner_id=owner_id)
+        contenedor.documentos_empresa.eliminar(documento_id, owner_id=EMPRESA_A)
+
+    contenedor.indice.indexar = indexar_y_retirar  # type: ignore[method-assign]
+
+
+def test_un_documento_retirado_durante_la_indexacion_no_deja_fragmentos_huerfanos() -> None:
+    contenedor = Contenedor.en_memoria()
+    documento_id = _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor, etapas={"lectura"})
+    _retirar_al_indexar(contenedor, documento_id)
+
+    drenar(contenedor)
+
+    cerrado = next(t for t in _trabajos(contenedor, EMPRESA_A) if t.etapa is Etapa.indexacion)
+    assert (cerrado.estado, cerrado.causa_fallo) == (EstadoTrabajo.fallido, "indexacion:documento_retirado")
+    assert contenedor.indice.buscar("software", owner_id=EMPRESA_A).lexica == []
+
+
+def test_si_borrar_los_huerfanos_falla_el_cierre_no_se_pierde(caplog: pytest.LogCaptureFixture) -> None:
+    contenedor = Contenedor.en_memoria()
+    documento_id = _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor, etapas={"lectura"})
+    _retirar_al_indexar(contenedor, documento_id)
+
+    def roto(documento: UUID, *, owner_id: OwnerId) -> None:
+        raise RuntimeError("SINT-indice-caido")
+
+    contenedor.indice.borrar_salvo = lambda *a, **k: None  # type: ignore[method-assign]
+    contenedor.indice.borrar = roto  # type: ignore[method-assign]
+
+    assert drenar(contenedor) == 1
+    cerrado = next(t for t in _trabajos(contenedor, EMPRESA_A) if t.etapa is Etapa.indexacion)
+    assert cerrado.causa_fallo == "indexacion:documento_retirado"
+    assert "huérfanos" in caplog.text
+
+
+def test_un_documento_vigente_conserva_sus_fragmentos_tras_el_cierre() -> None:
+    contenedor = Contenedor.en_memoria()
+    _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor)
+    assert contenedor.indice.buscar("software", owner_id=EMPRESA_A).lexica

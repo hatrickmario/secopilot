@@ -8,6 +8,7 @@ conserva los fragmentos anteriores, y un trabajo reencolado por latido vencido, 
 va por `cerrar` es el recuento (`ResultadoIndexacion`), junto con el estado del trabajo.
 """
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 from secopilot.dominio.bloques import Bloque
@@ -18,6 +19,8 @@ from secopilot.servicios.etapas import EtapaFallida
 
 if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría un ciclo
     from secopilot.servicios.contenedor import Contenedor
+
+registro = logging.getLogger(__name__)
 
 PAGINA_DE_BLOQUES = 500  # bloques que se piden de una vez al repositorio
 
@@ -66,3 +69,21 @@ def etapa_indexacion(contexto: Any, trabajo: Trabajo) -> ResultadoIndexacion:
     """La función de la etapa `indexacion` que registra el `Contenedor`: `contexto.contenedor` es el de la ejecución."""
     resultado: ResultadoIndexacion = indexar_documento(contexto.contenedor, trabajo)
     return resultado
+
+
+def limpiar_si_retirado(contenedor: "Contenedor", resultado: ResultadoIndexacion) -> None:
+    """Borra del índice los fragmentos de un documento que se retiró mientras la etapa los escribía.
+
+    La llama el worker tras `cerrar`. La etapa comprueba que el documento existe antes de escribir, pero el cierre es
+    quien lo vuelve a comprobar en su transacción y, si ya no está, deja el trabajo `fallido` con
+    `indexacion:documento_retirado`; en ese caso lo escrito en medio queda huérfano. Se limpia aquí y no en la etapa
+    porque solo tras el cierre se sabe que el documento ya no está y que nadie lo va a reindexar. Si el borrado falla se
+    registra: el cierre ya está hecho y no se reintenta.
+    """
+    propietario = OwnerId(resultado.owner_id)
+    if contenedor.documentos_empresa.obtener(resultado.documento_id, owner_id=propietario) is not None:
+        return
+    try:
+        contenedor.indice.borrar(resultado.documento_id, owner_id=propietario)
+    except Exception:
+        registro.exception("No se pudieron borrar los fragmentos huérfanos del documento %s", resultado.documento_id)
