@@ -35,6 +35,7 @@ Integración (G2, del dev): la etapa `extraccion` en la cola real con `ClienteRe
 - `backend/alembic/versions/**`
 - `backend/openapi.json`
 - `backend/tests/fabricas/**`
+- `backend/src/secopilot/harness/comprobaciones_locales.py` (rutina de S1-06-extraccion)
 
 ## Contracts changed
 
