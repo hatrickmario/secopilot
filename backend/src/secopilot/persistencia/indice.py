@@ -11,7 +11,7 @@ filtro es parte de la consulta, no un paso posterior. Escribir es idempotente: e
 
 import math
 import threading
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Protocol
 from uuid import UUID
 
@@ -45,6 +45,14 @@ class IndiceFragmentos(Protocol):
 
     def borrar(self, documento_id: UUID, *, owner_id: OwnerId) -> None:
         """Quita los fragmentos del documento de ese propietario; si no hay, no hace nada."""
+        ...
+
+    def borrar_salvo(self, documento_id: UUID, conservar: Collection[UUID], *, owner_id: OwnerId) -> None:
+        """Quita los fragmentos del documento de ese propietario cuyo id no está en `conservar`.
+
+        Con `conservar` vacío equivale a `borrar`. Es lo que cierra una reindexación: primero se escriben los puntos
+        nuevos y luego se retiran los viejos, así un fallo a medias nunca deja el documento sin fragmentos.
+        """
         ...
 
     def buscar(
@@ -82,6 +90,16 @@ class IndiceFragmentosMemoria:
         with self._cerrojo:
             for identificador, (fragmento, _) in list(self._puntos.items()):
                 if fragmento.documento_id == documento_id and str(fragmento.owner_id) == str(owner_id):
+                    del self._puntos[identificador]
+
+    def borrar_salvo(self, documento_id: UUID, conservar: Collection[UUID], *, owner_id: OwnerId) -> None:
+        with self._cerrojo:
+            for identificador, (fragmento, _) in list(self._puntos.items()):
+                if (
+                    fragmento.documento_id == documento_id
+                    and str(fragmento.owner_id) == str(owner_id)
+                    and identificador not in conservar
+                ):
                     del self._puntos[identificador]
 
     def buscar(
@@ -166,14 +184,17 @@ class IndiceFragmentosQdrant:
             self._cliente.upsert(self._coleccion, points=puntos[desde : desde + LOTE], wait=True)
 
     def borrar(self, documento_id: UUID, *, owner_id: OwnerId) -> None:
+        self.borrar_salvo(documento_id, (), owner_id=owner_id)
+
+    def borrar_salvo(self, documento_id: UUID, conservar: Collection[UUID], *, owner_id: OwnerId) -> None:
         self._preparar()
         condiciones = [
             *self._condiciones(owner_id),
             models.FieldCondition(key="documento_id", match=models.MatchValue(value=str(documento_id))),
         ]
-        self._cliente.delete(
-            self._coleccion, points_selector=models.FilterSelector(filter=models.Filter(must=condiciones)), wait=True
-        )
+        excluir = [models.HasIdCondition(has_id=[str(i) for i in conservar])] if conservar else None
+        filtro = models.Filter(must=condiciones, must_not=excluir)
+        self._cliente.delete(self._coleccion, points_selector=models.FilterSelector(filter=filtro), wait=True)
 
     def buscar(
         self, texto: str, *, owner_id: OwnerId, doc_ids: Sequence[UUID | str] | None = None, limite: int = 30

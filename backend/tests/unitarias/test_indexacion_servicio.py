@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.fragmentos import ResultadoIndexacion
+from secopilot.dominio.fragmentos import Fragmento, ResultadoIndexacion
 from secopilot.dominio.trabajos import Ambito, EstadoDocumento, EstadoTrabajo, Etapa, TipoPropietario
 from secopilot.persistencia.indice import IndiceFragmentosMemoria, IndiceFragmentosQdrant
 from secopilot.servicios import indexacion
@@ -180,6 +180,47 @@ def test_si_el_embebedor_falla_en_cada_intento_el_documento_queda_indexacion_fal
     assert indexacion_.intentos == contenedor.umbrales.intentos_max
     assert documento.lectura is not None
     assert documento.lectura.fragmentos is None
+
+
+def test_si_el_embebedor_falla_al_reindexar_los_fragmentos_previos_siguen_buscables() -> None:
+    class Interruptor:
+        dimension = 4
+        roto = False
+
+        def embeber(self, textos: list[str]) -> list[list[float]]:
+            if self.roto:
+                raise RuntimeError("SINT-fallo")
+            return [[1.0, 0.0, 0.0, 0.0] for _ in textos]
+
+    embebedor = Interruptor()
+    contenedor = Contenedor.en_memoria(embebedor=embebedor)
+    _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor)
+    antes = contenedor.indice.buscar("software", owner_id=EMPRESA_A).lexica
+    assert antes
+    trabajo = next(t for t in _trabajos(contenedor, EMPRESA_A) if t.etapa is Etapa.indexacion)
+
+    embebedor.roto = True
+    with pytest.raises(RuntimeError):
+        indexacion.indexar_documento(contenedor, trabajo)
+
+    embebedor.roto = False  # buscar también embebe la consulta
+    assert contenedor.indice.buscar("software", owner_id=EMPRESA_A).lexica == antes
+
+
+def test_reindexar_quita_los_fragmentos_que_ya_no_estan_en_el_documento() -> None:
+    contenedor = Contenedor.en_memoria()
+    documento_id = _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor)
+    viejo = Fragmento(uuid4(), TipoPropietario.empresa, EMPRESA_A, documento_id, 9, 0, "texto obsoleto de software")
+    contenedor.indice.indexar([viejo], owner_id=EMPRESA_A)
+    trabajo = next(t for t in _trabajos(contenedor, EMPRESA_A) if t.etapa is Etapa.indexacion)
+
+    indexacion.indexar_documento(contenedor, trabajo)
+
+    ids = {h.id for h in contenedor.indice.buscar("software", owner_id=EMPRESA_A).lexica}
+    assert str(viejo.id) not in ids
+    assert ids
 
 
 def test_el_contrato_del_documento_lleva_los_fragmentos() -> None:

@@ -2,8 +2,9 @@
 
 Solo existe en el ámbito `repositorio` y va después de `lectura`. Decisión de ADR-008 §3.7 para un índice que no es
 MariaDB: la escritura en Qdrant va en la etapa y no en `cerrar`, porque no cabe en la transacción del token. Es segura
-porque es idempotente: los ids salen de `dominio.fragmentos.trocear` y la etapa borra los fragmentos del documento antes
-de escribirlos, así que un trabajo reencolado por latido vencido, o repetido tras un fallo, deja el mismo índice. Lo que sí
+porque es idempotente: los ids salen de `dominio.fragmentos.trocear`. La etapa escribe (upsert) los fragmentos nuevos y
+solo después borra los del documento que ya no están en el conjunto nuevo: si el embebedor o el índice fallan, el documento
+conserva los fragmentos anteriores, y un trabajo reencolado por latido vencido, o repetido tras un fallo, deja el mismo índice. Lo que sí
 va por `cerrar` es el recuento (`ResultadoIndexacion`), junto con el estado del trabajo.
 """
 
@@ -50,8 +51,8 @@ def indexar_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoIn
         tipo_propietario=trabajo.tipo_propietario,
         owner_id=propietario,
     )
-    contenedor.indice.borrar(documento_id, owner_id=propietario)
-    contenedor.indice.indexar(fragmentos, owner_id=propietario)
+    contenedor.indice.indexar(fragmentos, owner_id=propietario)  # primero lo nuevo: si falla, lo previo sigue buscable
+    contenedor.indice.borrar_salvo(documento_id, {f.id for f in fragmentos}, owner_id=propietario)
     return ResultadoIndexacion(
         tipo_propietario=trabajo.tipo_propietario,
         owner_id=propietario,
