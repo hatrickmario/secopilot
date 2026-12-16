@@ -4,8 +4,14 @@ Fuera de una tabla un bloque es una línea de texto (palabras agrupadas por `top
 tabla con bordes, una fila (celdas unidas con ` | `). Los bloques de una página van mezclados, de arriba abajo y, a
 igualdad de `top`, de izquierda a derecha. Una página sin ningún carácter imprimible `requiere_ocr` y no tiene bloques.
 Las cajas están en puntos PDF con el origen arriba a la izquierda: `y0` es el `top` y `y1` el `bottom`.
+
+El texto girado se lee como se vería al girar la hoja. Las filas de una tabla son siempre las de la página tal como se ve,
+aunque el texto de sus celdas vaya en vertical (la matriz de riesgos de un pliego tiene una fila por riesgo). Las cajas
+son las de la página sin girar.
 """
 
+from collections import Counter
+from copy import copy
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any, Literal
@@ -14,7 +20,9 @@ import pdfplumber
 from pdfminer.pdfdocument import PDFPasswordIncorrect
 from pdfminer.pdfparser import PDFSyntaxError
 from pdfminer.psparser import PSException
+from pdfplumber.page import Page
 from pdfplumber.utils.exceptions import PdfminerException
+from pdfplumber.utils.text import extract_text
 
 TOLERANCIA_LINEA_PT = 3.0
 SEPARADOR_CELDAS = " | "
@@ -76,13 +84,50 @@ def _normalizar(texto: str | None) -> str:
 
 
 def _tiene_texto(pagina: Any) -> bool:
-    return any(c["text"].strip() and c["text"].isprintable() for c in pagina.chars)
+    return any(_imprimible(c) for c in pagina.chars)
 
 
-def _dentro(palabra: dict[str, Any], cajas: list[tuple[float, float, float, float]]) -> bool:
+def _imprimible(caracter: dict[str, Any]) -> bool:
+    return bool(caracter["text"].strip()) and caracter["text"].isprintable()
+
+
+def _giro(caracter: dict[str, Any]) -> int:
+    """Grados (0, 90, 180 o 270) que hay que girar la hoja a la derecha para leer el carácter."""
+    a, b = caracter["matrix"][:2]  # hacia dónde avanza el texto, con `b` hacia arriba
+    if abs(b) > abs(a):
+        return 90 if b > 0 else 270
+    return 0 if a >= 0 else 180
+
+
+def _derecho(objeto: dict[str, Any]) -> bool:
+    return objeto["object_type"] != "char" or _giro(objeto) == 0
+
+
+def _girar_pagina(pagina: Any, giro: int) -> Any:
+    """La misma página vista al girar la hoja `giro` grados a la derecha."""
+    if giro == 0:
+        return pagina
+    objeto = copy(pagina.page_obj)
+    objeto.rotate = (pagina.rotation + giro) % 360
+    objeto.attrs = {**pagina.page_obj.attrs, "Rotate": objeto.rotate}
+    return Page(pagina.pdf, objeto, pagina.page_number)
+
+
+def _girar_caja(caja: Caja, giro: int, ancho: float, alto: float) -> Caja:
+    """La caja de una hoja de `ancho` por `alto` después de girar la hoja `giro` grados a la derecha."""
+    if giro == 90:
+        return Caja(alto - caja.y1, caja.x0, alto - caja.y0, caja.x1)
+    if giro == 180:
+        return Caja(ancho - caja.x1, alto - caja.y1, ancho - caja.x0, alto - caja.y0)
+    if giro == 270:
+        return Caja(caja.y0, ancho - caja.x1, caja.y1, ancho - caja.x0)
+    return caja
+
+
+def _dentro(palabra: dict[str, Any], cajas: list[Caja]) -> bool:
     centro_x = (palabra["x0"] + palabra["x1"]) / 2
     centro_y = (palabra["top"] + palabra["bottom"]) / 2
-    return any(x0 <= centro_x <= x1 and top <= centro_y <= bottom for x0, top, x1, bottom in cajas)
+    return any(c.x0 <= centro_x <= c.x1 and c.y0 <= centro_y <= c.y1 for c in cajas)
 
 
 def _lineas(palabras: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
@@ -96,9 +141,27 @@ def _lineas(palabras: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return lineas
 
 
-def _bloques_de_texto(pagina: Any, tablas: list[Any]) -> list[tuple[str, Caja, TipoBloque]]:
-    cajas = [tuple(t.bbox) for t in tablas]
-    palabras = [w for w in pagina.extract_words() if not _dentro(w, cajas)]
+@dataclass(frozen=True)
+class _Vista:
+    """La página girada `giro` grados a la derecha, con solo el texto que así queda derecho."""
+
+    derecha: Any
+    giro: int
+
+    def desde_pagina(self, caja: Caja) -> Caja:
+        ancho, alto = self.derecha.width, self.derecha.height
+        if self.giro % 180:  # la página sin girar tiene los lados cambiados
+            ancho, alto = alto, ancho
+        return _girar_caja(caja, self.giro, ancho, alto)
+
+    def a_pagina(self, caja: Caja) -> Caja:
+        return _girar_caja(caja, -self.giro % 360, self.derecha.width, self.derecha.height)
+
+
+def _bloques_de_texto(vista: _Vista, tablas: list[Any]) -> list[tuple[str, Caja, TipoBloque]]:
+    """Las líneas de la vista que quedan fuera de las tablas, con su caja en la página sin girar."""
+    cajas = [vista.desde_pagina(Caja(*t.bbox)) for t in tablas]
+    palabras = [w for w in vista.derecha.extract_words() if not _dentro(w, cajas)]
     resultado: list[tuple[str, Caja, TipoBloque]] = []
     for linea in _lineas(palabras):
         ordenada = sorted(linea, key=lambda w: w["x0"])
@@ -108,19 +171,34 @@ def _bloques_de_texto(pagina: Any, tablas: list[Any]) -> list[tuple[str, Caja, T
             max(w["x1"] for w in ordenada),
             max(w["bottom"] for w in ordenada),
         )
-        resultado.append((" ".join(w["text"] for w in ordenada), caja, "texto"))
+        resultado.append((" ".join(w["text"] for w in ordenada), vista.a_pagina(caja), "texto"))
     return resultado
 
 
-def _filas_de_tabla(tablas: list[Any]) -> list[tuple[str, Caja, TipoBloque]]:
+def _en_celda(caracter: dict[str, Any], celda: Caja) -> bool:
+    """Como pdfplumber: el centro del carácter, sin contar los bordes derecho e inferior (son de la celda vecina)."""
+    centro_x = (caracter["x0"] + caracter["x1"]) / 2
+    centro_y = (caracter["top"] + caracter["bottom"]) / 2
+    return bool(celda.x0 <= centro_x < celda.x1 and celda.y0 <= centro_y < celda.y1)
+
+
+def _texto_de_celda(celda: Caja, vistas: list[_Vista]) -> str:
+    """El texto de una celda; si lo tiene en varias direcciones, primero el de la más usada en la página."""
+    textos = []
+    for vista in vistas:
+        propia = vista.desde_pagina(celda)
+        textos.append(extract_text([c for c in vista.derecha.chars if _en_celda(c, propia)]))
+    return _normalizar(" ".join(textos))
+
+
+def _filas_de_tabla(vistas: list[_Vista], tablas: list[Any]) -> list[tuple[str, Caja, TipoBloque]]:
     resultado: list[tuple[str, Caja, TipoBloque]] = []
     for tabla in tablas:
-        for fila, celdas in zip(tabla.rows, tabla.extract(), strict=True):
-            textos = [_normalizar(c) for c in celdas]
+        for fila in tabla.rows:
+            textos = ["" if celda is None else _texto_de_celda(Caja(*celda), vistas) for celda in fila.cells]
             if not any(textos):
                 continue
-            x0, top, x1, bottom = fila.bbox
-            resultado.append((SEPARADOR_CELDAS.join(textos), Caja(x0, top, x1, bottom), "fila_tabla"))
+            resultado.append((SEPARADOR_CELDAS.join(textos), Caja(*fila.bbox), "fila_tabla"))
     return resultado
 
 
@@ -128,10 +206,21 @@ def _leer_pagina(pagina: Any) -> Pagina:
     numero = int(pagina.page_number)
     if not _tiene_texto(pagina):
         return Pagina(numero, True, [])
+    giros = [giro for giro, _ in Counter(_giro(c) for c in pagina.chars if _imprimible(c)).most_common()]
+    vistas = [_Vista(_girar_pagina(pagina, giro).filter(_derecho), giro) for giro in giros]
     tablas = pagina.find_tables(AJUSTES_TABLA)
-    encontrados = _bloques_de_texto(pagina, tablas) + _filas_de_tabla(tablas)
-    encontrados.sort(key=lambda b: (b[1].y0, b[1].x0))
-    bloques = [Bloque(texto, numero, caja, tipo, orden) for orden, (texto, caja, tipo) in enumerate(encontrados)]
+    encontrados = [b for vista in vistas for b in _bloques_de_texto(vista, tablas)] + _filas_de_tabla(vistas, tablas)
+    # Una página entera de texto girado se ordena como se lee; con tablas, como se ve, que es como van sus filas.
+    orden_de = _Vista(pagina, 0) if tablas else vistas[0]
+
+    def posicion(bloque: tuple[str, Caja, TipoBloque]) -> tuple[float, float]:
+        caja = orden_de.desde_pagina(bloque[1])
+        return caja.y0, caja.x0
+
+    bloques = [
+        Bloque(texto, numero, caja, tipo, orden)
+        for orden, (texto, caja, tipo) in enumerate(sorted(encontrados, key=posicion))
+    ]
     return Pagina(numero, False, bloques)
 
 
