@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import BinaryIO
 from uuid import UUID, uuid4
 
-from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura
+from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO, Bloque, ResultadoLectura, ResumenLectura
 from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.documentos import Documento, DocumentoExistente, exigir_clave_propia
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
@@ -121,6 +121,8 @@ class AlmacenTrabajosMemoria:
         self._cerrojo = threading.RLock()
         self._trabajos: dict[UUID, Trabajo] = {}  # los diccionarios conservan el orden de inserción
         self._por_huella: dict[str, UUID] = {}
+        # El `Contenedor` lo asigna. Sin él no se comprueba que el documento exista (la tabla real sí lo exige por FK).
+        self.documentos: DocumentoRepositorioMemoria | None = None
 
     def _ahora(self) -> datetime:
         return hora_utc_sin_zona(self._reloj())
@@ -223,6 +225,16 @@ class AlmacenTrabajosMemoria:
                 or trabajo.token_reclamo != token_reclamo
             ):
                 return False
+            if resultado is not None and estado is EstadoTrabajo.hecho and self._retirado(resultado):
+                self._trabajos[trabajo_id] = replace(
+                    trabajo,
+                    estado=EstadoTrabajo.fallido,
+                    causa_fallo=CAUSA_DOCUMENTO_RETIRADO,
+                    token_reclamo=None,
+                    latido=None,
+                    actualizado_en=self._ahora(),
+                )
+                return True
             self._trabajos[trabajo_id] = replace(
                 trabajo, estado=estado, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=self._ahora()
             )
@@ -231,6 +243,9 @@ class AlmacenTrabajosMemoria:
             if resultado is not None and estado is EstadoTrabajo.hecho:
                 self.bloques.reemplazar(resultado)
             return True
+
+    def _retirado(self, resultado: ResultadoLectura) -> bool:
+        return self.documentos is not None and not self.documentos.existe(resultado.documento_id, resultado.owner_id)
 
     def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
         with self._cerrojo:
@@ -392,6 +407,10 @@ class DocumentoRepositorioMemoria:
             ):
                 raise DocumentoExistente(documento.huella_sha256)
             self._documentos.append((owner_id, documento))
+
+    def existe(self, documento_id: UUID, owner_id: OwnerId) -> bool:
+        with self._cerrojo:
+            return any(dueno == owner_id and x.id == documento_id for dueno, x in self._documentos)
 
     def obtener(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> Documento | None:
         return next((x for x in self.listar(licitacion_id, owner_id=owner_id) if x.id == documento_id), None)

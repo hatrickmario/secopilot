@@ -245,3 +245,29 @@ def test_borrar_el_documento_borra_sus_bloques(fabrica_cola: sessionmaker[Sessio
     contenedor.documentos.eliminar(documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
 
     assert _filas(fabrica_cola, documento_id) == (0, 0)
+
+
+def test_un_documento_retirado_mientras_se_lee_cierra_el_trabajo_fallido_y_drenar_sigue(
+    fabrica_cola: sessionmaker[Session],
+) -> None:
+    contenedor = _contenedor(fabrica_cola, Reloj())
+    licitacion_id = _licitacion(contenedor)
+    retirado, otro = _adjuntar(
+        contenedor, licitacion_id, ("SINT-r.pdf", pliego_sint(2)), ("SINT-o.pdf", pliego_sint(3))
+    )
+
+    def retira_al_leer(ctx: Contexto, trabajo: Trabajo) -> ResultadoLectura:
+        resultado = etapa_lectura(ctx, trabajo)
+        if trabajo.unidad_id == retirado:  # se borra entre reclamar y cerrar
+            ctx.contenedor.documentos.eliminar(retirado, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
+        return resultado
+
+    registrar_etapa(contenedor.etapas, "lectura", retira_al_leer)
+
+    assert drenar(contenedor) == 2
+
+    (trabajo_retirado,) = [t for t in _todos(contenedor, licitacion_id) if t.unidad_id == retirado]
+    assert trabajo_retirado.estado is EstadoTrabajo.fallido
+    assert trabajo_retirado.causa_fallo == "lectura:documento_retirado"
+    assert _filas(fabrica_cola, retirado) == (0, 0)
+    assert _filas(fabrica_cola, otro)[0] > 0

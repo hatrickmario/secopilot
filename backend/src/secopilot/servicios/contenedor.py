@@ -117,6 +117,10 @@ class Contenedor:
         self.catalogo = CatalogoPublicado(licitaciones)
         self.cliente_secop = cliente_secop
         self.documentos: RepositorioDocumentos = documentos or DocumentoRepositorioMemoria()
+        if isinstance(almacen_trabajos, AlmacenTrabajosMemoria) and isinstance(
+            self.documentos, DocumentoRepositorioMemoria
+        ):
+            almacen_trabajos.documentos = self.documentos  # `cerrar` comprueba que el documento sigue ahí, como la FK
         self.bloques: RepositorioBloques = self._bloques_de(almacen_trabajos, bloques)
         self.objetos: AlmacenObjetos = objetos or AlmacenObjetosMemoria()
         self.ejecuciones: AlmacenEjecuciones = ejecuciones or AlmacenEjecucionesMemoria()

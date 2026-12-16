@@ -7,6 +7,8 @@ from uuid import UUID
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import TipoPropietario
 
+CAUSA_DOCUMENTO_RETIRADO = "lectura:documento_retirado"
+
 
 class TipoBloque(StrEnum):
     """Una línea de texto o una fila de tabla (valores del contrato de la API)."""
