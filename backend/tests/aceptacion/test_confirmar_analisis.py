@@ -203,7 +203,7 @@ def _espia(contenedor: Any, preparada: Preparada, *, falla: Exception | None = N
             if falla is not None:
                 raise falla
             if str(requisito.requisito_id) != preparada.existencia_id:
-                raise modelo.FalloModelo("sin_valoracion")
+                raise modelo.FalloModelo("sin_valoracion", prompt_id="-", huella="-")
             return valoracion.Valoracion(
                 estado=cumplimiento.EstadoCumplimiento.cumple,
                 explicacion="SINT el certificado acredita la existencia",
