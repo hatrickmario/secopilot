@@ -34,11 +34,18 @@ HITL-2: las aceptan los ingenieros.
 
 ## Gate 2 del PR 79 (16-dic)
 
-Las revisiones encontraron fallos en la primera versión del lector, ya corregidos en el mismo PR. Estas mejoras no bloquean:
+Las revisiones encontraron fallos en la primera versión del lector, ya corregidos en el mismo PR. Estas mejoras no bloquean.
+El análisis está en un [comentario del PR](https://github.com/hatrickmario/secopilot/pull/79#issuecomment-7789044867), y MJ aceptó
+sus recomendaciones el 16-dic.
+
+MJ midió los límites en el pliego de la demo (68 páginas): texto girado en la 54 y la 55, y ninguna página con texto en
+diagonal, en espejo o con una tabla entera girada. Falta medir los demás pliegos.
+
 
 | # | Origen | Hallazgo | Evidencia | Propuesta |
 |---|---|---|---|---|
 | 12 | S1-05 | El lector ya trata el texto girado, pero ni la spec ni la respuesta 2 de `design.md` lo dicen. Solo lo protegen pruebas unitarias | Tareas 1.8 y 1.9 de `leer-pdf` | Añadir el escenario y ajustar el diseño al cerrar el change |
-| 13 | S1-05 | Una tabla entera girada en una hoja sin `/Rotate` se lee por columnas. Ya pasaba antes | Revisión de código | Tenerlo en cuenta en [EBI-135](https://linear.app/ebis-lab/issue/EBI-135) |
-| 14 | S1-05 | Una marca de agua en diagonal mete letras sueltas en las líneas y celdas que cruza, y una cita literal puede no verificarse. Ya pasaba antes | Revisión de código, con PDF sintéticos | Apartar el texto claramente oblicuo si aparece en pliegos reales |
+| 13 | S1-05 | Una tabla entera girada en una hoja sin `/Rotate` se lee por columnas. Ya pasaba antes | Revisión de código | Resolverlo en [EBI-135](https://linear.app/ebis-lab/issue/EBI-135), después de medir los demás pliegos. En la demo no aparece |
+| 14 | S1-05 | Una marca de agua en diagonal mete letras sueltas en las líneas y celdas que cruza, y una cita literal puede no verificarse. Ya pasaba antes | Revisión de código, con PDF sintéticos | En la demo no aparece. Si aparece en otro pliego, PR aparte que ponga el texto oblicuo en sus propios bloques, antes de S2-11 |
 | 15 | S1-05 | Dos sellos girados de varias líneas, alineados en un mismo margen, se mezclan línea a línea | Revisión de pruebas | Aceptado como límite: separarlos rompería las listas giradas de etiqueta y valor |
+| 16 | S1-05, S2-08 | Un documento ya leído no se puede volver a leer: subir el mismo archivo da `duplicado`, y S2-08 solo repite la extracción | Revisión del PR 79, punto 3 | «Reextraer» también relee el documento. Aceptado por MJ y anotado en [EBI-84](https://linear.app/ebis-lab/issue/EBI-84) y, para los documentos de empresa, en [EBI-24](https://linear.app/ebis-lab/issue/EBI-24) |
