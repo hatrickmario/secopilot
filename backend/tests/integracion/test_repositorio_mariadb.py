@@ -141,14 +141,16 @@ def test_dos_empresas_no_se_ven_ni_en_la_base_ni_en_s3(fabrica_cola: sessionmake
 def test_la_lectura_del_repositorio_escribe_el_resumen_solo_para_su_empresa(
     fabrica_cola: sessionmaker[Session],
 ) -> None:
+    # La base de la cola no se revierte entre pruebas: empresas propias para no chocar con las huellas de otra prueba.
+    empresa_a, empresa_b = OwnerId(uuid4()), OwnerId(uuid4())
     contenedor = _contenedor(fabrica_cola)
-    de_a = _subir(contenedor, EMPRESA_A, certificado_experiencia_sint_a(), "SINT-experiencia.pdf")
-    de_b = _subir(contenedor, EMPRESA_B, certificado_existencia_sint_a(), "SINT-existencia.pdf")
+    de_a = _subir(contenedor, empresa_a, certificado_experiencia_sint_a(), "SINT-experiencia.pdf")
+    de_b = _subir(contenedor, empresa_b, certificado_existencia_sint_a(), "SINT-existencia.pdf")
 
     assert drenar(contenedor) >= 2
 
-    (a,) = listar_documentos(contenedor, owner_id=EMPRESA_A)
-    (b,) = listar_documentos(contenedor, owner_id=EMPRESA_B)
+    (a,) = listar_documentos(contenedor, owner_id=empresa_a)
+    (b,) = listar_documentos(contenedor, owner_id=empresa_b)
     assert (a.documento.id, a.estado) == (de_a, EstadoDocumento.procesado)
     assert a.lectura is not None
     assert (a.lectura.paginas, a.lectura.paginas_requieren_ocr) == (3, (2,))
