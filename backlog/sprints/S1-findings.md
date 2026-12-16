@@ -20,7 +20,7 @@ HITL-2: las aceptan los ingenieros.
 
 | # | Origen | Hallazgo | Evidencia | Propuesta |
 |---|---|---|---|---|
-| 1 | S1-05, S1-06 | El lector guardaba al revés el texto girado, y el modelo rechazó la página 55 (`modelo:rechazo`). Con el lector corregido no hubo rechazo | Páginas 54 y 55 (matriz de riesgos); #79 | Corregido en #79, pendiente de HITL-4 |
+| 1 | S1-05, S1-06 | El lector guardaba al revés el texto girado, y el modelo rechazó la página 55 (`modelo:rechazo`). Con el lector corregido no hubo rechazo | Páginas 54 y 55 (matriz de riesgos); #79 | Corregido en #79, fusionado el 16-dic |
 | 2 | S1-05 | La extracción recibe las filas de una tabla sin saber qué encabezado toca a cada celda. La tabla que sigue en otra página pierde el encabezado, y las tablas del PDF traen columnas vacías y encabezados partidos. S2-04 lo resuelve solo para las tablas leídas por OCR | Páginas 54 y 55 | Historia nueva en el Sprint 2: normalizar también las tablas con texto nativo. Quitar columnas vacías, unir encabezados, buscarlos en los cuatro bordes, heredarlos en la página siguiente y entregar pares «encabezado: valor». Si no se reconocen, «Lectura deficiente». [EBI-135](https://linear.app/ebis-lab/issue/EBI-135), en Triage |
 | 3 | S1-06 | Los criterios de desempate salen como `criterio_ponderable`, pero no dan puntos y ninguno de los cuatro tipos les encaja. El PRD (§2) ya los deja sin valorar, con sus documentos en la lista de tareas de la oferta | 13 de los 31 «ponderable» y «jurídica» (páginas 30, 32, 34 y 35) | Separar el desempate con un tipo o una marca propia (nota de MJ). Cambia PRD §5.1 y el contrato de `Requisito`. [EBI-136](https://linear.app/ebis-lab/issue/EBI-136), en Triage |
 | 4 | S1-06 | Las obligaciones del contratista (cobrar, firmar actas) salen como requisitos del proponente. El prompt pide solo lo exigido «al proponente»; el PRD §5.2 las contempla como «No valorable», por compromiso de ejecución | 4 de 20 en la muestra (páginas 37, 38 y 53) | Decidir antes de anotar el gold si se descartan o se extraen como «No valorable». Excluir las minutas informativas. [EBI-136](https://linear.app/ebis-lab/issue/EBI-136), en Triage |
@@ -49,3 +49,19 @@ diagonal, en espejo o con una tabla entera girada. Falta medir los demás pliego
 | 14 | S1-05 | Una marca de agua en diagonal mete letras sueltas en las líneas y celdas que cruza, y una cita literal puede no verificarse. Ya pasaba antes | Revisión de código, con PDF sintéticos | En la demo no aparece. Poner el texto oblicuo en sus propios bloques, antes de S2-11. [EBI-140](https://linear.app/ebis-lab/issue/EBI-140), en Triage |
 | 15 | S1-05 | Dos sellos girados de varias líneas, alineados en un mismo margen, se mezclan línea a línea | Revisión de pruebas | Aceptado como límite: separarlos rompería las listas giradas de etiqueta y valor |
 | 16 | S1-05, S2-08 | Un documento ya leído no se puede volver a leer: subir el mismo archivo da `duplicado`, y S2-08 solo repite la extracción | Revisión del PR 79, punto 3 | «Reextraer» también relee el documento. Aceptado por MJ y anotado en [EBI-84](https://linear.app/ebis-lab/issue/EBI-84) y, para los documentos de empresa, en [EBI-24](https://linear.app/ebis-lab/issue/EBI-24) |
+
+## Gate 2 del PR 69 (16-dic)
+
+Las revisiones encontraron un fallo, ya corregido en el mismo PR: la cita se buscaba en la página que decía el modelo, no en la
+que se le envió, y un requisito podía guardarse con una página equivocada. Estas mejoras no bloquean.
+
+| # | Origen | Hallazgo | Evidencia | Propuesta |
+|---|---|---|---|---|
+| 17 | S1-06 | Un corte pasajero del modelo deja el documento en `extraccion_fallida`, y todavía no hay una acción para reintentarlo | Revisión de código; `design.md`, respuesta 6 | Igual que el hallazgo 10, con la causa `modelo:api`. Decidir si un fallo pasajero vuelve a la cola o basta con «Reextraer» ([EBI-84](https://linear.app/ebis-lab/issue/EBI-84)) |
+| 18 | S1-06 | Los documentos leídos antes de S1-06 no se extraen solos: siguen en `procesado`, sin requisitos | Revisión de código | En local, retirarlos y volver a adjuntarlos. Desde EBI-84, «Reextraer» |
+| 19 | S1-06 | `design.md` no recoge las barras sueltas de las tablas, la tabla `extracciones`, los requisitos repetidos ni que la página citada debe ser la enviada | Revisión de diseño | Llevarlo a `design.md` o a la spec al cerrar el change |
+| 20 | S1-06, S1-08 | `normalizar` alimenta también la huella del requisito. Cuando S1-08 guarde decisiones por huella, cambiarla dejaría huérfanas las decisiones ya tomadas | Revisión de diseño | Dejar escrito que, desde S1-08, tocar `normalizar` exige migrar las huellas |
+| 21 | S1-16, S1-06 | `SECOPILOT_MODELO` no tiene efecto: la extracción usa siempre el modelo por defecto | Revisión de código. Ya pasaba antes | Usar el valor configurado o quitar la variable |
+| 22 | S1-06 | `S1-06-extraccion` divide el tiempo y los tokens de toda la licitación entre las páginas de un solo documento | Revisión de código | Con más de un documento, rotular esas cifras como totales. La medida del 16-dic debe leerse con esta salvedad si el borrador tenía más de uno |
+| 23 | S1-06, S1-07 | `registrar_etapa` no deja indicar la versión del prompt | Revisión de diseño | Añadir el parámetro, como tarde cuando otra etapa con modelo se registre por ahí |
+| 24 | S1-06 | Ninguna prueba distingue, en el evento de descarte, la página enviada de la que dijo el modelo. La prueba de aceptación tampoco cubre la cita de otra página, que sí está en las unitarias | Revisión de pruebas | Añadir los dos casos y decir en ADR-009 que el evento lleva la página enviada. El de aceptación es del rol tester |
