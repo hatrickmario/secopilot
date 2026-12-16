@@ -2,10 +2,10 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-15, noche, por MJ (sesión de Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-16, madrugada, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: aprobar #60 (HITL-3, `hitl-approved`) para que G0 vuelva a verde en #59 (S1-04); después revisar y
-fusionar #59.
+Próxima acción: decidir los tres puntos de «Pendiente de decidir» (#59 ya fusionado) y lanzar la fila S1-04 de
+`make comprobar-local`. Después, S1-05 (HITL-4), con los criterios de aceptación añadidos en EBI-66.
 
 ## Historias
 
@@ -18,7 +18,7 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 3 | S1-12a · EBI-100 · Cola, worker y avance | merged | #56 | — |
 | 1 | 4 | S1-03 · EBI-43 · Borrador desde SECOP II | merged | #57 | — |
 | 1 | 5 | S1-12b · EBI-133 · Registro y trazas | merged | #58 | G6 pendiente: `make humo` y `make humo-observabilidad` en la máquina del ingeniero |
-| 1 | 6 | S1-04 · EBI-44 · Adjuntar PDF | blocked | #59 | G0 en rojo hasta que se fusione #60 (HITL-3). Después, fila S1-04 de `make comprobar-local` |
+| 1 | 6 | S1-04 · EBI-44 · Adjuntar PDF | merged | #59 | Fila S1-04 de `make comprobar-local` |
 | 1 | 7 | S1-05 · EBI-66 · Leer PDF | todo | — | HITL-4 |
 | 1 | 8 | S1-06 · EBI-69 · Extraer requisitos | todo | — | HITL-4 y `make grabar` |
 | 1 | 9 | S1-07 · EBI-72 · Validación por agente | todo | — | HITL-4 y `make grabar` |
@@ -32,11 +32,12 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | todo | — | Empieza con S1-11b fusionada |
 | 3 | 1 | S1-14 · EBI-114 · Harness v0 | todo | — | Empieza con S1-04, S1-07 y S1-12b fusionadas |
 
-Otros PR abiertos del sprint:
+Otros PR del sprint:
 
-| PR | Qué es | Qué necesita de una persona |
+| PR | Qué es | Estado |
 |---|---|---|
-| #60 | `factory/humo-import-pliego`: `tools/humo.py` importa la fábrica de PDF sin `type: ignore` | HITL-3: revisión y `hitl-approved` (falla `protected-diff` hasta entonces) |
+| #60 | `factory/humo-import-pliego`: `tools/humo.py` importa la fábrica de PDF sin `type: ignore` | merged (devolvió G0 a verde en #59) |
+| #62 | `factory/estado-sprint-en-repo`: estado del sprint versionado en el repo | merged |
 
 ## Por qué se detuvo el lote 1 en S1-04
 
