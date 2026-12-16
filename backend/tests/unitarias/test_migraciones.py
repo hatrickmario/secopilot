@@ -215,3 +215,28 @@ def test_bloques_tiene_texto_largo_y_se_borra_con_su_documento() -> None:
     assert "texto MEDIUMTEXT NOT NULL" in ddl
     assert ddl.count("FOREIGN KEY(documento_id) REFERENCES documentos (id) ON DELETE CASCADE") == 2
     assert "CONSTRAINT uq_bloques_documento_pagina_orden UNIQUE (documento_id, pagina, orden)" in ddl
+
+
+def test_documentos_de_empresa_licitacion_nula_ambito_generado_e_indice_unico_nuevo() -> None:
+    ddl = _ddl("0006:0007")
+
+    assert "CREATE INDEX ix_documentos_licitacion ON documentos (licitacion_id)" in ddl
+    assert ddl.index("CREATE INDEX ix_documentos_licitacion") < ddl.index("DROP INDEX uq_documentos_licitacion_huella")
+    assert "MODIFY licitacion_id UUID NULL" in ddl
+    assert "ambito_id UUID GENERATED ALWAYS AS (coalesce(licitacion_id, owner_id)) STORED" in ddl
+    assert "STORED NOT NULL" not in ddl  # MariaDB no admite NOT NULL en una columna generada (error 1064)
+    assert "CONSTRAINT uq_documentos_ambito_huella UNIQUE (tipo_propietario, ambito_id, huella_sha256)" in ddl
+
+
+def test_bajar_documentos_de_empresa_borra_los_de_empresa_y_restaura_la_unicidad_por_licitacion() -> None:
+    ddl = _ddl("0007:0006", bajar=True)
+
+    assert ddl.index("DELETE FROM trabajos WHERE ambito = 'repositorio'") < ddl.index(
+        "DELETE FROM documentos WHERE licitacion_id IS NULL"
+    )
+    assert ddl.index("DELETE FROM documentos WHERE licitacion_id IS NULL") < ddl.index(
+        "MODIFY licitacion_id UUID NOT NULL"
+    )
+    assert "DROP COLUMN ambito_id" in ddl
+    assert "CONSTRAINT uq_documentos_licitacion_huella UNIQUE (licitacion_id, huella_sha256)" in ddl
+    assert ddl.index("CONSTRAINT uq_documentos_licitacion_huella") < ddl.index("DROP INDEX ix_documentos_licitacion")

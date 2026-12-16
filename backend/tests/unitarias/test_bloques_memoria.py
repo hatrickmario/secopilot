@@ -1,14 +1,16 @@
 """Bloques en memoria: el resultado de la lectura se escribe en `cerrar`, con la comprobación del token (EBI-66)."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
+from secopilot.dominio.documentos import DocumentoEmpresa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario
 from secopilot.servicios.memoria import (
     AlmacenTrabajosMemoria,
     BloqueRepositorioMemoria,
+    DocumentoEmpresaRepositorioMemoria,
     DocumentoRepositorioMemoria,
 )
 from tests.unitarias.test_almacen_trabajos_memoria import AMBITO_ID, Reloj
@@ -167,3 +169,54 @@ def test_si_el_documento_se_retiro_se_cierra_fallido_sin_escribir_nada() -> None
     )
     assert _listar(bloques) == ([], 0)
     assert bloques.resumen(DOCUMENTO, ambito_id=AMBITO_ID, owner_id=OWNER_ADMINISTRACION) is None
+
+
+def _resultado_de_empresa(*bloques: Bloque) -> ResultadoLectura:
+    return ResultadoLectura(TipoPropietario.empresa, EMPRESA, EMPRESA, DOCUMENTO, ResumenLectura(3, ()), bloques)
+
+
+def _reclamar_de_empresa(almacen: AlmacenTrabajosMemoria) -> tuple[UUID, UUID]:
+    almacen.encolar(
+        NuevoTrabajo(TipoPropietario.empresa, EMPRESA, Ambito.repositorio, EMPRESA, Etapa.lectura, DOCUMENTO)
+    )
+    trabajo = almacen.reclamar({Etapa.lectura})
+    assert trabajo is not None
+    assert trabajo.token_reclamo is not None
+    return trabajo.id, trabajo.token_reclamo
+
+
+def _montar_empresa(con_documento: bool) -> tuple[AlmacenTrabajosMemoria, BloqueRepositorioMemoria]:
+    almacen, bloques, _ = _montar()
+    almacen.documentos = DocumentoRepositorioMemoria()  # el documento no es de una licitación
+    empresa = DocumentoEmpresaRepositorioMemoria()
+    if con_documento:
+        empresa.crear(
+            DocumentoEmpresa(DOCUMENTO, "SINT-certificado.pdf", "a" * 64, 10, datetime(2026, 12, 16, tzinfo=UTC)),
+            owner_id=EMPRESA,
+        )
+    almacen.documentos_empresa = empresa
+    return almacen, bloques
+
+
+def test_un_documento_de_empresa_que_sigue_en_su_repositorio_no_cuenta_como_retirado() -> None:
+    almacen, bloques = _montar_empresa(con_documento=True)
+    trabajo_id, token = _reclamar_de_empresa(almacen)
+
+    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado_de_empresa(_bloque(1, 0)))
+
+    trabajo = almacen.obtener(trabajo_id)
+    assert trabajo is not None
+    assert trabajo.estado is EstadoTrabajo.hecho
+    assert bloques.listar(DOCUMENTO, ambito_id=EMPRESA, owner_id=EMPRESA, limite=50)[1] == 1
+
+
+def test_un_documento_de_empresa_retirado_antes_de_cerrar_falla_sin_bloques() -> None:
+    almacen, bloques = _montar_empresa(con_documento=False)
+    trabajo_id, token = _reclamar_de_empresa(almacen)
+
+    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado_de_empresa(_bloque(1, 0)))
+
+    trabajo = almacen.obtener(trabajo_id)
+    assert trabajo is not None
+    assert (trabajo.estado, trabajo.causa_fallo) == (EstadoTrabajo.fallido, "lectura:documento_retirado")
+    assert bloques.listar(DOCUMENTO, ambito_id=EMPRESA, owner_id=EMPRESA, limite=50) == ([], 0)

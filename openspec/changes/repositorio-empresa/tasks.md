@@ -1,10 +1,10 @@
 ## 1. Tareas
 
-- [ ] 1.0 Migración: `documentos` con `tipo_propietario`, `owner_id`, `licitacion_id` nulo y `ambito_id` generado (ver design, respuesta 1)
-- [ ] 1.1 Fábrica de los certificados `SINT-A`
-- [ ] 1.2 Ámbito `repositorio` en la cola con la etapa `lectura`
-- [ ] 1.3 Servicio y rutas de `/repositorio/documentos` con `owner_id` de la sesión
-- [ ] 1.4 Regenerar `backend/openapi.json`
+- [x] 1.0 Migración: `documentos` con `tipo_propietario`, `owner_id`, `licitacion_id` nulo y `ambito_id` generado (ver design, respuesta 1)
+- [x] 1.1 Fábrica de los certificados `SINT-A`
+- [x] 1.2 Ámbito `repositorio` en la cola con la etapa `lectura`
+- [x] 1.3 Servicio y rutas de `/repositorio/documentos` con `owner_id` de la sesión
+- [x] 1.4 Regenerar `backend/openapi.json`
 
 ## 2. Lista de pruebas
 

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from secopilot.dominio.bloques import Bloque as BloqueDominio
 from secopilot.dominio.bloques import ResumenLectura, TipoBloque
-from secopilot.dominio.documentos import Causa
+from secopilot.dominio.documentos import Causa, DocumentoEmpresa
 from secopilot.dominio.documentos import Documento as DocumentoDominio
 from secopilot.dominio.trabajos import EstadoDocumento
 
@@ -32,7 +32,7 @@ class Documento(BaseModel):
     @classmethod
     def desde_dominio(
         cls,
-        documento: DocumentoDominio,
+        documento: DocumentoDominio | DocumentoEmpresa,
         estado: EstadoDocumento,
         lectura: ResumenLectura | None = None,
         causa_fallo: str | None = None,

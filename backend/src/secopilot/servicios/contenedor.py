@@ -22,7 +22,7 @@ from secopilot.ia.umbrales import RUTA_UMBRALES, Umbrales, cargar_umbrales
 from secopilot.persistencia.base import crear_fabrica, crear_motor
 from secopilot.persistencia.bloques import BloqueRepositorio
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
-from secopilot.persistencia.documentos import DocumentoRepositorio
+from secopilot.persistencia.documentos import DocumentoEmpresaRepositorio, DocumentoRepositorio
 from secopilot.persistencia.ejecuciones import AlmacenEjecucionesSql
 from secopilot.persistencia.licitaciones import CatalogoPublicado, LicitacionRepositorio
 from secopilot.persistencia.objetos import AlmacenObjetosS3
@@ -36,6 +36,7 @@ from secopilot.servicios.memoria import (
     AlmacenObjetosMemoria,
     AlmacenTrabajosMemoria,
     BloqueRepositorioMemoria,
+    DocumentoEmpresaRepositorioMemoria,
     DocumentoRepositorioMemoria,
     LicitacionRepositorioMemoria,
 )
@@ -46,6 +47,7 @@ from secopilot.servicios.puertos import (
     AlmacenTrabajos,
     RepositorioBloques,
     RepositorioDocumentos,
+    RepositorioDocumentosEmpresa,
     RepositorioLicitaciones,
 )
 from secopilot.servicios.sesiones import Reloj, ServicioSesiones
@@ -97,6 +99,7 @@ class Contenedor:
         *,
         ejecuciones: AlmacenEjecuciones | None = None,
         documentos: RepositorioDocumentos | None = None,
+        documentos_empresa: RepositorioDocumentosEmpresa | None = None,
         bloques: RepositorioBloques | None = None,
         objetos: AlmacenObjetos | None = None,
         cliente_modelo: ClienteModelo | None = None,
@@ -117,10 +120,16 @@ class Contenedor:
         self.catalogo = CatalogoPublicado(licitaciones)
         self.cliente_secop = cliente_secop
         self.documentos: RepositorioDocumentos = documentos or DocumentoRepositorioMemoria()
-        if isinstance(almacen_trabajos, AlmacenTrabajosMemoria) and isinstance(
-            self.documentos, DocumentoRepositorioMemoria
-        ):
-            almacen_trabajos.documentos = self.documentos  # `cerrar` comprueba que el documento sigue ahí, como la FK
+        self.documentos_empresa: RepositorioDocumentosEmpresa = (
+            documentos_empresa or DocumentoEmpresaRepositorioMemoria()
+        )
+        if isinstance(
+            almacen_trabajos, AlmacenTrabajosMemoria
+        ):  # `cerrar` comprueba que el documento sigue, como la FK
+            if isinstance(self.documentos, DocumentoRepositorioMemoria):
+                almacen_trabajos.documentos = self.documentos
+            if isinstance(self.documentos_empresa, DocumentoEmpresaRepositorioMemoria):
+                almacen_trabajos.documentos_empresa = self.documentos_empresa
         self.bloques: RepositorioBloques = self._bloques_de(almacen_trabajos, bloques)
         self.objetos: AlmacenObjetos = objetos or AlmacenObjetosMemoria()
         self.ejecuciones: AlmacenEjecuciones = ejecuciones or AlmacenEjecucionesMemoria()
@@ -205,6 +214,7 @@ class Contenedor:
             cargar_umbrales(),
             ejecuciones=AlmacenEjecucionesSql(fabrica),
             documentos=DocumentoRepositorio(fabrica),
+            documentos_empresa=DocumentoEmpresaRepositorio(fabrica),
             bloques=BloqueRepositorio(fabrica),
             objetos=AlmacenObjetosS3.desde_config(),
             cliente_modelo=crear_cliente_modelo(config),

@@ -76,3 +76,50 @@ def test_el_pdf_ilegible_pasa_la_firma_y_no_se_abre() -> None:
 
     assert pdf_ilegible().startswith(b"%PDF-1.7\n")
     assert len(pdf_ilegible()) > 2048
+
+
+def _texto_de(pdf: bytes, pagina: int) -> str:
+    import io
+
+    import pdfplumber
+
+    with pdfplumber.open(io.BytesIO(pdf)) as documento:
+        return documento.pages[pagina - 1].extract_text() or ""
+
+
+def test_varias_lineas_de_texto_se_dibujan_una_bajo_otra() -> None:
+    texto = _texto_de(pliego_sint(texto="SINT linea uno\nSINT linea dos"), 1)
+
+    assert "SINT linea uno" in texto
+    assert "SINT linea dos" in texto
+    assert "Pagina 1 de 1" in texto
+
+
+def test_certificado_de_existencia_sint_a_tiene_una_pagina_y_el_objeto_social() -> None:
+    from tests.fabricas.pdf import OBJETO_SOCIAL_SINT_A, certificado_existencia_sint_a
+
+    pdf = certificado_existencia_sint_a()
+
+    assert OBJETO_SOCIAL_SINT_A == (
+        "Desarrollo, mantenimiento y soporte de software y consultoría en tecnologías de la información"
+    )
+    assert len(re.findall(rb"/Type /Page\b", pdf)) == 1
+    assert OBJETO_SOCIAL_SINT_A in _texto_de(pdf, 1).replace("\n", " ")
+    assert pdf == certificado_existencia_sint_a()
+
+
+def test_certificado_de_experiencia_sint_a_tiene_tres_paginas_y_la_segunda_sin_texto() -> None:
+    import io
+
+    import pdfplumber
+
+    from tests.fabricas.pdf import certificado_existencia_sint_a, certificado_experiencia_sint_a
+
+    pdf = certificado_experiencia_sint_a()
+
+    with pdfplumber.open(io.BytesIO(pdf)) as documento:
+        assert [bool(p.chars) for p in documento.pages] == [True, False, True]
+    primera = _texto_de(pdf, 1).replace("\n", " ")
+    assert "SINT-C-001" in primera
+    assert "Desarrollo y mantenimiento de un sistema de información para la gestión documental" in primera
+    assert pdf != certificado_existencia_sint_a()
