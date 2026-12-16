@@ -5,8 +5,9 @@ tabla con bordes, una fila (celdas unidas con ` | `). Los bloques de una página
 igualdad de `top`, de izquierda a derecha. Una página sin ningún carácter imprimible `requiere_ocr` y no tiene bloques.
 Las cajas están en puntos PDF con el origen arriba a la izquierda: `y0` es el `top` y `y1` el `bottom`.
 
-El texto girado (una matriz de riesgos apaisada en una hoja vertical) se lee como se vería al girar la hoja. El giro de la
-mayoría de los caracteres decide las filas y el orden de la página; las cajas son siempre las de la página sin girar.
+El texto girado se lee como se vería al girar la hoja. Las filas de una tabla son siempre las de la página tal como se ve,
+aunque el texto de sus celdas vaya en vertical (la matriz de riesgos de un pliego tiene una fila por riesgo). Las cajas
+son las de la página sin girar.
 """
 
 from collections import Counter
@@ -142,27 +143,24 @@ def _lineas(palabras: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
 
 @dataclass(frozen=True)
 class _Vista:
-    """La página girada para leer el texto que queda derecho en ella, con solo ese texto (`derecha`).
-
-    `giro` es lo que hay que girar la vista principal, la que fija las filas y el orden, para llegar a esta.
-    """
+    """La página girada `giro` grados a la derecha, con solo el texto que así queda derecho."""
 
     derecha: Any
     giro: int
 
-    def desde_principal(self, caja: Caja) -> Caja:
+    def desde_pagina(self, caja: Caja) -> Caja:
         ancho, alto = self.derecha.width, self.derecha.height
-        if self.giro % 180:  # la principal tiene los lados cambiados
+        if self.giro % 180:  # la página sin girar tiene los lados cambiados
             ancho, alto = alto, ancho
         return _girar_caja(caja, self.giro, ancho, alto)
 
-    def a_principal(self, caja: Caja) -> Caja:
+    def a_pagina(self, caja: Caja) -> Caja:
         return _girar_caja(caja, -self.giro % 360, self.derecha.width, self.derecha.height)
 
 
 def _bloques_de_texto(vista: _Vista, tablas: list[Any]) -> list[tuple[str, Caja, TipoBloque]]:
-    """Las líneas de la vista que quedan fuera de las tablas, con su caja en la vista principal."""
-    cajas = [vista.desde_principal(Caja(*t.bbox)) for t in tablas]
+    """Las líneas de la vista que quedan fuera de las tablas, con su caja en la página sin girar."""
+    cajas = [vista.desde_pagina(Caja(*t.bbox)) for t in tablas]
     palabras = [w for w in vista.derecha.extract_words() if not _dentro(w, cajas)]
     resultado: list[tuple[str, Caja, TipoBloque]] = []
     for linea in _lineas(palabras):
@@ -173,7 +171,7 @@ def _bloques_de_texto(vista: _Vista, tablas: list[Any]) -> list[tuple[str, Caja,
             max(w["x1"] for w in ordenada),
             max(w["bottom"] for w in ordenada),
         )
-        resultado.append((" ".join(w["text"] for w in ordenada), vista.a_principal(caja), "texto"))
+        resultado.append((" ".join(w["text"] for w in ordenada), vista.a_pagina(caja), "texto"))
     return resultado
 
 
@@ -185,10 +183,10 @@ def _en_celda(caracter: dict[str, Any], celda: Caja) -> bool:
 
 
 def _texto_de_celda(celda: Caja, vistas: list[_Vista]) -> str:
-    """El texto de una celda; si lo tiene en varias direcciones, primero el de la vista principal."""
+    """El texto de una celda; si lo tiene en varias direcciones, primero el de la más usada en la página."""
     textos = []
     for vista in vistas:
-        propia = vista.desde_principal(celda)
+        propia = vista.desde_pagina(celda)
         textos.append(extract_text([c for c in vista.derecha.chars if _en_celda(c, propia)]))
     return _normalizar(" ".join(textos))
 
@@ -209,16 +207,19 @@ def _leer_pagina(pagina: Any) -> Pagina:
     if not _tiene_texto(pagina):
         return Pagina(numero, True, [])
     giros = [giro for giro, _ in Counter(_giro(c) for c in pagina.chars if _imprimible(c)).most_common()]
-    principal = giros[0]
-    giradas = {giro: _girar_pagina(pagina, giro) for giro in giros}
-    vistas = [_Vista(girada.filter(_derecho), (giro - principal) % 360) for giro, girada in giradas.items()]
-    tablas = giradas[principal].find_tables(AJUSTES_TABLA)
+    vistas = [_Vista(_girar_pagina(pagina, giro).filter(_derecho), giro) for giro in giros]
+    tablas = pagina.find_tables(AJUSTES_TABLA)
     encontrados = [b for vista in vistas for b in _bloques_de_texto(vista, tablas)] + _filas_de_tabla(vistas, tablas)
-    encontrados.sort(key=lambda b: (b[1].y0, b[1].x0))
-    ancho, alto = giradas[principal].width, giradas[principal].height
+    # Una página entera de texto girado se ordena como se lee; con tablas, como se ve, que es como van sus filas.
+    orden_de = _Vista(pagina, 0) if tablas else vistas[0]
+
+    def posicion(bloque: tuple[str, Caja, TipoBloque]) -> tuple[float, float]:
+        caja = orden_de.desde_pagina(bloque[1])
+        return caja.y0, caja.x0
+
     bloques = [
-        Bloque(texto, numero, _girar_caja(caja, -principal % 360, ancho, alto), tipo, orden)
-        for orden, (texto, caja, tipo) in enumerate(encontrados)
+        Bloque(texto, numero, caja, tipo, orden)
+        for orden, (texto, caja, tipo) in enumerate(sorted(encontrados, key=posicion))
     ]
     return Pagina(numero, False, bloques)
 
