@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 import pdfplumber
 from pdfminer.pdfdocument import PDFPasswordIncorrect
+from pdfminer.pdfparser import PDFSyntaxError
+from pdfminer.psparser import PSException
 from pdfplumber.utils.exceptions import PdfminerException
 
 TOLERANCIA_LINEA_PT = 3.0
@@ -141,7 +143,7 @@ def leer_pdf(contenido: bytes) -> LecturaPdf:
     except PdfminerException as error:  # pdfplumber envuelve el error de pdfminer al abrir
         origen = error.args[0] if error.args else None
         raise LecturaFallida(CAUSA_CIFRADO if isinstance(origen, PDFPasswordIncorrect) else CAUSA_ILEGIBLE) from None
-    except Exception:  # pdfminer lanza decenas de tipos propios ante un PDF roto; todos son «ilegible»
+    except (PSException, PDFSyntaxError):  # errores de parseo de pdfminer al recorrer páginas; el resto es un bug
         raise LecturaFallida(CAUSA_ILEGIBLE) from None
     if not paginas:
         raise LecturaFallida(CAUSA_ILEGIBLE)
