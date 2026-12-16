@@ -4,6 +4,7 @@ La escritura no es de este repositorio: `escribir_lectura` la llama `AlmacenTrab
 comprobó el token de reclamo, para que el resultado y el estado del trabajo se confirmen (o se descarten) juntos.
 """
 
+from typing import assert_never
 from uuid import UUID
 
 from sqlalchemy import (
@@ -20,12 +21,14 @@ from sqlalchemy import (
     func,
     insert,
     select,
+    update,
 )
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.persistencia.base import Base
 
 LOTE = 1000  # filas por INSERT: una página de PDF tiene decenas de bloques, un pliego largo miles
@@ -48,6 +51,7 @@ class LecturaFila(Base):
     ambito_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
     paginas: Mapped[int] = mapped_column(Integer)
     paginas_requieren_ocr: Mapped[list[int]] = mapped_column(JSON)
+    fragmentos: Mapped[int | None] = mapped_column(Integer)  # los de `indexacion`; nulo mientras no se indexa
 
 
 class BloqueFila(Base):
@@ -87,7 +91,7 @@ def a_bloque(fila: BloqueFila) -> Bloque:
 
 
 def a_resumen(fila: LecturaFila) -> ResumenLectura:
-    return ResumenLectura(fila.paginas, tuple(fila.paginas_requieren_ocr))
+    return ResumenLectura(fila.paginas, tuple(fila.paginas_requieren_ocr), fila.fragmentos)
 
 
 def valores_de_bloques(resultado: ResultadoLectura) -> list[dict[str, object]]:
@@ -137,6 +141,26 @@ def escribir_lectura(sesion: Session, resultado: ResultadoLectura) -> None:
     filas = valores_de_bloques(resultado)
     for desde in range(0, len(filas), LOTE):
         sesion.execute(insert(BloqueFila), filas[desde : desde + LOTE])
+
+
+def escribir_indexacion(sesion: Session, resultado: ResultadoIndexacion) -> None:
+    """Guarda cuántos fragmentos dejó la indexación en la `lectura` del documento, dentro de la transacción de `sesion`."""
+    sesion.execute(
+        update(LecturaFila)
+        .where(LecturaFila.documento_id == resultado.documento_id, LecturaFila.owner_id == resultado.owner_id)
+        .values(fragmentos=resultado.fragmentos)
+    )
+
+
+def escribir_resultado(sesion: Session, resultado: ResultadoLectura | ResultadoIndexacion) -> None:
+    """Escribe el resultado de una etapa que guarda en `lecturas`, según su tipo; `cerrar` lo llama con la sesión que comprobó el token."""
+    match resultado:
+        case ResultadoIndexacion():
+            escribir_indexacion(sesion, resultado)
+        case ResultadoLectura():
+            escribir_lectura(sesion, resultado)
+        case _:
+            assert_never(resultado)
 
 
 class BloqueRepositorio:

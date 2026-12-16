@@ -24,10 +24,15 @@ class Documento(BaseModel):
         default=None,
         description="Números de página (desde 1) sin texto, que necesitan OCR y no tienen bloques; `null` sin leer.",
     )
+    fragmentos: int | None = Field(
+        default=None,
+        description="Fragmentos que dejó la indexación (solo repositorio de la empresa); `null` mientras no se indexa.",
+    )
     causa_fallo: str | None = Field(
         default=None,
         description="Solo si falló una etapa: `lectura:pdf_ilegible` o `lectura:pdf_cifrado` con estado `error_lectura`; "
-        "`modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`.",
+        "`modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con "
+        "`indexacion_fallida`.",
     )
     requisitos_descartados: int | None = Field(
         default=None,
@@ -52,6 +57,7 @@ class Documento(BaseModel):
             estado=estado,
             paginas=lectura.paginas if lectura is not None else None,
             paginas_requieren_ocr=list(lectura.paginas_requieren_ocr) if lectura is not None else None,
+            fragmentos=lectura.fragmentos if lectura is not None else None,
             causa_fallo=causa_fallo,
             requisitos_descartados=requisitos_descartados,
         )
