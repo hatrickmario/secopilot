@@ -10,8 +10,10 @@ HITL-2: las aceptan los ingenieros.
 
 - La cadena funciona con un pliego real: 381 de 394 citas verificadas (96,7 %), 605 s y ninguna omisión en las cuatro
   páginas sin requisitos que se revisaron. El recall del resto no se ha medido.
-- Que la cita exista no dice que la propuesta sea correcta. En la muestra de 20, 16 eran requisitos para el proponente,
-  12 tenían bien el tipo y 15 la categoría. Es una muestra pequeña, pero los errores se repiten por pocas causas.
+- Que la cita exista no dice que la propuesta sea correcta. En la muestra de 20, 16 eran requisitos para el proponente
+  (80 %). De esos 16, 12 tenían bien el tipo (75 %) y 15 la categoría (94 %). De extremo a extremo, donde lo que no es
+  requisito falla también en tipo y categoría, son 12 y 15 de 20. El punto débil es el tipo. Es una muestra pequeña, pero
+  los errores se repiten por pocas causas.
 - Las causas están en la definición que recibe el modelo (hallazgos 3 a 6) y en la lectura de tablas (1, 2 y 7). No hay
   datos que pidan cambiar de modelo.
 - Esta corrida es la línea base para medir el prompt v2.
