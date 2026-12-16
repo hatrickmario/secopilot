@@ -74,6 +74,9 @@ Otros PR del sprint:
   documento «En cola» sin trabajo (doble fallo al encolar y compensar) se deja como está en S1: resubir el archivo ya lo
   repara. Se propone para S2 una reconciliación en el worker, junto a `POST …/trabajos/{t}/reintentar` (S2-08), que
   necesita una función `@acceso_global` (ADR-008 §3.4).
+- **PR #67 (MJ, 16-dic):** la versión de la ejecución del ámbito `repositorio` se fija en S1-09b (EBI-131) y en
+  ADR-008 §3.7; hoy hay una ejecución por empresa, igual que una por licitación. El flujo de subida duplicado entre
+  licitación y repositorio se unifica en una historia técnica al inicio de S2, antes de S2-02.
 - **Estado del sprint en el repo (MJ, 15-dic):** este archivo, `current`, `S<n>-findings.md` y `S<n>-lessons.md` se
   versionan durante el run, no solo en el close, para que los dos ingenieros vean el mismo estado (ADR-007 v1.8,
   §8.3).
@@ -85,9 +88,6 @@ Otros PR del sprint:
      falso de la descarga; `test_openapi.py` entra en el Contact set de `adjuntar-pdf`).
   2. `ConfigS3` en `persistencia/objetos.py`: propuesta de moverla a `Config` en la próxima historia que declare
      `config.py`.
-
-- **Ejecución del ámbito `repositorio` (#67, code-review):** todas las lecturas del repositorio de una empresa caen en
-  la misma ejecución (`version_ambito = 1`). Propuesta: fijar la versión del ámbito en S1-09b y en ADR-008 §3.7.
 
 ## Pendiente para el close
 
