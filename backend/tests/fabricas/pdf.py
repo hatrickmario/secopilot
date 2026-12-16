@@ -3,6 +3,8 @@
 Es determinista: el mismo `(paginas, texto)` da siempre los mismos bytes (reportlab con `invariant`), así que dos
 llamadas iguales son un duplicado por huella y dos con `texto` distinto no lo son. No contiene ningún dato real.
 
+Un `texto` con saltos de línea se dibuja en varias líneas, una bajo otra.
+
 `tabla` se dibuja con bordes en la primera página con texto; `paginas_sin_texto` son páginas (desde 1) que solo llevan
 una imagen PNG de texto rasterizado con Pillow, sin objetos de texto (hay que leerlas con OCR).
 """
@@ -89,10 +91,30 @@ def pliego_sint(
             )
         else:
             lienzo.setFont("Helvetica", 12)
-            lienzo.drawString(72, alto - 72, contenido)
-            lienzo.drawString(72, alto - 96, f"Pagina {numero} de {paginas}")
+            lineas = contenido.split("\n")
+            for i, linea in enumerate(lineas):
+                lienzo.drawString(72, alto - 72 - 24 * i, linea)
+            lienzo.drawString(72, alto - 72 - 24 * len(lineas), f"Pagina {numero} de {paginas}")
             if numero == pagina_de_tabla and tabla:
                 _dibujar_tabla(lienzo, tabla, alto)
         lienzo.showPage()
     lienzo.save()
     return salida.getvalue()
+
+
+OBJETO_SOCIAL_SINT_A = "Desarrollo, mantenimiento y soporte de software y consultoría en tecnologías de la información"
+OBJETO_CONTRATO_SINT_C_001 = "Desarrollo y mantenimiento de un sistema de información para la gestión documental"
+
+
+def certificado_existencia_sint_a() -> bytes:
+    """El certificado de existencia de `SINT-A`: una página con su objeto social (repositorio-empresa, respuesta 6)."""
+    return pliego_sint(1, f"SINT-A certificado de existencia\n{OBJETO_SOCIAL_SINT_A}")
+
+
+def certificado_experiencia_sint_a() -> bytes:
+    """El certificado de experiencia de `SINT-A`: tres páginas, la 2 solo imagen, con el contrato `SINT-C-001`."""
+    return pliego_sint(
+        3,
+        f"SINT-A certificado de experiencia\nContrato SINT-C-001\n{OBJETO_CONTRATO_SINT_C_001}",
+        paginas_sin_texto=[2],
+    )
