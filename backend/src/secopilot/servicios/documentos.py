@@ -69,6 +69,7 @@ class DocumentoConEstado:
 class RechazoArchivo:
     nombre: str
     causa: Causa
+    existente_id: UUID | None = None  # en un `duplicado` del repositorio, el documento que ya estaba
 
 
 @dataclass(frozen=True)

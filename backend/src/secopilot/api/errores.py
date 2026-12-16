@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from secopilot.contrato.problema import Problema
 from secopilot.dominio.publicacion import CondicionPublicacion
+from secopilot.dominio.trabajos import EstadoDocumento
 
 BASE_TIPO = "https://secopilot.local/problemas/"
 MEDIA_TYPE = "application/problem+json"
@@ -76,6 +77,27 @@ def documento_no_encontrado() -> ProblemaError:
 
 def requisito_no_encontrado() -> ProblemaError:
     return ProblemaError(404, "requisito-no-encontrado", "Requisito no encontrado", "No existe ese requisito.")
+
+
+def postulacion_no_encontrada() -> ProblemaError:
+    return ProblemaError(404, "postulacion-no-encontrada", "Postulación no encontrada", "No existe esa postulación.")
+
+
+def documento_no_vinculable(estado: EstadoDocumento) -> ProblemaError:
+    error = ProblemaError(
+        409, "documento-no-vinculable", "Documento no vinculable", "El documento no está procesado e indexado."
+    )
+    error.problema.estado = estado
+    return error
+
+
+def quitar_no_disponible() -> ProblemaError:
+    return ProblemaError(
+        409,
+        "quitar-no-disponible",
+        "Quitar no disponible",
+        "La lista deja fuera una evidencia ya asociada, y todavía no se pueden quitar.",
+    )
 
 
 def transicion_no_valida() -> ProblemaError:

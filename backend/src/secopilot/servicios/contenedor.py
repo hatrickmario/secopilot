@@ -31,6 +31,7 @@ from secopilot.persistencia.ejecuciones import AlmacenEjecucionesSql
 from secopilot.persistencia.indice import IndiceFragmentos, IndiceFragmentosMemoria, IndiceFragmentosQdrant
 from secopilot.persistencia.licitaciones import CatalogoPublicado, LicitacionRepositorio
 from secopilot.persistencia.objetos import AlmacenObjetosS3
+from secopilot.persistencia.postulaciones import PostulacionRepositorio
 from secopilot.persistencia.requisitos import RequisitoRepositorio
 from secopilot.persistencia.secop import ClienteSecop, ClienteSecopReal, ClienteSecopReproductor
 from secopilot.persistencia.trabajos import AlmacenTrabajosSql
@@ -47,6 +48,7 @@ from secopilot.servicios.memoria import (
     DocumentoEmpresaRepositorioMemoria,
     DocumentoRepositorioMemoria,
     LicitacionRepositorioMemoria,
+    PostulacionRepositorioMemoria,
     RequisitoRepositorioMemoria,
 )
 from secopilot.servicios.puertos import (
@@ -58,6 +60,7 @@ from secopilot.servicios.puertos import (
     RepositorioDocumentos,
     RepositorioDocumentosEmpresa,
     RepositorioLicitaciones,
+    RepositorioPostulaciones,
     RepositorioRequisitos,
 )
 from secopilot.servicios.sesiones import Reloj, ServicioSesiones
@@ -113,6 +116,7 @@ class Contenedor:
         documentos_empresa: RepositorioDocumentosEmpresa | None = None,
         bloques: RepositorioBloques | None = None,
         requisitos: RepositorioRequisitos | None = None,
+        postulaciones: RepositorioPostulaciones | None = None,
         objetos: AlmacenObjetos | None = None,
         indice: IndiceFragmentos | None = None,
         cliente_modelo: ClienteModelo | None = None,
@@ -155,6 +159,7 @@ class Contenedor:
             if isinstance(almacen_trabajos, AlmacenTrabajosMemoria)
             else requisitos or RequisitoRepositorioMemoria()
         )
+        self.postulaciones: RepositorioPostulaciones = postulaciones or PostulacionRepositorioMemoria()
         self.objetos: AlmacenObjetos = objetos or AlmacenObjetosMemoria()
         # Sin índice real, uno en memoria con el embebedor determinista: ni modelo ni Qdrant.
         self.indice: IndiceFragmentos = indice or IndiceFragmentosMemoria(EmbebedorDeterminista())
@@ -248,6 +253,7 @@ class Contenedor:
             documentos_empresa=DocumentoEmpresaRepositorio(fabrica),
             bloques=BloqueRepositorio(fabrica),
             requisitos=RequisitoRepositorio(fabrica),
+            postulaciones=PostulacionRepositorio(fabrica),
             objetos=AlmacenObjetosS3.desde_config(),
             indice=IndiceFragmentosQdrant(
                 QdrantClient(url=config.qdrant_url, check_compatibility=False),  # no conecta hasta la primera consulta

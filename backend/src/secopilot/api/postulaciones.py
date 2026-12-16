@@ -1,0 +1,225 @@
+"""Postulaciones de la empresa de la sesión: abrir, consultar y asociar evidencias (FR-01, FR-27, FR-31).
+
+Todas las rutas son del perfil `empresa` y el `owner_id` sale de la sesión: una postulación o un documento de otra
+empresa dan 404, como uno que no existe (ADR-008 §3.4).
+"""
+
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request, Response
+from starlette.concurrency import run_in_threadpool
+
+from secopilot.api.dependencias import contenedor_actual, declarar, empresa_actual, respuesta_problema
+from secopilot.api.documentos import CUERPO_MULTIPART, archivos_subidos
+from secopilot.api.errores import (
+    documento_no_encontrado,
+    documento_no_vinculable,
+    licitacion_no_encontrada,
+    postulacion_no_encontrada,
+    quitar_no_disponible,
+    requisito_no_encontrado,
+)
+from secopilot.contrato.documentos import Documento, Rechazado
+from secopilot.contrato.postulaciones import (
+    DocumentoEvidencia,
+    Evidencias,
+    ListaPostulaciones,
+    NuevaPostulacion,
+    Postulacion,
+    RequisitoPostulacion,
+    ResultadoEvidencias,
+)
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.servicios.contenedor import Contenedor
+from secopilot.servicios.licitaciones import LicitacionInexistente
+from secopilot.servicios.postulaciones import (
+    DocumentoInexistente,
+    DocumentoNoVinculable,
+    PostulacionConRequisitos,
+    PostulacionInexistente,
+    QuitarNoDisponible,
+    abrir_postulacion,
+    asociar_evidencias,
+    cargar_evidencias,
+    listar_postulaciones,
+    obtener_postulacion,
+)
+from secopilot.servicios.requisitos import RequisitoInexistente
+
+router = APIRouter(prefix="/postulaciones")
+
+NO_EXISTE = "La postulación no existe o es de otra empresa (`postulacion-no-encontrada`)"
+RUTA_EVIDENCIAS = "/{postulacion_id}/requisitos/{requisito_id}/evidencias"
+
+
+def _declarar(extra: dict[int | str, dict[str, Any]], **openapi_extra: Any) -> dict[str, Any]:
+    argumentos = declarar("empresa")
+    argumentos["responses"] = {**argumentos["responses"], **extra}
+    argumentos["openapi_extra"] = {**argumentos["openapi_extra"], **openapi_extra}
+    return argumentos
+
+
+def _a_contrato(x: PostulacionConRequisitos) -> Postulacion:
+    return Postulacion(
+        id=x.postulacion.id,
+        licitacion_id=x.postulacion.licitacion_id,
+        estado=x.postulacion.estado,
+        requisitos=[
+            RequisitoPostulacion(
+                requisito_id=r.requisito.id,
+                texto_literal=r.requisito.texto_literal,
+                tipo=r.requisito.tipo,
+                categoria=r.requisito.categoria,
+                evidencias=r.evidencias,
+            )
+            for r in x.requisitos
+        ],
+        sin_evidencia=x.sin_evidencia,
+    )
+
+
+@router.post(
+    "",
+    summary="Abrir o recuperar la postulación a una licitación",
+    status_code=201,
+    response_model=Postulacion,
+    **_declarar(
+        {
+            200: {"model": Postulacion, "description": "La empresa ya tenía postulación: se devuelve la existente"},
+            404: respuesta_problema("La licitación no existe o no está publicada (`licitacion-no-encontrada`)"),
+        }
+    ),
+)
+def abrir(
+    cuerpo: NuevaPostulacion,
+    respuesta: Response,
+    owner_id: OwnerId = Depends(empresa_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Postulacion:
+    """Una sola postulación por empresa y licitación publicada."""
+    try:
+        postulacion, creada = abrir_postulacion(contenedor, cuerpo.licitacion_id, owner_id=owner_id)
+    except LicitacionInexistente:
+        raise licitacion_no_encontrada() from None
+    if not creada:
+        respuesta.status_code = 200
+    return _a_contrato(postulacion)
+
+
+@router.get("", summary="Listar las postulaciones de la empresa", response_model=ListaPostulaciones, **_declarar({}))
+def listar(
+    owner_id: OwnerId = Depends(empresa_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> ListaPostulaciones:
+    """Solo las de la empresa de la sesión, por orden de creación."""
+    elementos = [_a_contrato(x) for x in listar_postulaciones(contenedor, owner_id=owner_id)]
+    return ListaPostulaciones(elementos=elementos, total=len(elementos))
+
+
+@router.get(
+    "/{postulacion_id}",
+    summary="Consultar una postulación",
+    response_model=Postulacion,
+    **_declarar({404: respuesta_problema(NO_EXISTE)}),
+)
+def consultar(
+    postulacion_id: UUID,
+    owner_id: OwnerId = Depends(empresa_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Postulacion:
+    """Su estado, los requisitos activos con sus evidencias y cuántos quedan sin ninguna."""
+    try:
+        return _a_contrato(obtener_postulacion(contenedor, postulacion_id, owner_id=owner_id))
+    except PostulacionInexistente:
+        raise postulacion_no_encontrada() from None
+
+
+@router.put(
+    RUTA_EVIDENCIAS,
+    summary="Asociar documentos del repositorio a un requisito",
+    response_model=Evidencias,
+    **_declarar(
+        {
+            404: respuesta_problema(
+                "No existen la postulación, el requisito o alguno de los documentos (`documento-no-encontrado`, "
+                "también si es de otra empresa)"
+            ),
+            409: respuesta_problema(
+                "Un documento no está procesado e indexado (`documento-no-vinculable`, con su `estado`) o la lista deja "
+                "fuera uno ya asociado (`quitar-no-disponible`)"
+            ),
+        }
+    ),
+)
+def asociar(
+    postulacion_id: UUID,
+    requisito_id: UUID,
+    cuerpo: Evidencias,
+    owner_id: OwnerId = Depends(empresa_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Evidencias:
+    """Recibe la lista completa de evidencias del requisito. Si algo falla no se guarda ninguna. Todavía no quita."""
+    try:
+        guardadas = asociar_evidencias(
+            contenedor, postulacion_id, requisito_id, cuerpo.documento_ids, owner_id=owner_id
+        )
+    except PostulacionInexistente:
+        raise postulacion_no_encontrada() from None
+    except RequisitoInexistente:
+        raise requisito_no_encontrado() from None
+    except DocumentoInexistente:
+        raise documento_no_encontrado() from None
+    except QuitarNoDisponible:
+        raise quitar_no_disponible() from None
+    except DocumentoNoVinculable as error:
+        raise documento_no_vinculable(error.estado) from None
+    return Evidencias(documento_ids=guardadas)
+
+
+@router.post(
+    RUTA_EVIDENCIAS,
+    summary="Cargar una evidencia nueva para un requisito",
+    status_code=201,
+    response_model=ResultadoEvidencias,
+    **_declarar(
+        {
+            404: respuesta_problema("La postulación o el requisito no existen"),
+            413: respuesta_problema("La petición pasa del límite por petición (`peticion-demasiado-grande`)"),
+            422: respuesta_problema("La petición no trae ningún archivo en `archivos`"),
+        },
+        requestBody=CUERPO_MULTIPART,
+    ),
+)
+async def cargar(
+    postulacion_id: UUID,
+    requisito_id: UUID,
+    request: Request,
+    owner_id: OwnerId = Depends(empresa_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> ResultadoEvidencias:
+    """Guarda los PDF en el repositorio de la empresa y los asocia al requisito al momento, sin esperar a procesarlos.
+
+    Un PDF que ya estaba en el repositorio no se guarda otra vez: se asocia el existente, con `existente: true`.
+    """
+    try:
+        async with archivos_subidos(request, contenedor) as archivos:
+            resultado = await run_in_threadpool(
+                cargar_evidencias, contenedor, postulacion_id, requisito_id, archivos, owner_id=owner_id
+            )
+    except PostulacionInexistente:
+        raise postulacion_no_encontrada() from None
+    except RequisitoInexistente:
+        raise requisito_no_encontrado() from None
+    return ResultadoEvidencias(
+        guardados=[
+            DocumentoEvidencia(
+                **Documento.desde_dominio(
+                    x.documento.documento, x.documento.estado, x.documento.lectura, x.documento.causa_fallo
+                ).model_dump(),
+                existente=x.existente,
+            )
+            for x in resultado.guardadas
+        ],
+        rechazados=[Rechazado(nombre=x.nombre, causa=x.causa) for x in resultado.rechazadas],
+    )

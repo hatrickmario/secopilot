@@ -17,6 +17,7 @@ from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoE
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente, en_utc
+from secopilot.dominio.postulaciones import Postulacion, PostulacionExistente, Vinculo
 from secopilot.dominio.requisitos import (
     Decision,
     DecisionExistente,
@@ -206,7 +207,7 @@ class RequisitoRepositorioMemoria:
         owner_id: OwnerId,
         documento_id: UUID | None = None,
         estados: Collection[EstadoRevision] | None = None,
-        limite: int,
+        limite: int | None,
         desplazamiento: int = 0,
     ) -> tuple[list[Requisito], int]:
         coinciden = [
@@ -215,7 +216,8 @@ class RequisitoRepositorioMemoria:
             if (documento_id is None or r.documento_id == documento_id)
             and (estados is None or r.estado_revision in estados)
         ]
-        return coinciden[desplazamiento : desplazamiento + limite], len(coinciden)
+        fin = None if limite is None else desplazamiento + limite
+        return coinciden[desplazamiento:fin], len(coinciden)
 
     def descartados(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, int]:
         return {x.documento_id: x.descartados for x in self._propias(ambito_id, owner_id)}
@@ -611,6 +613,49 @@ class DocumentoEmpresaRepositorioMemoria:
         with self._cerrojo:
             propios = [x for dueno, x in self._documentos if dueno == owner_id]
         return sorted(propios, key=lambda x: x.creado_en)  # estable: a igual hora, el orden de creación
+
+
+class PostulacionRepositorioMemoria:
+    """`RepositorioPostulaciones` sobre listas. Reproduce la unicidad de `(empresa, licitacion_id)` y la de los vínculos."""
+
+    def __init__(self) -> None:
+        self._cerrojo = threading.RLock()
+        self._postulaciones: list[tuple[OwnerId, Postulacion]] = []  # conserva el orden de creación
+        self._vinculos: dict[tuple[OwnerId, UUID], list[Vinculo]] = {}  # por empresa y postulación
+
+    def crear(self, postulacion: Postulacion, *, owner_id: OwnerId) -> None:
+        with self._cerrojo:
+            if self.obtener_por_licitacion(postulacion.licitacion_id, owner_id=owner_id) is not None:
+                raise PostulacionExistente(postulacion.licitacion_id)
+            self._postulaciones.append((owner_id, postulacion))
+
+    def obtener(self, postulacion_id: UUID, *, owner_id: OwnerId) -> Postulacion | None:
+        return next((x for x in self.listar(owner_id=owner_id) if x.id == postulacion_id), None)
+
+    def obtener_por_licitacion(self, licitacion_id: UUID, *, owner_id: OwnerId) -> Postulacion | None:
+        return next((x for x in self.listar(owner_id=owner_id) if x.licitacion_id == licitacion_id), None)
+
+    def listar(self, *, owner_id: OwnerId) -> list[Postulacion]:
+        with self._cerrojo:
+            return [x for dueno, x in self._postulaciones if dueno == owner_id]
+
+    def vinculos(self, postulacion_id: UUID, *, owner_id: OwnerId) -> list[Vinculo]:
+        with self._cerrojo:
+            return list(self._vinculos.get((owner_id, postulacion_id), []))
+
+    def vincular(
+        self,
+        postulacion_id: UUID,
+        requisito_id: UUID,
+        documento_ids: Sequence[UUID],
+        *,
+        owner_id: OwnerId,
+        creado_en: datetime,
+    ) -> None:
+        with self._cerrojo:
+            propios = self._vinculos.setdefault((owner_id, postulacion_id), [])
+            nuevos = (Vinculo(requisito_id, d) for d in documento_ids)
+            propios.extend(v for v in nuevos if v not in propios)
 
 
 class AlmacenObjetosMemoria:

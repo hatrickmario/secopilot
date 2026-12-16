@@ -241,7 +241,7 @@ class RequisitoRepositorio:
         owner_id: OwnerId,
         documento_id: UUID | None = None,
         estados: Collection[EstadoRevision] | None = None,
-        limite: int,
+        limite: int | None,
         desplazamiento: int = 0,
     ) -> tuple[list[Requisito], int]:
         """Los requisitos de la licitación (de un documento o en esos estados, si se pide) y cuántos hay con ese filtro."""

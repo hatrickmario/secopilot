@@ -58,12 +58,14 @@ def cargar(contenedor: Contenedor, archivos: Sequence[ArchivoSubido], *, owner_i
         causa = causa_de_rechazo(
             nombre, umbrales.formatos_admitidos, inicio, tamano, umbrales.subida_max_archivo_mb * MB
         )
+        existente = None
         if causa is None:
             huella = huella_contenido(archivo.contenido)
-            if _reparar_duplicado(contenedor, huella, owner_id):
+            existente = _reparar_duplicado(contenedor, huella, owner_id)
+            if existente is not None:
                 causa = Causa.duplicado
         if causa is not None:
-            rechazados.append(RechazoArchivo(nombre, causa))
+            rechazados.append(RechazoArchivo(nombre, causa, existente.id if existente is not None else None))
             continue
         documento = DocumentoEmpresa(
             id=uuid4(),
@@ -74,8 +76,8 @@ def cargar(contenedor: Contenedor, archivos: Sequence[ArchivoSubido], *, owner_i
         )
         if not _guardar(contenedor, documento, archivo.contenido, owner_id):
             # otra petición cargó el mismo contenido entre la comprobación y la inserción
-            _reparar_duplicado(contenedor, huella, owner_id)
-            rechazados.append(RechazoArchivo(nombre, Causa.duplicado))
+            existente = _reparar_duplicado(contenedor, huella, owner_id)
+            rechazados.append(RechazoArchivo(nombre, Causa.duplicado, existente.id if existente is not None else None))
             continue
         try:
             _encolar_lectura(contenedor, documento, owner_id)
@@ -96,17 +98,17 @@ def _compensar(contenedor: Contenedor, documento: DocumentoEmpresa, owner_id: Ow
     limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
 
 
-def _reparar_duplicado(contenedor: Contenedor, huella: str, owner_id: OwnerId) -> bool:
-    """`True` si el repositorio ya tiene un documento con esa huella; si no tiene trabajo `lectura`, lo encola."""
+def _reparar_duplicado(contenedor: Contenedor, huella: str, owner_id: OwnerId) -> DocumentoEmpresa | None:
+    """El documento del repositorio con esa huella, o `None`; si no tiene trabajo `lectura`, lo encola."""
     existente = contenedor.documentos_empresa.obtener_por_huella(huella, owner_id=owner_id)
     if existente is None:
-        return False
+        return None
     trabajos = contenedor.trabajos.listar_ambito(
         Ambito.repositorio, owner_id, tipo_propietario=TipoPropietario.empresa, owner_id=owner_id
     )
     if not any(t.etapa is Etapa.lectura and t.unidad_id == existente.id for t in trabajos):
         _encolar_lectura(contenedor, existente, owner_id)
-    return True
+    return existente
 
 
 def _guardar(contenedor: Contenedor, documento: DocumentoEmpresa, contenido: BinaryIO, owner_id: OwnerId) -> bool:

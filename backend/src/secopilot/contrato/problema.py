@@ -3,6 +3,7 @@
 from pydantic import BaseModel, Field
 
 from secopilot.dominio.publicacion import CondicionPublicacion
+from secopilot.dominio.trabajos import EstadoDocumento
 
 
 class Problema(BaseModel):
@@ -14,4 +15,7 @@ class Problema(BaseModel):
     detail: str
     condiciones_incumplidas: list[CondicionPublicacion] | None = Field(
         default=None, description="Solo en `publicacion-no-permitida`: lo que falta para publicar, en orden fijo."
+    )
+    estado: EstadoDocumento | None = Field(
+        default=None, description="Solo en `documento-no-vinculable`: el estado del documento."
     )

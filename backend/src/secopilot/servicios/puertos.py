@@ -14,6 +14,7 @@ from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
+from secopilot.dominio.postulaciones import Postulacion, Vinculo
 from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
@@ -262,6 +263,42 @@ class RepositorioDocumentosEmpresa(Protocol):
         ...
 
 
+class RepositorioPostulaciones(Protocol):
+    """Postulaciones y evidencias de una empresa (ADR-008 §3.4): toda operación filtra por la empresa."""
+
+    def crear(self, postulacion: Postulacion, *, owner_id: OwnerId) -> None:
+        """Guarda la postulación. Lanza `PostulacionExistente` si la empresa ya tiene una a esa licitación."""
+        ...
+
+    def obtener(self, postulacion_id: UUID, *, owner_id: OwnerId) -> Postulacion | None:
+        """La postulación de esa empresa, o `None` (también si es de otra)."""
+        ...
+
+    def obtener_por_licitacion(self, licitacion_id: UUID, *, owner_id: OwnerId) -> Postulacion | None:
+        """La postulación de esa empresa a esa licitación, o `None`."""
+        ...
+
+    def listar(self, *, owner_id: OwnerId) -> list[Postulacion]:
+        """Las postulaciones de la empresa por orden de creación."""
+        ...
+
+    def vinculos(self, postulacion_id: UUID, *, owner_id: OwnerId) -> list[Vinculo]:
+        """Las evidencias de la postulación, en el orden en que se vincularon."""
+        ...
+
+    def vincular(
+        self,
+        postulacion_id: UUID,
+        requisito_id: UUID,
+        documento_ids: Sequence[UUID],
+        *,
+        owner_id: OwnerId,
+        creado_en: datetime,
+    ) -> None:
+        """Añade todas las evidencias al requisito o ninguna. Las que ya estaban no cambian ni se repiten."""
+        ...
+
+
 class RepositorioBloques(Protocol):
     """Bloques de los documentos leídos (tabla de producto, ADR-008 §3.4): toda lectura filtra por `owner_id`.
 
@@ -305,7 +342,7 @@ class RepositorioRequisitos(Protocol):
         owner_id: OwnerId,
         documento_id: UUID | None = None,
         estados: Collection[EstadoRevision] | None = None,
-        limite: int,
+        limite: int | None,
         desplazamiento: int = 0,
     ) -> tuple[list[Requisito], int]:
         """Los de la licitación (de ese documento o en esos estados, si se pide) por documento y orden, y el total sin paginar."""
