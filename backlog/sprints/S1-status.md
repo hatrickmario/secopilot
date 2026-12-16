@@ -21,7 +21,7 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 5 | S1-12b · EBI-133 · Registro y trazas | merged | #58 | G6 pendiente: `make humo` y `make humo-observabilidad` en la máquina del ingeniero |
 | 1 | 6 | S1-04 · EBI-44 · Adjuntar PDF | merged | #59 | Fila S1-04 de `make comprobar-local` |
 | 1 | 7 | S1-05 · EBI-66 · Leer PDF | merged | #66 | Fila S1-05 de `make comprobar-local` (aprobación en solitario de MJ; se confirma en el close) |
-| 1 | 8 | S1-06 · EBI-69 · Extraer requisitos | en revisión | #69 | HITL-4: «Evaluación local» y `hitl-approved`. Grabaciones hechas |
+| 1 | 8 | S1-06 · EBI-69 · Extraer requisitos | en revisión | #69 | HITL-4: falta `hitl-approved`. «Evaluación local» hecha el 16-dic (`S1-findings.md`). Antes se fusiona #79, el arreglo del lector |
 | 1 | 9 | S1-07 · EBI-72 · Validación por agente | en revisión | #71 | HITL-4: «Evaluación local» y `hitl-approved`. Grabaciones hechas |
 | 1 | 10 | S1-08 · EBI-75 · Pendientes y publicar | en revisión | #72 | Va encima de #71 |
 | 1 | 11 | S1-09a · EBI-94 · Repositorio de empresa | merged | #67 | Fila S1-09a de `make comprobar-local` |

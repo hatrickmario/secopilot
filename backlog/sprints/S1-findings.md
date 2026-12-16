@@ -1,0 +1,29 @@
+# S1 · Hallazgos
+
+Hallazgos del Sprint 1. Cada uno lleva una propuesta. Las que cambian el backlog, el PRD o un contrato son propuestas para
+HITL-2: las aceptan los ingenieros.
+
+## Evaluación local de S1-06 (16-dic)
+
+`make comprobar-local` sobre el pliego de la demo (68 páginas), con revisión humana de MJ. Las métricas están en
+«Evaluación local» de #69. Conclusiones:
+
+- La cadena funciona con un pliego real: 381 de 394 citas verificadas (96,7 %), 605 s y ninguna omisión en las cuatro
+  páginas sin requisitos que se revisaron. El recall del resto no se ha medido.
+- Que la cita exista no dice que la propuesta sea correcta. En la muestra de 20, 16 eran requisitos para el proponente,
+  12 tenían bien el tipo y 15 la categoría. Es una muestra pequeña, pero los errores se repiten por pocas causas.
+- Las causas están en la definición que recibe el modelo (hallazgos 3 a 6) y en la lectura de tablas (1, 2 y 7). No hay
+  datos que pidan cambiar de modelo.
+- Esta corrida es la línea base para medir el prompt v2.
+
+| # | Origen | Hallazgo | Evidencia | Propuesta |
+|---|---|---|---|---|
+| 1 | S1-05, S1-06 | El lector guardaba al revés el texto girado, y el modelo rechazó la página 55 (`modelo:rechazo`). Con el lector corregido no hubo rechazo | Páginas 54 y 55 (matriz de riesgos); #79 | Corregido en #79, pendiente de HITL-4 |
+| 2 | S1-05 | La extracción recibe las filas de una tabla sin saber qué encabezado toca a cada celda. La tabla que sigue en otra página pierde el encabezado, y las tablas del PDF traen columnas vacías y encabezados partidos. S2-04 lo resuelve solo para las tablas leídas por OCR | Páginas 54 y 55 | Historia nueva en el Sprint 2: normalizar también las tablas con texto nativo. Quitar columnas vacías, unir encabezados, buscarlos en los cuatro bordes, heredarlos en la página siguiente y entregar pares «encabezado: valor». Si no se reconocen, «Lectura deficiente» |
+| 3 | S1-06 | Los criterios de desempate salen como `criterio_ponderable`, pero no dan puntos y ninguno de los cuatro tipos les encaja. El PRD (§2) ya los deja sin valorar, con sus documentos en la lista de tareas de la oferta | 13 de los 31 «ponderable» y «jurídica» (páginas 30, 32, 34 y 35) | Separar el desempate con un tipo o una marca propia (nota de MJ). Cambia PRD §5.1 y el contrato de `Requisito` |
+| 4 | S1-06 | Las obligaciones del contratista (cobrar, firmar actas) salen como requisitos del proponente. El prompt pide solo lo exigido «al proponente»; el PRD §5.2 las contempla como «No valorable», por compromiso de ejecución | 4 de 20 en la muestra (páginas 37, 38 y 53) | Decidir antes de anotar el gold si se descartan o se extraen como «No valorable». Excluir las minutas informativas |
+| 5 | S1-06 | El prompt solo da el nombre de las seis categorías, y el PRD §5.1 solo define `equipo_de_trabajo` | `prompts/extraccion/v1/sistema.md` | Definir las seis en el PRD y en el prompt v2, con ejemplos de los límites: el documento de constitución de un consorcio es habilitante y jurídico, y el certificado que da puntaje es ponderable |
+| 6 | S1-06, S1-07 | Cuando hay duda entre dos categorías, el modelo elige una y no lo dice | Revisión de MJ | Que sugiera una y marque la duda, y que el requisito quede `pendiente_revision` (nota de MJ). Ese estado ya existe en S1-07 |
+| 7 | S1-05 | Una cita puede verificarse y no ser fiel al pliego: se compara con el texto del lector, que en una tabla mezcló el número de fila con la celda | Página 35 («Sociedad de 11.- Beneficio») | Añadir el caso a la historia del hallazgo 2 y comprobar la fidelidad con una muestra humana en cada evaluación |
+| 8 | PRD §5.4 | La regla por defecto da por no subsanables los documentos de desempate, y este pliego dice que sí lo son | Página 36, según MJ | Manda el pliego, como ya dice §5.4: la regla solo vale cuando el pliego calla. Al extraer «subsanable», leerlo del texto y usar este caso como prueba |
+| 9 | S1-03 | La consulta a SECOP II se corta a los 10 s por fase. Con 30 s contestó en 29,4 s. La evaluación usó la respuesta grabada | `FASE_MAXIMA_S` | Subir el límite en un PR aparte |
