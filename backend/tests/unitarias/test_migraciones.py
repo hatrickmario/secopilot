@@ -240,3 +240,12 @@ def test_bajar_documentos_de_empresa_borra_los_de_empresa_y_restaura_la_unicidad
     assert "DROP COLUMN ambito_id" in ddl
     assert "CONSTRAINT uq_documentos_licitacion_huella UNIQUE (licitacion_id, huella_sha256)" in ddl
     assert ddl.index("CONSTRAINT uq_documentos_licitacion_huella") < ddl.index("DROP INDEX ix_documentos_licitacion")
+
+
+def test_fragmentos_es_una_columna_nula_de_lecturas_y_se_quita_al_bajar() -> None:
+    subir = _ddl("0007:0008")
+    bajar = _ddl("0008:0007", bajar=True)
+
+    assert re.search(r"ALTER TABLE lecturas ADD COLUMN fragmentos INTEGER", subir)
+    assert "NOT NULL" not in subir.split("fragmentos")[1].split(";")[0]
+    assert "ALTER TABLE lecturas DROP COLUMN fragmentos" in bajar

@@ -25,6 +25,13 @@ dependencies = [
     "pdfplumber==0.11.11",
 ]
 
+[project.optional-dependencies]
+modelos = [
+    "sentence-transformers==6.3.0",
+    "torch==2.15.0",
+    "transformers==5.24.1",
+]
+
 [dependency-groups]
 # Herramientas del gate (ADR-008 §5.1).
 dev = [

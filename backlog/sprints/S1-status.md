@@ -2,10 +2,11 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-16, 14:51 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-16, 15:40 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: revisar los PR encadenados del lote 1, en este orden: #69, #71, #72, #70, #73, #74 y #76 (ver «PR
-encadenados»). Las grabaciones de S1-06, S1-07 y S1-11b están hechas; #69, #70, #71 y #76 esperan HITL-4. Siguen abiertos los puntos de «Pendiente de decidir».
+Próxima acción: revisar los PR encadenados del lote 1, en este orden: #69, #71, #72, #73, #74 y #76 (ver «PR
+encadenados»). Ya incluyen S1-09b (#70, fusionado). Las grabaciones están hechas; #69, #71 y #76 esperan HITL-4. Siguen
+abiertos los puntos de «Pendiente de decidir».
 
 ## Historias
 
@@ -24,8 +25,8 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 9 | S1-07 · EBI-72 · Validación por agente | en revisión | #71 | HITL-4: «Evaluación local» y `hitl-approved`. Grabaciones hechas |
 | 1 | 10 | S1-08 · EBI-75 · Pendientes y publicar | en revisión | #72 | Va encima de #71 |
 | 1 | 11 | S1-09a · EBI-94 · Repositorio de empresa | merged | #67 | Fila S1-09a de `make comprobar-local` |
-| 1 | 12 | S1-09b · EBI-131 · Indexar el repositorio | en revisión | #70 | HITL-4 |
-| 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | en revisión | #73 | Necesita #72 y #70 |
+| 1 | 12 | S1-09b · EBI-131 · Indexar el repositorio | merged | #70 | — |
+| 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | en revisión | #73 | Va encima de #72 |
 | 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | en revisión | #74 | Va encima de #73 |
 | 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | en revisión | #76 | HITL-4: «Evaluación local» y `hitl-approved`. Grabaciones hechas |
 | 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | todo | — | Empieza con S1-08 fusionada |
@@ -49,17 +50,14 @@ solo muestre su historia.
 | #69 | S1-06 | `master` |
 | #71 | S1-07 | rama de #69 |
 | #72 | S1-08 | rama de #71 |
-| #70 | S1-09b | `master` |
-| #73 | S1-10 | `factory/integracion-s1-08-s1-09b`, que junta #72 y #70 |
+| #73 | S1-10 | rama de #72 |
 | #74 | S1-11a | rama de #73 |
 | #76 | S1-11b | rama de #74 |
 
-- **Al fusionar uno, cambia la base del siguiente a `master`.** La rama `factory/integracion-s1-08-s1-09b` no tiene PR y
-  se borra cuando #73 esté en `master`.
-- **Migraciones.** #69 y #70 crean las dos una `0008`. En la rama de integración, la de S1-09b es `0011`. Si #70 entra
-  antes que #69, hay que renumerar las de S1-06, S1-07 y S1-08.
-- **Conflictos entre #72 y #70** en `dominio/resultados.py`, `persistencia/bloques.py`, `persistencia/trabajos.py` y sus
-  pruebas. Ya están resueltos en la rama de integración: sirve de referencia al fusionar la segunda.
+- **Al fusionar uno, cambia la base del siguiente a `master`.**
+- **Migraciones.** Detrás de `0008_fragmentos` (#70): S1-06 es `0009`, S1-07 `0010`, S1-08 `0011`, S1-10 `0012` y S1-11a
+  `0013`. Quien ya haya aplicado en local las de estas ramas con la numeración anterior debe recrear la base.
+- La rama `factory/integracion-s1-08-s1-09b` ya no hace falta: se puede borrar.
 
 ## Por qué se detuvo el lote 1 en S1-04
 

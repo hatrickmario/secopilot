@@ -162,7 +162,7 @@ def test_un_worker_vencido_que_intenta_cerrar_no_deja_bloques_escritos(fabrica_c
     trabajo = cola.reclamar(contenedor, {Etapa.lectura})
     assert trabajo is not None
     estado, causa, resultado = _ejecutar(contenedor, trabajo)
-    assert resultado is not None
+    assert isinstance(resultado, ResultadoLectura)
     assert len(resultado.bloques) > 0  # el worker lento sí leyó el PDF
 
     assert cola.cerrar(contenedor, trabajo, estado, causa, resultado) is False

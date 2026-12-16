@@ -4,6 +4,7 @@ import hashlib
 import io
 import logging
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -303,3 +304,60 @@ def test_el_repositorio_en_memoria_filtra_por_empresa_y_repite_la_unicidad() -> 
     assert repositorio.obtener(uno.id, owner_id=EMPRESA_A) == uno
     repositorio.eliminar(uno.id, owner_id=EMPRESA_A)
     assert repositorio.obtener(uno.id, owner_id=EMPRESA_A) is None
+
+
+def _ejecuciones(contenedor: Contenedor, owner_id: OwnerId) -> list[int]:
+    return sorted({t.version_ambito for t in _trabajos_del_repositorio(contenedor, owner_id)})
+
+
+def _trabajos_del_repositorio(contenedor: Contenedor, owner_id: OwnerId) -> list[Any]:
+    return contenedor.trabajos.listar_ambito(
+        Ambito.repositorio, owner_id, tipo_propietario=TipoPropietario.empresa, owner_id=owner_id
+    )
+
+
+def test_cada_carga_abre_su_ejecucion_con_la_version_siguiente_y_la_indexacion_la_hereda() -> None:
+    contenedor = Contenedor.en_memoria()
+    primero = certificado_existencia_sint_a()
+    segundo = certificado_experiencia_sint_a()
+
+    cargar(contenedor, [_archivo(primero)], owner_id=EMPRESA_A)
+    cargar(contenedor, [_archivo(segundo)], owner_id=EMPRESA_A)
+    cargar(contenedor, [_archivo(certificado_existencia_sint_a(), "SINT-c.pdf")], owner_id=EMPRESA_B)
+    drenar(contenedor)
+
+    por_documento = {(t.unidad_id, t.etapa): t.version_ambito for t in _trabajos_del_repositorio(contenedor, EMPRESA_A)}
+    assert sorted(set(por_documento.values())) == [1, 2]
+    for (unidad, etapa), version in por_documento.items():
+        assert por_documento[(unidad, Etapa.lectura)] == version, etapa
+    ultima = contenedor.ejecuciones.ultima(
+        Ambito.repositorio, EMPRESA_A, tipo_propietario=TipoPropietario.empresa, owner_id=EMPRESA_A
+    )
+    assert ultima is not None
+    assert ultima.version_ambito == 2
+    assert _ejecuciones(contenedor, EMPRESA_B) == [1]  # la versión es por empresa
+
+
+def test_varios_archivos_de_una_misma_carga_comparten_ejecucion() -> None:
+    contenedor = Contenedor.en_memoria()
+
+    cargar(
+        contenedor,
+        [_archivo(certificado_existencia_sint_a()), _archivo(certificado_experiencia_sint_a(), "SINT-b.pdf")],
+        owner_id=EMPRESA_A,
+    )
+
+    assert _ejecuciones(contenedor, EMPRESA_A) == [1]
+
+
+def test_un_duplicado_reparado_usa_la_version_de_la_carga_actual() -> None:
+    contenedor = Contenedor.en_memoria()
+    cargar(contenedor, [_archivo(certificado_experiencia_sint_a(), "SINT-b.pdf")], owner_id=EMPRESA_A)  # versión 1
+    contenido = certificado_existencia_sint_a()
+    documento = DocumentoEmpresa(uuid4(), "SINT-a.pdf", hashlib.sha256(contenido).hexdigest(), len(contenido), AHORA)
+    contenedor.documentos_empresa.crear(documento, owner_id=EMPRESA_A)  # sin trabajo de lectura
+
+    cargar(contenedor, [_archivo(contenido)], owner_id=EMPRESA_A)
+
+    (reparado,) = [t for t in _trabajos_del_repositorio(contenedor, EMPRESA_A) if t.unidad_id == documento.id]
+    assert reparado.version_ambito == 2
