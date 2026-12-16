@@ -16,7 +16,8 @@ from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoE
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente
-from secopilot.dominio.resultados import ResultadoEtapa, causa_documento_retirado
+from secopilot.dominio.requisitos import Requisito, ResultadoExtraccion
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -66,7 +67,7 @@ class BloqueRepositorioMemoria:
         self._cerrojo = threading.RLock()
         self._lecturas: dict[UUID, ResultadoLectura] = {}  # por documento
 
-    def escribir(self, resultado: ResultadoEtapa) -> None:
+    def escribir(self, resultado: ResultadoLectura | ResultadoIndexacion) -> None:
         """Escribe el resultado según su tipo; lo llama `cerrar` con el cerrojo de la cola tomado."""
         match resultado:
             case ResultadoIndexacion():
@@ -128,16 +129,56 @@ class BloqueRepositorioMemoria:
             }
 
 
+class RequisitoRepositorioMemoria:
+    """`RepositorioRequisitos` sobre un diccionario. Solo `AlmacenTrabajosMemoria.cerrar` escribe (`reemplazar`)."""
+
+    def __init__(self) -> None:
+        self._cerrojo = threading.RLock()
+        self._extracciones: dict[UUID, ResultadoExtraccion] = {}  # por documento
+
+    def reemplazar(self, resultado: ResultadoExtraccion) -> None:
+        """Sustituye la extracción del documento; lo llama `cerrar` con el cerrojo de la cola tomado."""
+        with self._cerrojo:
+            self._extracciones[resultado.documento_id] = resultado
+
+    def _propias(self, ambito_id: UUID, owner_id: OwnerId) -> list[ResultadoExtraccion]:
+        with self._cerrojo:
+            propias = [x for x in self._extracciones.values() if (x.ambito_id, x.owner_id) == (ambito_id, owner_id)]
+        return sorted(propias, key=lambda x: x.documento_id)
+
+    def listar(
+        self,
+        ambito_id: UUID,
+        *,
+        owner_id: OwnerId,
+        documento_id: UUID | None = None,
+        limite: int,
+        desplazamiento: int = 0,
+    ) -> tuple[list[Requisito], int]:
+        coinciden = [
+            r
+            for x in self._propias(ambito_id, owner_id)
+            if documento_id is None or x.documento_id == documento_id
+            for r in x.requisitos
+        ]
+        return coinciden[desplazamiento : desplazamiento + limite], len(coinciden)
+
+    def descartados(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, int]:
+        return {x.documento_id: x.descartados for x in self._propias(ambito_id, owner_id)}
+
+
 class AlmacenTrabajosMemoria:
     """`AlmacenTrabajos` sobre un diccionario, con el reloj inyectado y un cerrojo (el worker usa hilos).
 
     El orden de reclamo es el de creación y, a igual hora, el de encolado: no depende de los identificadores.
-    `bloques` es donde `cerrar` escribe el resultado de una lectura; el `Contenedor` lee de ese mismo repositorio.
+    `cerrar` escribe el resultado de una lectura en `bloques` y el de una extracción en `requisitos`; el `Contenedor` lee
+    de esos mismos repositorios.
     """
 
     def __init__(self, reloj: Callable[[], datetime], bloques: BloqueRepositorioMemoria | None = None) -> None:
         self._reloj = reloj
         self.bloques = bloques if bloques is not None else BloqueRepositorioMemoria()
+        self.requisitos = RequisitoRepositorioMemoria()
         self._cerrojo = threading.RLock()
         self._trabajos: dict[UUID, Trabajo] = {}  # los diccionarios conservan el orden de inserción
         self._por_huella: dict[str, UUID] = {}
@@ -251,7 +292,7 @@ class AlmacenTrabajosMemoria:
                 self._trabajos[trabajo_id] = replace(
                     trabajo,
                     estado=EstadoTrabajo.fallido,
-                    causa_fallo=causa_documento_retirado(resultado),
+                    causa_fallo=resultado.causa_retirado,
                     token_reclamo=None,
                     latido=None,
                     actualizado_en=self._ahora(),
@@ -263,7 +304,10 @@ class AlmacenTrabajosMemoria:
             for nuevo in siguientes:
                 self._insertar(nuevo)
             if resultado is not None and estado is EstadoTrabajo.hecho:
-                self.bloques.escribir(resultado)
+                if isinstance(resultado, ResultadoExtraccion):
+                    self.requisitos.reemplazar(resultado)
+                else:
+                    self.bloques.escribir(resultado)
             return True
 
     def _retirado(self, resultado: ResultadoEtapa) -> bool:

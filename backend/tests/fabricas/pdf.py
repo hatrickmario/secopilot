@@ -11,6 +11,7 @@ una imagen PNG de texto rasterizado con Pillow, sin objetos de texto (hay que le
 
 from collections.abc import Sequence
 from io import BytesIO
+from textwrap import wrap
 
 from PIL import Image, ImageDraw, ImageFont
 from reportlab.lib.pagesizes import LETTER
@@ -110,6 +111,51 @@ def pliego_sint(
             lienzo.drawString(72, alto - 72 - 24 * len(lineas), f"Pagina {numero} de {paginas}")
             if numero == pagina_de_tabla and tabla:
                 _dibujar_tabla(lienzo, tabla, alto)
+        lienzo.showPage()
+    lienzo.save()
+    return salida.getvalue()
+
+
+REQUISITO_EXISTENCIA_S1_11 = (
+    "El proponente debe aportar el certificado de existencia y representación legal, en el que conste que su objeto "
+    "social le permite ejecutar el objeto del contrato y que la duración de la sociedad no es inferior al plazo del "
+    "contrato y un año más."
+)
+REQUISITO_EXPERIENCIA_S1_11 = (
+    "El proponente debe acreditar experiencia con máximo tres (3) contratos terminados cuyo objeto esté relacionado con "
+    "el desarrollo o el mantenimiento de software."
+)
+# Sembrado para S1-07: nada en su página dice si es habilitante o ponderable.
+REQUISITO_SEMBRADO_S1_07 = "El proponente debe presentar la constancia de visita técnica al sitio de la obra."
+PARRAFO_SIN_OBLIGACIONES = (
+    "La entidad SINT atiende a la ciudadanía en su sede principal y publica en su página web los informes de gestión de "
+    "cada vigencia."
+)
+MENCION_NO_EXIGIDA = "La entidad podrá solicitar al adjudicatario una póliza de cumplimiento."
+CARACTERES_POR_LINEA = 80  # a 12 puntos, una línea así cabe entre los márgenes
+
+
+def pliego_sint_s1() -> bytes:
+    """`SINT-pliego.pdf`: tres páginas con los dos requisitos de S1-11b y el sembrado de S1-07 (`extraer-requisitos`).
+
+    Cambiar su texto invalida las grabaciones de la extracción (ADR-008 §3.11).
+    """
+    paginas = (
+        (REQUISITO_EXISTENCIA_S1_11, PARRAFO_SIN_OBLIGACIONES),
+        (REQUISITO_EXPERIENCIA_S1_11, MENCION_NO_EXIGIDA),
+        (REQUISITO_SEMBRADO_S1_07,),
+    )
+    salida = BytesIO()
+    lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0)
+    lienzo.setTitle(f"{PREFIJO}pliego")
+    for parrafos in paginas:
+        lienzo.setFont("Helvetica", 12)
+        alto = LETTER[1] - 72
+        for parrafo in parrafos:
+            for linea in wrap(parrafo, CARACTERES_POR_LINEA):
+                lienzo.drawString(72, alto, linea)
+                alto -= 18
+            alto -= 18
         lienzo.showPage()
     lienzo.save()
     return salida.getvalue()

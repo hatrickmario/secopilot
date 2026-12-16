@@ -151,7 +151,10 @@ def listar(
         documentos = listar_documentos(contenedor, licitacion_id, owner_id=owner_id)
     except LicitacionInexistente:
         raise licitacion_no_encontrada() from None
-    elementos = [Documento.desde_dominio(x.documento, x.estado, x.lectura, x.causa_fallo) for x in documentos]
+    elementos = [
+        Documento.desde_dominio(x.documento, x.estado, x.lectura, x.causa_fallo, x.requisitos_descartados)
+        for x in documentos
+    ]
     return ListaDocumentos(elementos=elementos, total=len(elementos))
 
 

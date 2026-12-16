@@ -14,7 +14,8 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.resultados import ResultadoEtapa, causa_documento_retirado
+from secopilot.dominio.requisitos import ResultadoExtraccion
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -27,6 +28,7 @@ from secopilot.dominio.trabajos import (
 )
 from secopilot.persistencia.base import Base
 from secopilot.persistencia.bloques import escribir_resultado
+from secopilot.persistencia.requisitos import escribir_extraccion
 
 # Solo las columnas que `cerrar` consulta; `documentos.py` importa de este módulo, así que no se puede importar su modelo.
 _DOCUMENTOS = table(
@@ -236,15 +238,10 @@ class AlmacenTrabajosSql:
         """
         ahora = self._ahora()
         with self._fabrica.begin() as sesion:
-            escribe = resultado is not None and estado is EstadoTrabajo.hecho
-            if resultado is not None and escribe and not self._documento_vigente(sesion, resultado):
-                # El documento se retiró mientras se leía: escribir violaría la FK. Se cierra sin escribir nada.
-                estado, causa, siguientes, escribe = (
-                    EstadoTrabajo.fallido,
-                    causa_documento_retirado(resultado),
-                    (),
-                    False,
-                )
+            pendiente = resultado if estado is EstadoTrabajo.hecho else None
+            if pendiente is not None and not self._documento_vigente(sesion, pendiente):
+                # El documento se retiró mientras corría la etapa: escribir violaría la FK. Se cierra sin escribir nada.
+                estado, causa, siguientes, pendiente = EstadoTrabajo.fallido, pendiente.causa_retirado, (), None
             actualizado = sesion.execute(
                 update(TrabajoFila)
                 .where(
@@ -256,17 +253,17 @@ class AlmacenTrabajosSql:
             )
             if actualizado.rowcount == 0:  # type: ignore[attr-defined]
                 return False
-            if escribe and resultado is not None:
-                escribir_resultado(sesion, resultado)
+            if isinstance(pendiente, ResultadoExtraccion):
+                escribir_extraccion(sesion, pendiente)
+            elif pendiente is not None:
+                escribir_resultado(sesion, pendiente)
             for nuevo in siguientes:
                 self._insertar(sesion, nuevo)
             return True
 
     @staticmethod
-    def _documento_vigente(sesion: Session, resultado: ResultadoEtapa | None) -> bool:
+    def _documento_vigente(sesion: Session, resultado: ResultadoEtapa) -> bool:
         """El documento sigue en `documentos` con ese propietario; la fila queda bloqueada hasta el commit."""
-        if resultado is None:
-            return False
         fila = sesion.execute(
             select(_DOCUMENTOS.c.id)
             .where(

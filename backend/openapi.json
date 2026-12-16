@@ -122,6 +122,19 @@
         "title": "Bloque",
         "type": "object"
       },
+      "CategoriaRequisito": {
+        "description": "De qué trata el requisito (PRD §2).",
+        "enum": [
+          "juridica",
+          "financiera",
+          "tecnica",
+          "experiencia",
+          "equipo_de_trabajo",
+          "documental"
+        ],
+        "title": "CategoriaRequisito",
+        "type": "string"
+      },
       "Causa": {
         "description": "Por qué se rechaza un archivo (valores del contrato de la API).",
         "enum": [
@@ -195,7 +208,7 @@
                 "type": "null"
               }
             ],
-            "description": "Con estado `error_lectura`: `lectura:pdf_ilegible` o `lectura:pdf_cifrado`. Con `indexacion_fallida`: `indexacion:<causa>`.",
+            "description": "Solo si falló una etapa: `lectura:pdf_ilegible` o `lectura:pdf_cifrado` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
             "title": "Causa Fallo"
           },
           "estado": {
@@ -252,6 +265,18 @@
             ],
             "description": "Números de página (desde 1) sin texto, que necesitan OCR y no tienen bloques; `null` sin leer.",
             "title": "Paginas Requieren Ocr"
+          },
+          "requisitos_descartados": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; `null` mientras no se han extraído los requisitos.",
+            "title": "Requisitos Descartados"
           },
           "tamano_bytes": {
             "title": "Tamano Bytes",
@@ -444,6 +469,17 @@
           "publicada"
         ],
         "title": "EstadoLicitacion",
+        "type": "string"
+      },
+      "EstadoRevision": {
+        "description": "Estado de revisión de un requisito de una licitación (ADR-008 §3.9). Lo rellena la etapa `validacion`.",
+        "enum": [
+          "validado_automaticamente",
+          "pendiente_revision",
+          "confirmado",
+          "descartado"
+        ],
+        "title": "EstadoRevision",
         "type": "string"
       },
       "Etapa": {
@@ -880,6 +916,28 @@
         "title": "ListaLicitaciones",
         "type": "object"
       },
+      "ListaRequisitos": {
+        "description": "Requisitos por documento y orden de aparición. `total` cuenta los que cumplen el filtro, sin paginar.",
+        "properties": {
+          "elementos": {
+            "items": {
+              "$ref": "#/components/schemas/Requisito"
+            },
+            "title": "Elementos",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "elementos",
+          "total"
+        ],
+        "title": "ListaRequisitos",
+        "type": "object"
+      },
       "NuevaLicitacion": {
         "description": "Cuerpo de `POST /licitaciones`: el código y el `url` de la ficha elegida (el servidor vuelve a consultarla).",
         "properties": {
@@ -959,6 +1017,71 @@
         "title": "Rechazado",
         "type": "object"
       },
+      "Requisito": {
+        "description": "Una propuesta de requisito con su texto literal y el lugar del documento donde está.",
+        "properties": {
+          "bloque_id": {
+            "description": "El bloque donde empieza el texto literal.",
+            "format": "uuid",
+            "title": "Bloque Id",
+            "type": "string"
+          },
+          "categoria": {
+            "$ref": "#/components/schemas/CategoriaRequisito"
+          },
+          "documento_id": {
+            "format": "uuid",
+            "title": "Documento Id",
+            "type": "string"
+          },
+          "estado_revision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EstadoRevision"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` mientras el requisito no se ha validado."
+          },
+          "huella": {
+            "description": "SHA-256 del documento, la página y el texto literal normalizado.",
+            "title": "Huella",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "pagina": {
+            "description": "Número de página, desde 1.",
+            "title": "Pagina",
+            "type": "integer"
+          },
+          "texto_literal": {
+            "description": "Copia del texto del documento; aparece en la página citada.",
+            "title": "Texto Literal",
+            "type": "string"
+          },
+          "tipo": {
+            "$ref": "#/components/schemas/TipoRequisito"
+          }
+        },
+        "required": [
+          "id",
+          "documento_id",
+          "texto_literal",
+          "pagina",
+          "bloque_id",
+          "tipo",
+          "categoria",
+          "huella"
+        ],
+        "title": "Requisito",
+        "type": "object"
+      },
       "ResultadoSubida": {
         "description": "Resultado de una subida: lo guardado y lo rechazado. Un rechazo no afecta a los demás archivos.",
         "properties": {
@@ -1007,6 +1130,17 @@
           "fila_tabla"
         ],
         "title": "TipoBloque",
+        "type": "string"
+      },
+      "TipoRequisito": {
+        "description": "Qué efecto tiene el requisito (PRD §5.1).",
+        "enum": [
+          "habilitante",
+          "documento_obligatorio",
+          "criterio_ponderable",
+          "especificacion_tecnica"
+        ],
+        "title": "TipoRequisito",
         "type": "string"
       }
     }
@@ -1773,6 +1907,120 @@
         },
         "summary": "Consultar el registro de una ejecución",
         "x-perfil": "administracion"
+      }
+    },
+    "/api/v1/licitaciones/{licitacion_id}/requisitos": {
+      "get": {
+        "description": "Las propuestas con cita verificada, por documento y orden de aparición.\n\nAdministración las lee siempre; una empresa, solo las de licitaciones publicadas. Un documento sin extraer, o cuya\nextracción falló, no aporta ninguna.",
+        "operationId": "listar_api_v1_licitaciones__licitacion_id__requisitos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Solo los requisitos de ese documento.",
+            "in": "query",
+            "name": "documento_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Solo los requisitos de ese documento.",
+              "title": "Documento Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "desplazamiento",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Desplazamiento",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaRequisitos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe, o es un borrador y quien pide es una empresa"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Listar los requisitos de una licitación",
+        "x-perfil": "cualquiera"
       }
     },
     "/api/v1/postulaciones/{postulacion_id}/avance": {

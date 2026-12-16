@@ -210,7 +210,7 @@ def test_bajar_la_migracion_de_documentos_quita_la_tabla_y_la_columna() -> None:
 
 
 def test_bloques_tiene_texto_largo_y_se_borra_con_su_documento() -> None:
-    ddl = _ddl("head")
+    ddl = _ddl("0005:0006")
 
     assert "texto MEDIUMTEXT NOT NULL" in ddl
     assert ddl.count("FOREIGN KEY(documento_id) REFERENCES documentos (id) ON DELETE CASCADE") == 2
@@ -240,6 +240,15 @@ def test_bajar_documentos_de_empresa_borra_los_de_empresa_y_restaura_la_unicidad
     assert "DROP COLUMN ambito_id" in ddl
     assert "CONSTRAINT uq_documentos_licitacion_huella UNIQUE (licitacion_id, huella_sha256)" in ddl
     assert ddl.index("CONSTRAINT uq_documentos_licitacion_huella") < ddl.index("DROP INDEX ix_documentos_licitacion")
+
+
+def test_requisitos_tiene_texto_largo_huella_unica_y_se_borra_con_su_documento() -> None:
+    ddl = _ddl("0008:0009")
+
+    assert "texto_literal MEDIUMTEXT NOT NULL" in ddl
+    assert "estado_revision VARCHAR(30)," in ddl  # nula hasta la etapa `validacion`
+    assert ddl.count("FOREIGN KEY(documento_id) REFERENCES documentos (id) ON DELETE CASCADE") == 2
+    assert "CONSTRAINT uq_requisitos_documento_huella UNIQUE (documento_id, huella)" in ddl
 
 
 def test_fragmentos_es_una_columna_nula_de_lecturas_y_se_quita_al_bajar() -> None:

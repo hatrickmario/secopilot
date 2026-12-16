@@ -140,7 +140,7 @@ Todas las rutas cuelgan de `/api/v1`. La columna **Perfil** dice qué sesión pu
 | `/licitaciones/{l}` | `GET`; `PATCH` (fecha de cierre y presupuesto, FR-28) | `GET` ambos; `PATCH` administracion | Una empresa recibe 404 si está en borrador |
 | `/licitaciones/{l}/publicar` | `POST` | administracion | 409 si no se cumplen las condiciones de publicación del flujo |
 | `/licitaciones/{l}/documentos` | `POST` (multipart), `GET`; `PATCH /{d}` (rol, versión, vigencia); `PUT /{d}` (reemplazar); `DELETE /{d}` (retirar); `POST /{d}/reextraer`; `GET /{d}/contenido`; `GET /{d}/bloques ?pagina=` (paginado) | administracion; las lecturas también empresa si está publicada | Las escrituras, solo en borrador. `bloques` son las líneas de texto y filas de tabla con página y caja que produce la etapa `lectura` (FR-05); un documento sin leer devuelve una lista vacía, y un documento inexistente o de otra licitación, 404 `documento-no-encontrado` |
-| `/licitaciones/{l}/requisitos` | `GET` (paginado, filtro por revisión); `POST` (agregar con cita y localizador); `PATCH /{r}` (confirmar, descartar con motivo, restaurar o corregir); `POST /confirmar-pendientes` | administracion; `GET` también empresa si está publicada | FR-09, FR-20, FR-30 |
+| `/licitaciones/{l}/requisitos` | `GET` (paginado, filtro por `documento_id` y por revisión); `POST` (agregar con cita y localizador); `PATCH /{r}` (confirmar, descartar con motivo, restaurar o corregir); `POST /confirmar-pendientes` | administracion; `GET` también empresa si está publicada | FR-09, FR-20, FR-30 |
 | `/licitaciones/{l}/avance` · `/licitaciones/{l}/trabajos/{t}/reintentar` | `GET` · `POST` → 202 | administracion | §3.9 y §3.7 |
 | `/repositorio/documentos` | `POST` (multipart), `GET`; `PATCH /{d}` (tipo, titular, categorías); `PUT /{d}` (reemplazar); `DELETE /{d}`; `GET /{d}/contenido` | empresa | Repositorio de la empresa de la sesión (FR-03). Hoy (S1-09a): `POST`, `GET` y `GET /{d}/contenido`, con las mismas comprobaciones y causas de rechazo que la subida de una licitación; el duplicado es por empresa. Un documento de otra empresa da 404 `documento-no-encontrado` y administración, 403 `perfil-no-autorizado` (también al descargar) |
 | `/repositorio/trabajos/{t}/reintentar` | `POST` → 202 | empresa | |
@@ -204,7 +204,7 @@ Administración no tiene ninguna ruta hacia el repositorio, las postulaciones ni
 | Error de infraestructura (MariaDB, S3, Qdrant) o latido vencido | Cola (`intentos_max` = 2) | 2 ejecuciones del trabajo |
 | Fallos del modelo agotados en las dos primeras capas | Ninguna: el trabajo pasa directo a `fallido` | — |
 
-Como mucho hay 6 peticiones HTTP al modelo por ejecución de un trabajo, y 12 si además falla la infraestructura (2 ejecuciones × 2 respuestas × 3 peticiones). El timeout por petición al modelo es de 120 s. `intentos_max` y el timeout viven en `prompts/umbrales.yaml`.
+Como mucho hay 6 peticiones HTTP al modelo por llamada a `ClienteModelo`, y 12 si además falla la infraestructura (2 ejecuciones × 2 respuestas × 3 peticiones). La etapa `extraccion` hace una llamada por página con texto, así que su máximo se multiplica por esas páginas. El timeout por petición al modelo es de 120 s. `intentos_max` y el timeout viven en `prompts/umbrales.yaml`.
 
 **Efecto de un trabajo fallido.**
 

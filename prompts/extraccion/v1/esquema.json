@@ -1,0 +1,50 @@
+{
+  "$defs": {
+    "PropuestaRequisito": {
+      "type": "object",
+      "description": "Una propuesta del modelo. `tipo` y `categoria` son texto: el dominio descarta los valores que no existen.",
+      "title": "PropuestaRequisito",
+      "properties": {
+        "texto_literal": {
+          "type": "string",
+          "title": "Texto Literal"
+        },
+        "pagina": {
+          "type": "integer",
+          "title": "Pagina"
+        },
+        "tipo": {
+          "type": "string",
+          "title": "Tipo"
+        },
+        "categoria": {
+          "type": "string",
+          "title": "Categoria"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "texto_literal",
+        "pagina",
+        "tipo",
+        "categoria"
+      ]
+    }
+  },
+  "type": "object",
+  "description": "Lo que devuelve el modelo para una página.",
+  "title": "SalidaExtraccion",
+  "properties": {
+    "requisitos": {
+      "type": "array",
+      "title": "Requisitos",
+      "items": {
+        "$ref": "#/$defs/PropuestaRequisito"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "requisitos"
+  ]
+}

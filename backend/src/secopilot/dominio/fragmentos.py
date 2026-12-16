@@ -12,7 +12,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID, uuid5
 
 from secopilot.dominio.bloques import Bloque, TipoBloque
@@ -79,6 +79,8 @@ class ResultadoBusqueda:
 @dataclass(frozen=True)
 class ResultadoIndexacion:
     """El resultado de la etapa `indexacion`: lo escribe `cerrar` junto con el estado del trabajo (ADR-008 §3.7)."""
+
+    causa_retirado: ClassVar[str] = CAUSA_DOCUMENTO_RETIRADO
 
     tipo_propietario: TipoPropietario
     owner_id: OwnerId

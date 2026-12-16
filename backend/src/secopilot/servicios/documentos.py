@@ -30,7 +30,7 @@ from secopilot.dominio.trabajos import (
     Etapa,
     NuevoTrabajo,
     TipoPropietario,
-    causa_error_lectura,
+    causa_fallo_documento,
     estado_documento,
 )
 from secopilot.servicios.contenedor import Contenedor
@@ -57,12 +57,16 @@ class ArchivoSubido:
 
 @dataclass(frozen=True)
 class DocumentoConEstado:
-    """El documento con su estado y, si ya se leyó, su resumen; `causa_fallo` solo con `error_lectura`."""
+    """El documento con su estado y, si ya se leyó, su resumen; `causa_fallo` solo si falló una etapa.
+
+    `requisitos_descartados` es `None` mientras no se han extraído sus requisitos.
+    """
 
     documento: Documento | DocumentoEmpresa
     estado: EstadoDocumento
     lectura: ResumenLectura | None = None
     causa_fallo: str | None = None
+    requisitos_descartados: int | None = None
 
 
 @dataclass(frozen=True)
@@ -222,14 +226,19 @@ def listar_documentos(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: 
         Ambito.licitacion, licitacion_id, tipo_propietario=TipoPropietario.administracion, owner_id=owner_id
     )
     lecturas = contenedor.bloques.resumenes(licitacion_id, owner_id=owner_id)
+    descartados = contenedor.requisitos.descartados(licitacion_id, owner_id=owner_id)
     resultado: list[DocumentoConEstado] = []
     for documento in contenedor.documentos.listar(licitacion_id, owner_id=owner_id):
         propios = [t for t in trabajos if t.unidad_id == documento.id]
-        estado = estado_documento(propios)
-        causa = None
-        if estado is EstadoDocumento.error_lectura:
-            causa = causa_error_lectura(propios)
-        resultado.append(DocumentoConEstado(documento, estado, lecturas.get(documento.id), causa))
+        resultado.append(
+            DocumentoConEstado(
+                documento,
+                estado_documento(propios),
+                lecturas.get(documento.id),
+                causa_fallo_documento(propios),
+                descartados.get(documento.id),
+            )
+        )
     return resultado
 
 

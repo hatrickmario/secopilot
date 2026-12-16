@@ -29,7 +29,6 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.fragmentos import ResultadoIndexacion
-from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.persistencia.base import Base
 
 LOTE = 1000  # filas por INSERT: una página de PDF tiene decenas de bloques, un pliego largo miles
@@ -153,8 +152,8 @@ def escribir_indexacion(sesion: Session, resultado: ResultadoIndexacion) -> None
     )
 
 
-def escribir_resultado(sesion: Session, resultado: ResultadoEtapa) -> None:
-    """Escribe el resultado de una etapa según su tipo; `cerrar` lo llama con la sesión que comprobó el token."""
+def escribir_resultado(sesion: Session, resultado: ResultadoLectura | ResultadoIndexacion) -> None:
+    """Escribe el resultado de una etapa que guarda en `lecturas`, según su tipo; `cerrar` lo llama con la sesión que comprobó el token."""
     match resultado:
         case ResultadoIndexacion():
             escribir_indexacion(sesion, resultado)
