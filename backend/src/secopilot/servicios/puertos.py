@@ -5,6 +5,7 @@ vive en `persistencia`. Los puertos solo hablan con tipos de `dominio`, nunca co
 """
 
 from collections.abc import Collection, Iterator, Sequence
+from datetime import datetime
 from typing import BinaryIO, Protocol
 from uuid import UUID
 
@@ -13,7 +14,7 @@ from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
-from secopilot.dominio.requisitos import EstadoRevision, Requisito
+from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
@@ -148,6 +149,10 @@ class RepositorioLicitaciones(Protocol):
 
     def listar(self, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None) -> list[Licitacion]:
         """Las licitaciones de ese propietario por orden de creación; con `estado`, solo las de ese estado."""
+        ...
+
+    def publicar(self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime) -> bool:
+        """Pasa el borrador a `publicada`; `False` si no es un borrador de ese propietario."""
         ...
 
 
@@ -288,7 +293,8 @@ class RepositorioBloques(Protocol):
 class RepositorioRequisitos(Protocol):
     """Requisitos extraídos (tabla de producto, ADR-008 §3.4): toda lectura filtra por `owner_id`.
 
-    Como los bloques, los escribe `AlmacenTrabajos.cerrar`.
+    Como los bloques, los escribe `AlmacenTrabajos.cerrar`. Cada requisito se lee con la decisión de administración
+    unida, si la hay: su estado manda sobre el de la validación.
     """
 
     def listar(
@@ -297,19 +303,27 @@ class RepositorioRequisitos(Protocol):
         *,
         owner_id: OwnerId,
         documento_id: UUID | None = None,
-        estado_revision: EstadoRevision | None = None,
+        estados: Collection[EstadoRevision] | None = None,
         limite: int,
         desplazamiento: int = 0,
     ) -> tuple[list[Requisito], int]:
-        """Los de la licitación (de ese documento o en ese estado, si se pide) por documento y orden, y el total sin paginar."""
+        """Los de la licitación (de ese documento o en esos estados, si se pide) por documento y orden, y el total sin paginar."""
         ...
 
     def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None: ...
 
+    def pendientes(self, ambito_id: UUID, *, owner_id: OwnerId) -> list[Requisito]:
+        """Los requisitos sin decisión que la validación no dio por buenos o todavía no vio."""
+        ...
+
+    def decidir(self, decisiones: Sequence[Decision], *, owner_id: OwnerId) -> None:
+        """Guarda todas las decisiones o ninguna. `DecisionExistente` si alguno de los requisitos ya tenía una."""
+        ...
+
     def recuento_validacion(
         self, requisito_ids: Collection[UUID], *, ambito_id: UUID, owner_id: OwnerId
     ) -> dict[EstadoRevision, int]:
-        """Cuántos de esos requisitos dejó la validación por agente en cada estado; los demás estados no aparecen."""
+        """Cuántos de esos requisitos dejó la validación por agente en cada estado, sin mirar las decisiones posteriores."""
         ...
 
     def descartados(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, int]:

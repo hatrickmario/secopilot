@@ -1,8 +1,10 @@
-"""Requisitos extraídos de una licitación (FR-07, FR-08)."""
+"""Requisitos extraídos de una licitación y su revisión (FR-07 a FR-09, FR-20)."""
 
+from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from secopilot.dominio.requisitos import CategoriaRequisito, EstadoRevision, TipoRequisito
 from secopilot.dominio.requisitos import Requisito as RequisitoDominio
@@ -26,6 +28,11 @@ class Requisito(BaseModel):
         default=None, description="`null` mientras el requisito no se ha validado."
     )
     motivo_revision: str | None = Field(default=None, description="Por qué tiene ese estado de revisión.")
+    decidido_por: UUID | None = Field(
+        default=None, description="Solo para administración: la cuenta que confirmó o descartó el requisito."
+    )
+    decidido_en: datetime | None = Field(default=None, description="Cuándo se confirmó o descartó.")
+    motivo_descarte: str | None = Field(default=None, description="Solo para administración.")
     huella: str = Field(description="SHA-256 del documento, la página y el texto literal normalizado.")
 
     @classmethod
@@ -42,8 +49,33 @@ class Requisito(BaseModel):
             fragmento_citado=requisito.fragmento_citado,
             estado_revision=requisito.estado_revision,
             motivo_revision=requisito.motivo_revision,
+            decidido_por=requisito.decidido_por,
+            decidido_en=requisito.decidido_en,
+            motivo_descarte=requisito.motivo_descarte,
             huella=requisito.huella,
         )
+
+
+class ConfirmarRequisito(BaseModel):
+    """El requisito pendiente es correcto."""
+
+    accion: Literal["confirmar"]
+
+
+class DescartarRequisito(BaseModel):
+    """El requisito pendiente no es un requisito; hay que decir por qué."""
+
+    accion: Literal["descartar"]
+    motivo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+ResolucionRequisito = Annotated[ConfirmarRequisito | DescartarRequisito, Field(discriminator="accion")]
+
+
+class PendientesConfirmados(BaseModel):
+    """Cuántos requisitos pendientes se confirmaron."""
+
+    confirmados: int
 
 
 class ListaRequisitos(BaseModel):

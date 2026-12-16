@@ -15,8 +15,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.trabajos import Ambito, TipoPropietario, hora_utc_sin_zona
-from secopilot.persistencia.base import Base
-from secopilot.persistencia.trabajos import HORA
+from secopilot.persistencia.base import HORA, Base
 
 
 class EjecucionFila(Base):

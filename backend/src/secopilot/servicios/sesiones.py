@@ -28,9 +28,10 @@ __all__ = ["CuentaExistente", "Reloj", "ServicioSesiones", "SesionActual"]
 
 @dataclass(frozen=True)
 class SesionActual:
-    """Sesión vigente: la cuenta y la clave de la sesión (hash del token)."""
+    """Sesión vigente: la cuenta, su identificador y la clave de la sesión (hash del token)."""
 
     cuenta: Cuenta
+    cuenta_id: UUID
     token_hash: str
 
 
@@ -119,7 +120,7 @@ class ServicioSesiones:
         if not vigente or cuenta is None or not cuenta.activa:
             return None
         self._almacen.guardar_sesion(replace(sesion, ultimo_uso_en=ahora))
-        return SesionActual(_a_cuenta(cuenta), sesion.token_hash)
+        return SesionActual(_a_cuenta(cuenta), cuenta.id, sesion.token_hash)
 
     def cerrar(self, token_hash: str) -> None:
         """Marca `cerrada_en`."""

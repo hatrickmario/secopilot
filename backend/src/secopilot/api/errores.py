@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from secopilot.contrato.problema import Problema
+from secopilot.dominio.publicacion import CondicionPublicacion
 
 BASE_TIPO = "https://secopilot.local/problemas/"
 MEDIA_TYPE = "application/problem+json"
@@ -77,6 +78,26 @@ def requisito_no_encontrado() -> ProblemaError:
     return ProblemaError(404, "requisito-no-encontrado", "Requisito no encontrado", "No existe ese requisito.")
 
 
+def transicion_no_valida() -> ProblemaError:
+    return ProblemaError(
+        409, "transicion-no-valida", "Transición no válida", "El requisito ya no está pendiente de revisión."
+    )
+
+
+def licitacion_publicada() -> ProblemaError:
+    return ProblemaError(
+        409, "licitacion-publicada", "Licitación publicada", "La licitación ya está publicada y es de solo lectura."
+    )
+
+
+def publicacion_no_permitida(condiciones: list[CondicionPublicacion]) -> ProblemaError:
+    error = ProblemaError(
+        409, "publicacion-no-permitida", "Publicación no permitida", "La licitación no cumple las condiciones."
+    )
+    error.problema.condiciones_incumplidas = condiciones
+    return error
+
+
 def peticion_demasiado_grande() -> ProblemaError:
     return ProblemaError(
         413,
@@ -93,7 +114,9 @@ def archivos_ausentes() -> ProblemaError:
 
 
 def _respuesta(problema: Problema, headers: Mapping[str, str] | None = None) -> JSONResponse:
-    return JSONResponse(problema.model_dump(), status_code=problema.status, headers=headers, media_type=MEDIA_TYPE)
+    return JSONResponse(
+        problema.model_dump(exclude_none=True), status_code=problema.status, headers=headers, media_type=MEDIA_TYPE
+    )
 
 
 def _a_problema(documento: dict[str, Any]) -> None:

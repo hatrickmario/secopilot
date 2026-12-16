@@ -19,11 +19,11 @@ from secopilot.persistencia.objetos import AlmacenObjetosS3, ConfigS3
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import (
     ArchivoSubido,
-    LicitacionInexistente,
     abrir_contenido,
     adjuntar,
     listar_documentos,
 )
+from secopilot.servicios.licitaciones import LicitacionInexistente
 from secopilot.servicios.memoria import AlmacenObjetosMemoria, DocumentoRepositorioMemoria
 from tests.fabricas.pdf import pliego_sint
 

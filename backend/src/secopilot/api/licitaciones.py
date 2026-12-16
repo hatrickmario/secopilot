@@ -17,6 +17,8 @@ from secopilot.api.errores import (
     ficha_no_coincide,
     fuente_no_disponible,
     licitacion_no_encontrada,
+    licitacion_publicada,
+    publicacion_no_permitida,
 )
 from secopilot.contrato.ejecuciones import Ejecucion
 from secopilot.contrato.licitaciones import Licitacion, LicitacionResumen, ListaLicitaciones, NuevaLicitacion
@@ -26,10 +28,13 @@ from secopilot.servicios.ejecuciones import consultar_ejecucion, ultima_ejecucio
 from secopilot.servicios.licitaciones import (
     FichaNoCoincide,
     FuenteSecopNoDisponible,
+    LicitacionInexistente,
+    LicitacionPublicada,
     crear_borrador,
     listar_licitaciones,
     obtener_licitacion,
 )
+from secopilot.servicios.publicacion import PublicacionNoPermitida, publicar_licitacion
 from secopilot.servicios.sesiones import SesionActual
 
 router = APIRouter()
@@ -108,6 +113,41 @@ def consultar(
         raise licitacion_no_encontrada()
     ultima = ultima_ejecucion_id(contenedor, licitacion_id) if sesion.cuenta.perfil is Perfil.ADMINISTRACION else None
     return Licitacion.desde_dominio(licitacion, ultima)
+
+
+@router.post(
+    "/licitaciones/{licitacion_id}/publicar",
+    summary="Publicar una licitación",
+    response_model=Licitacion,
+    **_declarar(
+        "administracion",
+        {
+            404: respuesta_problema("La licitación no existe"),
+            409: respuesta_problema(
+                "Falta algo para publicar (`publicacion-no-permitida`, con `condiciones_incumplidas`) "
+                "o ya está publicada (`licitacion-publicada`)"
+            ),
+        },
+    ),
+)
+def publicar(
+    licitacion_id: UUID,
+    owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Licitacion:
+    """Exige documentos, ninguno en proceso y ningún requisito pendiente. Publicada, es de solo lectura.
+
+    Desde ese momento la ven las empresas. Un documento que no se pudo leer no impide publicar.
+    """
+    try:
+        licitacion = publicar_licitacion(contenedor, licitacion_id, owner_id=owner_id)
+    except LicitacionInexistente:
+        raise licitacion_no_encontrada() from None
+    except LicitacionPublicada:
+        raise licitacion_publicada() from None
+    except PublicacionNoPermitida as error:
+        raise publicacion_no_permitida(error.condiciones) from None
+    return Licitacion.desde_dominio(licitacion, ultima_ejecucion_id(contenedor, licitacion_id))
 
 
 @router.get(

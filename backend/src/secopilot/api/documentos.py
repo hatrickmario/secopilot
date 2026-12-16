@@ -26,6 +26,7 @@ from secopilot.api.errores import (
     archivos_ausentes,
     documento_no_encontrado,
     licitacion_no_encontrada,
+    licitacion_publicada,
     peticion_demasiado_grande,
 )
 from secopilot.contrato.documentos import Bloque, Documento, ListaBloques, ListaDocumentos, Rechazado, ResultadoSubida
@@ -33,12 +34,12 @@ from secopilot.dominio.cuentas import OwnerId
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import (
     ArchivoSubido,
-    LicitacionInexistente,
     abrir_contenido,
     adjuntar,
     listar_bloques,
     listar_documentos,
 )
+from secopilot.servicios.licitaciones import LicitacionInexistente, LicitacionPublicada
 from secopilot.servicios.sesiones import SesionActual
 
 router = APIRouter()
@@ -93,6 +94,7 @@ def con_limite(request: Request, limite: int) -> Request:
     response_model=ResultadoSubida,
     **_declarar(
         {
+            409: respuesta_problema("La licitación ya está publicada (`licitacion-publicada`)"),
             413: respuesta_problema("La petición pasa del límite por petición (`peticion-demasiado-grande`)"),
             422: respuesta_problema("La petición no trae ningún archivo en `archivos`"),
         },
@@ -127,6 +129,8 @@ async def adjuntar_documentos(
             resultado = await run_in_threadpool(adjuntar, contenedor, licitacion_id, archivos, owner_id=owner_id)
         except LicitacionInexistente:
             raise licitacion_no_encontrada() from None
+        except LicitacionPublicada:
+            raise licitacion_publicada() from None
     finally:
         await formulario.close()
     return ResultadoSubida(

@@ -9,7 +9,7 @@ from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Index, Integer, Select, String, Uuid, column, select, table, update
+from sqlalchemy import Index, Integer, Select, String, Uuid, column, select, table, update
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
@@ -28,7 +28,7 @@ from secopilot.dominio.trabajos import (
     crear_trabajo,
     hora_utc_sin_zona,
 )
-from secopilot.persistencia.base import Base
+from secopilot.persistencia.base import HORA, Base
 from secopilot.persistencia.bloques import escribir_lectura
 from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
 
@@ -41,9 +41,6 @@ _DOCUMENTOS = table(
 )
 
 Reloj = Callable[[], datetime]
-
-# MariaDB redondea `DATETIME` a segundos si no se pide precisión: el orden de reclamo y el latido necesitan microsegundos.
-HORA = DateTime().with_variant(mysql.DATETIME(fsp=6), "mariadb")
 
 
 class TrabajoFila(Base):

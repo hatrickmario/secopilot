@@ -1,16 +1,42 @@
-"""Requisitos extraídos de una licitación (FR-07, FR-08)."""
+"""Requisitos extraídos de una licitación y su revisión (FR-07 a FR-09, FR-20)."""
 
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 
-from secopilot.api.dependencias import contenedor_actual, declarar, respuesta_problema, sesion_actual
-from secopilot.api.errores import licitacion_no_encontrada, requisito_no_encontrado
-from secopilot.contrato.requisitos import ListaRequisitos, Requisito
+from secopilot.api.dependencias import (
+    administracion_actual,
+    contenedor_actual,
+    declarar,
+    respuesta_problema,
+    sesion_actual,
+)
+from secopilot.api.errores import (
+    licitacion_no_encontrada,
+    licitacion_publicada,
+    requisito_no_encontrado,
+    transicion_no_valida,
+)
+from secopilot.contrato.requisitos import (
+    DescartarRequisito,
+    ListaRequisitos,
+    PendientesConfirmados,
+    Requisito,
+    ResolucionRequisito,
+)
+from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.requisitos import EstadoRevision
 from secopilot.servicios.contenedor import Contenedor
-from secopilot.servicios.documentos import LicitacionInexistente
-from secopilot.servicios.requisitos import listar_requisitos, obtener_requisito
+from secopilot.servicios.licitaciones import LicitacionInexistente, LicitacionPublicada
+from secopilot.servicios.requisitos import (
+    RequisitoInexistente,
+    TransicionNoValida,
+    confirmar_pendientes,
+    listar_requisitos,
+    obtener_requisito,
+    resolver_requisito,
+)
 from secopilot.servicios.sesiones import SesionActual
 
 router = APIRouter()
@@ -41,7 +67,8 @@ def listar(
 ) -> ListaRequisitos:
     """Las propuestas con cita verificada, por documento y orden de aparición.
 
-    Administración las lee siempre; una empresa, solo las de licitaciones publicadas. Un documento sin extraer, o cuya
+    Administración las lee siempre; una empresa, solo las validadas o confirmadas de licitaciones publicadas, sin
+    quién decidió ni los motivos. Un documento sin extraer, o cuya
     extracción falló, no aporta ninguna.
     """
     encontrados = listar_requisitos(
@@ -89,3 +116,80 @@ def consultar(
     if encontrado is None:
         raise requisito_no_encontrado()
     return Requisito.desde_dominio(encontrado.requisito, encontrado.documento_nombre)
+
+
+def _declarar_escritura(conflicto: str, no_existe: str) -> dict[str, Any]:
+    argumentos = declarar("administracion")
+    argumentos["responses"] = {
+        **argumentos["responses"],
+        404: respuesta_problema(no_existe),
+        409: respuesta_problema(conflicto),
+    }
+    return argumentos
+
+
+@router.patch(
+    "/licitaciones/{licitacion_id}/requisitos/{requisito_id}",
+    summary="Confirmar o descartar un requisito pendiente",
+    response_model=Requisito,
+    **_declarar_escritura(
+        "El requisito no está pendiente (`transicion-no-valida`) o la licitación está publicada "
+        "(`licitacion-publicada`)",
+        "La licitación o el requisito no existen",
+    ),
+)
+def resolver(
+    licitacion_id: UUID,
+    requisito_id: UUID,
+    cuerpo: ResolucionRequisito,
+    owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
+    sesion: SesionActual = Depends(sesion_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Requisito:
+    """Guarda la decisión con la cuenta y la hora. Un descartado se conserva, pero deja de contar como requisito."""
+    try:
+        resuelto = resolver_requisito(
+            contenedor,
+            licitacion_id,
+            requisito_id,
+            owner_id=owner_id,
+            cuenta_id=sesion.cuenta_id,
+            motivo_descarte=cuerpo.motivo if isinstance(cuerpo, DescartarRequisito) else None,
+        )
+    except LicitacionInexistente:
+        raise licitacion_no_encontrada() from None
+    except LicitacionPublicada:
+        raise licitacion_publicada() from None
+    except RequisitoInexistente:
+        raise requisito_no_encontrado() from None
+    except TransicionNoValida:
+        raise transicion_no_valida() from None
+    return Requisito.desde_dominio(resuelto.requisito, resuelto.documento_nombre)
+
+
+@router.post(
+    "/licitaciones/{licitacion_id}/requisitos/confirmar-pendientes",
+    summary="Confirmar todos los requisitos pendientes",
+    response_model=PendientesConfirmados,
+    **_declarar_escritura(
+        "La licitación está publicada (`licitacion-publicada`), u otra petición resolvió alguno a la vez "
+        "(`transicion-no-valida`)",
+        "La licitación no existe",
+    ),
+)
+def confirmar_todos(
+    licitacion_id: UUID,
+    owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
+    sesion: SesionActual = Depends(sesion_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> PendientesConfirmados:
+    """Confirma los pendientes; no toca los validados, los confirmados ni los descartados."""
+    try:
+        confirmados = confirmar_pendientes(contenedor, licitacion_id, owner_id=owner_id, cuenta_id=sesion.cuenta_id)
+    except LicitacionInexistente:
+        raise licitacion_no_encontrada() from None
+    except LicitacionPublicada:
+        raise licitacion_publicada() from None
+    except TransicionNoValida:
+        raise transicion_no_valida() from None
+    return PendientesConfirmados(confirmados=confirmados)

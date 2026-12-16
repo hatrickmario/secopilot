@@ -1,6 +1,8 @@
 """Error de la API según RFC 9457 (`application/problem+json`), común a todas las historias."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from secopilot.dominio.publicacion import CondicionPublicacion
 
 
 class Problema(BaseModel):
@@ -10,3 +12,6 @@ class Problema(BaseModel):
     title: str
     status: int
     detail: str
+    condiciones_incumplidas: list[CondicionPublicacion] | None = Field(
+        default=None, description="Solo en `publicacion-no-permitida`: lo que falta para publicar, en orden fijo."
+    )

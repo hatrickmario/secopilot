@@ -256,3 +256,12 @@ def test_la_revision_de_requisitos_anade_columnas_sin_romper_las_filas_que_exist
 
     assert "ADD COLUMN fragmento_citado MEDIUMTEXT NOT NULL DEFAULT ''" in ddl
     assert "ADD COLUMN motivo_revision MEDIUMTEXT" in ddl
+
+
+def test_las_decisiones_son_unicas_por_licitacion_y_huella_y_se_borran_con_la_licitacion() -> None:
+    ddl = _ddl("0009:0010")
+
+    assert "CONSTRAINT uq_decisiones_requisito_licitacion_huella UNIQUE (licitacion_id, huella)" in ddl
+    assert "FOREIGN KEY(licitacion_id) REFERENCES licitaciones (id) ON DELETE CASCADE" in ddl
+    assert "decidido_en DATETIME(6) NOT NULL" in ddl
+    assert "DROP TABLE decisiones_requisito" in _ddl("0010:0009", bajar=True)

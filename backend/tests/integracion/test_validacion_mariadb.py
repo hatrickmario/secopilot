@@ -45,7 +45,7 @@ def test_drenar_valida_cada_requisito_y_el_fallo_queda_pendiente(fabrica_cola: s
     }
     assert [r.fragmento_citado for r in requisitos] == [f"{LINEA}\n{OTRA}", f"{LINEA}\n{OTRA}\nPagina 1 de 1"]
     (pendiente,), total = repositorio.listar(
-        licitacion_id, owner_id=OWNER_ADMINISTRACION, estado_revision=EstadoRevision.pendiente_revision, limite=50
+        licitacion_id, owner_id=OWNER_ADMINISTRACION, estados=[EstadoRevision.pendiente_revision], limite=50
     )
     assert total == 1
     assert repositorio.obtener(pendiente.id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION) == pendiente

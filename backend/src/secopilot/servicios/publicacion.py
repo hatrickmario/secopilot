@@ -1,0 +1,43 @@
+"""Publicar una licitación (FR-01): pasa a solo lectura y la ven las empresas."""
+
+from uuid import UUID
+
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.licitaciones import Licitacion
+from secopilot.dominio.publicacion import CondicionPublicacion, condiciones_incumplidas
+from secopilot.dominio.trabajos import Ambito, TipoPropietario
+from secopilot.servicios.contenedor import Contenedor
+from secopilot.servicios.licitaciones import LicitacionPublicada, exigir_borrador
+
+
+class PublicacionNoPermitida(Exception):
+    """El borrador no cumple las condiciones de publicación."""
+
+    def __init__(self, condiciones: list[CondicionPublicacion]) -> None:
+        super().__init__(", ".join(condiciones))
+        self.condiciones = condiciones
+
+
+def publicar_licitacion(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: OwnerId) -> Licitacion:
+    """Publica el borrador y devuelve la licitación.
+
+    `LicitacionInexistente`, `LicitacionPublicada` o `PublicacionNoPermitida` con todo lo que falta.
+    """
+    borrador = exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
+    incumplidas = condiciones_incumplidas(
+        [d.id for d in contenedor.documentos.listar(licitacion_id, owner_id=owner_id)],
+        contenedor.trabajos.listar_version(
+            Ambito.licitacion,
+            licitacion_id,
+            borrador.version_extraccion,
+            tipo_propietario=TipoPropietario.administracion,
+        ),
+        hay_pendientes=bool(contenedor.requisitos.pendientes(licitacion_id, owner_id=owner_id)),
+    )
+    if incumplidas:
+        raise PublicacionNoPermitida(incumplidas)
+    if not contenedor.licitaciones.publicar(licitacion_id, owner_id=owner_id, publicada_en=contenedor.reloj()):
+        raise LicitacionPublicada(licitacion_id)  # otra petición la publicó entre la consulta y la escritura
+    publicada = contenedor.licitaciones.obtener(licitacion_id, owner_id=owner_id)
+    assert publicada is not None  # noqa: S101 - se acaba de publicar
+    return publicada
