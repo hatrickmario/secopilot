@@ -2,8 +2,8 @@
 
 - [x] 1.1 Extra `modelos` con sentence-transformers 6.3.0, torch 2.15.0 y transformers 5.24.1 (`uv add --optional modelos`)
 - [x] 1.2 `Embebedor`, `EmbebedorBgeM3` y `EmbebedorDeterminista`
-- [ ] 1.3 Troceado parent-child y `IndiceFragmentos` (Qdrant y memoria) con `owner_id` de palabra clave
-- [ ] 1.4 Etapa `indexacion` tras `lectura` en el ámbito `repositorio`
+- [x] 1.3 Troceado parent-child y `IndiceFragmentos` (Qdrant y memoria) con `owner_id` de palabra clave
+- [x] 1.4 Etapa `indexacion` tras `lectura` en el ámbito `repositorio`
 - [ ] 1.5 PR con `## Evaluación local` (HITL-4): indexar los certificados de la comprobación local con bge-m3
 
 ## 2. Lista de pruebas

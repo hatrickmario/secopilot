@@ -153,3 +153,14 @@ def test_bm25_prefiere_el_texto_mas_corto_a_igual_frecuencia() -> None:
 def test_una_pagina_que_empieza_y_acaba_en_fila_de_tabla_no_deja_grupos_vacios() -> None:
     hijos = _trocear(_bloque(1, 0, "a | b", TipoBloque.fila_tabla), _bloque(1, 1, "c | d", TipoBloque.fila_tabla))
     assert [h.texto for h in hijos] == ["a | b", "c | d"]
+
+
+def test_la_causa_de_documento_retirado_depende_de_la_etapa() -> None:
+    from secopilot.dominio.bloques import ResultadoLectura, ResumenLectura
+    from secopilot.dominio.fragmentos import ResultadoIndexacion
+    from secopilot.dominio.resultados import causa_documento_retirado
+
+    lectura = ResultadoLectura(TipoPropietario.empresa, EMPRESA, EMPRESA, DOC, ResumenLectura(1, ()), ())
+    indexacion = ResultadoIndexacion(TipoPropietario.empresa, EMPRESA, EMPRESA, DOC, 0)
+    assert causa_documento_retirado(lectura) == "lectura:documento_retirado"
+    assert causa_documento_retirado(indexacion) == "indexacion:documento_retirado"

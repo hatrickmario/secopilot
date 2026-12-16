@@ -13,9 +13,8 @@ from sqlalchemy import DateTime, Index, Integer, Select, String, Uuid, column, s
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
-from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.resultados import ResultadoEtapa
+from secopilot.dominio.resultados import ResultadoEtapa, causa_documento_retirado
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -238,9 +237,14 @@ class AlmacenTrabajosSql:
         ahora = self._ahora()
         with self._fabrica.begin() as sesion:
             escribe = resultado is not None and estado is EstadoTrabajo.hecho
-            if escribe and not self._documento_vigente(sesion, resultado):
+            if resultado is not None and escribe and not self._documento_vigente(sesion, resultado):
                 # El documento se retiró mientras se leía: escribir violaría la FK. Se cierra sin escribir nada.
-                estado, causa, siguientes, escribe = EstadoTrabajo.fallido, CAUSA_DOCUMENTO_RETIRADO, (), False
+                estado, causa, siguientes, escribe = (
+                    EstadoTrabajo.fallido,
+                    causa_documento_retirado(resultado),
+                    (),
+                    False,
+                )
             actualizado = sesion.execute(
                 update(TrabajoFila)
                 .where(

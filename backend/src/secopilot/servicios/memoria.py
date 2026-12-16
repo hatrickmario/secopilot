@@ -10,13 +10,13 @@ from datetime import datetime, timedelta
 from typing import BinaryIO
 from uuid import UUID, uuid4
 
-from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO, Bloque, ResultadoLectura, ResumenLectura
+from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura
 from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente, exigir_clave_propia
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente
-from secopilot.dominio.resultados import ResultadoEtapa
+from secopilot.dominio.resultados import ResultadoEtapa, causa_documento_retirado
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -248,7 +248,7 @@ class AlmacenTrabajosMemoria:
                 self._trabajos[trabajo_id] = replace(
                     trabajo,
                     estado=EstadoTrabajo.fallido,
-                    causa_fallo=CAUSA_DOCUMENTO_RETIRADO,
+                    causa_fallo=causa_documento_retirado(resultado),
                     token_reclamo=None,
                     latido=None,
                     actualizado_en=self._ahora(),

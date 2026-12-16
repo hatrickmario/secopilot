@@ -191,3 +191,18 @@ def test_el_contrato_del_documento_lleva_los_fragmentos() -> None:
     (listado,) = listar_documentos(contenedor, owner_id=EMPRESA_A)
     assert Documento.desde_dominio(listado.documento, listado.estado, listado.lectura).fragmentos is not None
     assert Documento.desde_dominio(listado.documento, listado.estado).fragmentos is None
+
+
+def test_cerrar_con_el_documento_retirado_falla_con_la_causa_de_indexacion() -> None:
+    contenedor = Contenedor.en_memoria()
+    documento_id = _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor, etapas={"lectura"})
+    trabajo = contenedor.trabajos.reclamar({Etapa.indexacion})
+    assert trabajo is not None
+    assert trabajo.token_reclamo is not None
+    resultado = indexacion.indexar_documento(contenedor, trabajo)
+    contenedor.documentos_empresa.eliminar(documento_id, owner_id=EMPRESA_A)
+    assert contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, resultado=resultado)
+    cerrado = contenedor.trabajos.obtener(trabajo.id)
+    assert cerrado is not None
+    assert (cerrado.estado, cerrado.causa_fallo) == (EstadoTrabajo.fallido, "indexacion:documento_retirado")
