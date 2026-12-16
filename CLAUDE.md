@@ -82,6 +82,9 @@ los lanza el ingeniero o la CI, nunca un agente (el sandbox deja Docker fuera a 
 
 ## Flujo de una historia (ADR-007 §7)
 
+0. Antes de empezar cualquier issue, en el run o fuera de él, consulta `backlog/sprints/S<n>-status.md` en
+   `origin/master` (skill `implement-story`, paso 0). Si el issue está en curso, bloqueado, fusionado o no le toca
+   por el orden del lote, no empieces y avisa. Las decisiones y pendientes que le afecten van al tester y al dev.
 1. Entra al run si cumple la DoR (ADR-007 §7.1 y `docs/proceso/dor-dod.md`). Se estima en puntos Fibonacci; una
    historia de 13 se divide en el planning.
 2. Tiene un change aprobado en `openspec/changes/<change-id>/` con Contact set, Contracts changed y lista de pruebas.

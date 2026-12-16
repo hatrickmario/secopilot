@@ -302,6 +302,7 @@ En la v1 los workers son genéricos. En cada `/sprint-close` (paso 7) se revisa,
 
 **El orquestador ejecuta el plan aprobado y no lo modifica.** Si hace falta cambiar un lote, lo escala al humano. Al arrancar crea (o reconstruye) `S<n>-status.md`, lo publica con `current` en un PR de estado (§8.3) y crea un worktree por lote (`.worktrees/lote-<k>`). Después lanza un worker por lote. Dentro de cada lote, las historias van **en orden y de una en una** (skill `implement-story`):
 
+0. **Consultar el status** (v1.8). Leer `S<n>-status.md` en `origin/master` antes de empezar: si la historia ya está en curso, bloqueada, fusionada o no le toca, no se empieza. Las decisiones y pendientes que le afecten pasan al `tester` y al `dev`.
 1. **Preparar.** Actualizar el worktree con el `master` más reciente, crear la rama `<LINEAR-ID>/<change-id>` y mover el issue a *In Progress*.
 2. **Rojo.** El `tester` escribe las pruebas de aceptación y las ejecuta. Al menos una prueba nueva debe fallar por una **aserción**, no por un error de importación. Las que ya pasan (escenarios MODIFIED) se justifican. Hace commit con `Role: tester` y `Red-Evidence:` (salida resumida de pytest).
 3. **Verde.** Un agente `dev` nuevo, con el resumen del lote en el prompt (§6.2, v1.7), implementa tarea a tarea de `tasks.md` con TDD hasta que pasan las pruebas de aceptación y las unitarias (`/opsx:apply`). Ante fallos inesperados usa `superpowers:systematic-debugging`.

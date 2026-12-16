@@ -6,13 +6,18 @@ argument-hint: "<LINEAR-ID> <change-id> <lote>"
 <!-- ADR-007 §7.2, §6.3 y §10.3. Worktree del lote: .worktrees/lote-<k>. -->
 Historia `$ARGUMENTS`.
 
+0. **Consultar el status.** Antes de nada, lee `backlog/sprints/S<n>-status.md` en `origin/master`
+   (`git fetch origin master && git show origin/master:backlog/sprints/S<n>-status.md`; ADR-007 §8.3). Detente y
+   avisa al ingeniero si la historia ya está `in-progress` (salvo que reanudes tu propio run), `in-review` o
+   `merged`, si está `blocked` o `awaiting-human`, o si no le toca por el orden del lote. Anota las decisiones de los ingenieros, los pendientes y
+   el resumen del lote que le afecten: se los pasas al `tester` (paso 2) y al `dev` (paso 3).
 1. **Preparar.** `git -C .worktrees/lote-<k> fetch origin master` y crea la rama `<LINEAR-ID>/<change-id>` desde
    `origin/master`. Mueve el issue a *In Progress*. Fila en `S<n>-status.md`: `in-progress`, intento 1. Los cambios
    del status llegan a `master` en el PR de estado del run (ADR-007 §8.3), nunca en el PR de la historia.
-2. **Rojo.** Lanza el agente `tester` con el worktree, el issue y el change. Comprueba en su mensaje final que al
+2. **Rojo.** Lanza el agente `tester` con el worktree, el issue, el change y lo que anotaste en el paso 0. Comprueba en su mensaje final que al
    menos una prueba nueva falla por una aserción y que su commit lleva `Role: tester` y `Red-Evidence:`.
 3. **Verde.** Lanza un agente `dev` **nuevo** para esta historia (V4: no se puede reanudar un worker). Pásale el
-   worktree, el issue, el change y el **resumen del lote** de `S<n>-status.md`: por cada historia anterior del
+   worktree, el issue, el change, lo que anotaste en el paso 0 y el **resumen del lote** de `S<n>-status.md`: por cada historia anterior del
    lote, sus commits, las decisiones que tomó y los hallazgos que afectan a las siguientes. Al terminar la historia,
    añade la suya a ese resumen.
 4. **Compuertas locales.** El worker termina con `make test` en verde y su bloque `## Resultado`. Si es
