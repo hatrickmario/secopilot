@@ -150,6 +150,19 @@ def test_un_documento_retirado_antes_de_leerse_no_deja_el_trabajo_en_curso() -> 
     assert trabajo.intentos == contenedor.umbrales.intentos_max
 
 
+def test_un_documento_borrado_de_la_base_falla_sin_reintento_ni_abrir_el_original() -> None:
+    contenedor = Contenedor.en_memoria(etapas={"lectura"})
+    licitacion_id = _licitacion(contenedor)
+    (documento_id,) = _adjuntar(contenedor, licitacion_id, ("SINT-a.pdf", pliego_sint()))
+    contenedor.documentos.eliminar(documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
+
+    drenar(contenedor)
+
+    (trabajo,) = _trabajos(contenedor, licitacion_id)
+    assert (trabajo.estado, trabajo.intentos) == (EstadoTrabajo.fallido, 1)
+    assert trabajo.causa_fallo == "lectura:documento_retirado"
+
+
 def test_una_empresa_solo_lee_los_bloques_de_licitaciones_publicadas() -> None:
     contenedor = Contenedor.en_memoria(etapas={"lectura"})
     borrador = _licitacion(contenedor)

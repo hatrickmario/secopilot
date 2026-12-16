@@ -18,16 +18,21 @@ if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría 
     from secopilot.servicios.contenedor import Contenedor
 
 
+CAUSA_DOCUMENTO_RETIRADO = "lectura:documento_retirado"
+
+
 class DocumentoSinOriginal(LookupError):
-    """El documento o su original ya no existen (por ejemplo, se retiró mientras esperaba en la cola)."""
+    """El documento existe pero su original ya no está en el almacenamiento de objetos."""
 
 
 def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectura:
-    """Lee el PDF del documento del trabajo. `EtapaFallida` si no se puede abrir; los fallos de S3 se propagan."""
+    """Lee el PDF del documento del trabajo. `EtapaFallida` si el documento se retiró o no se puede abrir; los fallos de S3 se propagan."""
     licitacion_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
     documento = contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=propietario)
+    if documento is None:  # se retiró mientras esperaba en la cola: no hay nada que reintentar
+        raise EtapaFallida(CAUSA_DOCUMENTO_RETIRADO)
     trozos = contenedor.objetos.abrir(clave_objeto(licitacion_id, documento_id), owner_id=propietario)
-    if documento is None or trozos is None:
+    if trozos is None:
         raise DocumentoSinOriginal(str(documento_id))
     try:
         lectura = leer_pdf(b"".join(trozos))
