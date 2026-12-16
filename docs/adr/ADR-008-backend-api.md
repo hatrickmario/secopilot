@@ -204,7 +204,7 @@ Administración no tiene ninguna ruta hacia el repositorio, las postulaciones ni
 | Error de infraestructura (MariaDB, S3, Qdrant) o latido vencido | Cola (`intentos_max` = 2) | 2 ejecuciones del trabajo |
 | Fallos del modelo agotados en las dos primeras capas | Ninguna: el trabajo pasa directo a `fallido` | — |
 
-Como mucho hay 6 peticiones HTTP al modelo por ejecución de un trabajo, y 12 si además falla la infraestructura (2 ejecuciones × 2 respuestas × 3 peticiones). El timeout por petición al modelo es de 120 s. `intentos_max` y el timeout viven en `prompts/umbrales.yaml`.
+Como mucho hay 6 peticiones HTTP al modelo por llamada a `ClienteModelo`, y 12 si además falla la infraestructura (2 ejecuciones × 2 respuestas × 3 peticiones). La etapa `extraccion` hace una llamada por página con texto, así que su máximo se multiplica por esas páginas. El timeout por petición al modelo es de 120 s. `intentos_max` y el timeout viven en `prompts/umbrales.yaml`.
 
 **Efecto de un trabajo fallido.**
 

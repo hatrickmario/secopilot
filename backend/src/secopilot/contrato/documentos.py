@@ -32,7 +32,7 @@ class Documento(BaseModel):
         default=None,
         description="Solo si falló una etapa: `lectura:pdf_ilegible` o `lectura:pdf_cifrado` con estado `error_lectura`; "
         "`modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con "
-        "`indexacion_fallida`.",
+        "`indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
     )
     requisitos_descartados: int | None = Field(
         default=None,
