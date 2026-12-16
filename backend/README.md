@@ -19,7 +19,7 @@ Todas se ejecutan desde la raíz del repositorio (ADR-008 §5.2).
 
 | Orden | Nivel | Qué hace |
 |---|---|---|
-| `make setup` | | Instala dependencias con el lockfile y los hooks de pre-commit |
+| `make setup` | | Instala dependencias con el lockfile y los hooks de pre-commit. El modelo bge-m3 (`uv sync --extra modelos`: sentence-transformers, torch y transformers) es opcional y solo lo usan producción y la evaluación local |
 | `make estatico` | G0 | ruff (lint y formato), mypy estricto, import-linter y `uv lock --check` |
 | `make unitarias` | G1 | Pruebas de `tests/aceptacion` y `tests/unitarias` sin red; 100 % de ramas en `dominio/` |
 | `make integracion` | G2 | Levanta `compose.test.yml` (tmpfs, puertos 13306, 17070 y 16333; MLflow en 15050 solo con el perfil `observabilidad`) y ejecuta `tests/integracion` |

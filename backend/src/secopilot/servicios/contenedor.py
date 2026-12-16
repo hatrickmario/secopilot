@@ -11,12 +11,14 @@ from uuid import UUID
 
 from opentelemetry import trace
 from opentelemetry.trace import Tracer, TracerProvider
+from qdrant_client import QdrantClient
 
 from secopilot.config import Config
 from secopilot.contrato.huellas import huella_archivo, huella_prompts
 from secopilot.contrato.sesion import Cuenta
 from secopilot.dominio.cuentas import Perfil
 from secopilot.dominio.trabajos import Etapa
+from secopilot.ia.embebedor import Embebedor, EmbebedorBgeM3, EmbebedorDeterminista
 from secopilot.ia.extraccion import VERSION_PROMPT as VERSION_EXTRACCION
 from secopilot.ia.modelo import ClienteModelo, ClienteSimulado, ClienteValidado, crear_cliente_modelo
 from secopilot.ia.umbrales import RUTA_UMBRALES, Umbrales, cargar_umbrales
@@ -26,6 +28,7 @@ from secopilot.persistencia.bloques import BloqueRepositorio
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
 from secopilot.persistencia.documentos import DocumentoEmpresaRepositorio, DocumentoRepositorio
 from secopilot.persistencia.ejecuciones import AlmacenEjecucionesSql
+from secopilot.persistencia.indice import IndiceFragmentos, IndiceFragmentosMemoria, IndiceFragmentosQdrant
 from secopilot.persistencia.licitaciones import CatalogoPublicado, LicitacionRepositorio
 from secopilot.persistencia.objetos import AlmacenObjetosS3
 from secopilot.persistencia.requisitos import RequisitoRepositorio
@@ -33,6 +36,7 @@ from secopilot.persistencia.secop import ClienteSecop, ClienteSecopReal, Cliente
 from secopilot.persistencia.trabajos import AlmacenTrabajosSql
 from secopilot.servicios.etapas import RegistroEtapas
 from secopilot.servicios.extraccion import etapa_extraccion
+from secopilot.servicios.indexacion import etapa_indexacion
 from secopilot.servicios.lectura import etapa_lectura
 from secopilot.servicios.memoria import (
     AlmacenCuentasMemoria,
@@ -110,6 +114,7 @@ class Contenedor:
         bloques: RepositorioBloques | None = None,
         requisitos: RepositorioRequisitos | None = None,
         objetos: AlmacenObjetos | None = None,
+        indice: IndiceFragmentos | None = None,
         cliente_modelo: ClienteModelo | None = None,
         tracer_provider: TracerProvider | None = None,
         commit: str = "desconocido",
@@ -126,6 +131,7 @@ class Contenedor:
         self.etapas.registrar(Etapa.lectura, etapa_lectura)  # la de S1-05; una prueba puede sustituirla
         self.etapas.registrar(Etapa.extraccion, etapa_extraccion, version_prompt=VERSION_EXTRACCION)
         self.etapas.registrar(Etapa.validacion, etapa_validacion, version_prompt=VERSION_VALIDACION)
+        self.etapas.registrar(Etapa.indexacion, etapa_indexacion)  # la de S1-09b; solo en el ámbito `repositorio`
         self.licitaciones = licitaciones
         self.catalogo = CatalogoPublicado(licitaciones)
         self.cliente_secop = cliente_secop
@@ -150,6 +156,8 @@ class Contenedor:
             else requisitos or RequisitoRepositorioMemoria()
         )
         self.objetos: AlmacenObjetos = objetos or AlmacenObjetosMemoria()
+        # Sin índice real, uno en memoria con el embebedor determinista: ni modelo ni Qdrant.
+        self.indice: IndiceFragmentos = indice or IndiceFragmentosMemoria(EmbebedorDeterminista())
         self.ejecuciones: AlmacenEjecuciones = ejecuciones or AlmacenEjecucionesMemoria()
         # Asignable: las pruebas ponen un modelo simulado; el worker lo da a cada etapa (`Contexto.modelo`).
         self.cliente_modelo: ClienteModelo = cliente_modelo or ClienteValidado(
@@ -192,6 +200,7 @@ class Contenedor:
         etapas: set[str] | None = None,
         cliente_secop: ClienteSecop | None = None,
         cliente_modelo: ClienteModelo | None = None,
+        embebedor: Embebedor | None = None,
         tracer_provider: TracerProvider | None = None,
     ) -> "Contenedor":
         """Almacenes en memoria (`servicios.memoria`); sin red, sin servicios y sin base de datos.
@@ -199,8 +208,9 @@ class Contenedor:
         `etapas` limita las etapas que el worker ejecuta y a las que encadena la cola; `reloj` es el de todos los
         almacenes y servicios. `cliente_secop` sustituye a la fuente de SECOP II, que por defecto es el reproductor de las
         grabaciones de `SECOPILOT_GRABACIONES_SECOP_DIR` si está en el entorno o, si no, las del repositorio (nunca la red;
-        no lee `Config` ni `.env`). `tracer_provider` es el de los spans del worker (por defecto, el global); `cliente_modelo`
-        es el modelo que ven las etapas, por defecto un `ClienteSimulado` vacío, y el commit sale de `SECOPILOT_COMMIT`.
+        no lee `Config` ni `.env`). `embebedor` es el del índice de fragmentos (por defecto, `EmbebedorDeterminista`: sin
+        modelo ni red). `tracer_provider` es el de los spans del worker (por defecto, el global); `cliente_modelo` es el
+        modelo que ven las etapas, por defecto un `ClienteSimulado` vacío, y el commit sale de `SECOPILOT_COMMIT`.
         """
         reloj = reloj or _ahora_utc
         return cls(
@@ -212,6 +222,7 @@ class Contenedor:
             reloj,
             etapas,
             cliente_modelo=cliente_modelo,
+            indice=IndiceFragmentosMemoria(embebedor or EmbebedorDeterminista()),
             tracer_provider=tracer_provider,
             commit=os.environ.get("SECOPILOT_COMMIT", "desconocido"),
         )
@@ -238,6 +249,11 @@ class Contenedor:
             bloques=BloqueRepositorio(fabrica),
             requisitos=RequisitoRepositorio(fabrica),
             objetos=AlmacenObjetosS3.desde_config(),
+            indice=IndiceFragmentosQdrant(
+                QdrantClient(url=config.qdrant_url, check_compatibility=False),  # no conecta hasta la primera consulta
+                config.qdrant_coleccion,
+                EmbebedorBgeM3(),  # carga el modelo en la primera indexación
+            ),
             cliente_modelo=crear_cliente_modelo(config),
             tracer_provider=tracer_provider,
             commit=config.commit,
@@ -245,10 +261,11 @@ class Contenedor:
         )
 
     def cerrar(self) -> None:
-        """Libera lo que abrió el contenedor (hoy, las conexiones del cliente de SECOP II). Se puede llamar dos veces."""
-        cerrar_cliente = getattr(self.cliente_secop, "close", None)
-        if callable(cerrar_cliente):
-            cerrar_cliente()
+        """Libera lo que abrió el contenedor (las conexiones de SECOP II y de Qdrant). Se puede llamar dos veces."""
+        for recurso in (self.cliente_secop, self.indice):
+            cerrar_recurso = getattr(recurso, "close", None)
+            if callable(cerrar_recurso):
+                cerrar_recurso()
 
     def crear_cuenta(
         self, usuario: str, clave: str, perfil: str | Perfil, empresa_id: UUID | str | None = None

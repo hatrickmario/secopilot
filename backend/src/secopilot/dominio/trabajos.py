@@ -188,3 +188,20 @@ def causa_fallo_documento(trabajos: Iterable[Trabajo]) -> str | None:
     """La causa del trabajo fallido que decide el estado del documento (`estado_documento`), o `None` si no falló."""
     fallidos = [t for t in trabajos if t.etapa in ETAPAS_DE_DOCUMENTO and t.estado is EstadoTrabajo.fallido]
     return min(fallidos, key=lambda t: ETAPAS_DE_DOCUMENTO.index(t.etapa)).causa_fallo if fallidos else None
+
+
+CAUSA_INDEXACION_PREFIJO = "indexacion:"
+
+
+def causa_indexacion_fallida(trabajos: Iterable[Trabajo]) -> str | None:
+    """La causa de un documento en `indexacion_fallida`, siempre con el prefijo `indexacion:`.
+
+    La etapa falla con su propia causa (`indexacion:documento_retirado`) o, si el embebedor o el índice no responden y se
+    agotan los intentos, con la de infraestructura (`infraestructura:RuntimeError`), que aquí se completa.
+    """
+    causa = next(
+        (t.causa_fallo for t in trabajos if t.etapa is Etapa.indexacion and t.estado is EstadoTrabajo.fallido), None
+    )
+    if causa is None or causa.startswith(CAUSA_INDEXACION_PREFIJO):
+        return causa
+    return f"{CAUSA_INDEXACION_PREFIJO}{causa}"

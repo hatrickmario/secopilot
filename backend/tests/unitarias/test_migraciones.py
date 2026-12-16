@@ -265,3 +265,12 @@ def test_las_decisiones_son_unicas_por_licitacion_y_huella_y_se_borran_con_la_li
     assert "FOREIGN KEY(licitacion_id) REFERENCES licitaciones (id) ON DELETE CASCADE" in ddl
     assert "decidido_en DATETIME(6) NOT NULL" in ddl
     assert "DROP TABLE decisiones_requisito" in _ddl("0010:0009", bajar=True)
+
+
+def test_fragmentos_es_una_columna_nula_de_lecturas_y_se_quita_al_bajar() -> None:
+    subir = _ddl("0010:0011")
+    bajar = _ddl("0011:0010", bajar=True)
+
+    assert re.search(r"ALTER TABLE lecturas ADD COLUMN fragmentos INTEGER", subir)
+    assert "NOT NULL" not in subir.split("fragmentos")[1].split(";")[0]
+    assert "ALTER TABLE lecturas DROP COLUMN fragmentos" in bajar

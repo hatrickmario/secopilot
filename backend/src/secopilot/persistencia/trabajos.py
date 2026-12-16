@@ -13,11 +13,10 @@ from sqlalchemy import Index, Integer, Select, String, Uuid, column, select, tab
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
-from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.requisitos import ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
-from secopilot.dominio.revision import estado_tras_validacion
+from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -29,7 +28,7 @@ from secopilot.dominio.trabajos import (
     hora_utc_sin_zona,
 )
 from secopilot.persistencia.base import HORA, Base
-from secopilot.persistencia.bloques import escribir_lectura
+from secopilot.persistencia.bloques import escribir_resultado
 from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
 
 # Solo las columnas que `cerrar` consulta; `documentos.py` importa de este módulo, así que no se puede importar su modelo.
@@ -252,11 +251,9 @@ class AlmacenTrabajosSql:
             )
             if actualizado.rowcount == 0:  # type: ignore[attr-defined]
                 return False
-            if isinstance(pendiente, ResultadoLectura):
-                escribir_lectura(sesion, pendiente)
-            elif isinstance(pendiente, ResultadoExtraccion):
+            if isinstance(pendiente, ResultadoExtraccion):
                 escribir_extraccion(sesion, pendiente)
-            elif pendiente is not None:
+            elif isinstance(pendiente, ResultadoValidacion):
                 escribir_validacion(
                     sesion,
                     pendiente.requisito_id,
@@ -264,6 +261,8 @@ class AlmacenTrabajosSql:
                     estado=pendiente.estado,
                     motivo=pendiente.motivo,
                 )
+            elif pendiente is not None:
+                escribir_resultado(sesion, pendiente)
             if estado is EstadoTrabajo.fallido:
                 self._al_fallar(sesion, sesion.get_one(TrabajoFila, trabajo_id))
             for nuevo in siguientes:

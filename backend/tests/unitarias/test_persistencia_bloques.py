@@ -7,6 +7,7 @@ from sqlalchemy.dialects.mysql.mariadb import MariaDBDialect
 
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
+from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.trabajos import TipoPropietario
 from secopilot.persistencia import bloques as modulo
 from secopilot.persistencia.bloques import (
@@ -14,7 +15,9 @@ from secopilot.persistencia.bloques import (
     LecturaFila,
     a_bloque,
     a_resumen,
+    escribir_indexacion,
     escribir_lectura,
+    escribir_resultado,
     valores_de_bloques,
 )
 
@@ -59,7 +62,10 @@ def test_la_fila_vuelve_a_ser_el_bloque_y_el_resumen() -> None:
     fila = BloqueFila(**valores_de_bloques(resultado)[0])
     assert a_bloque(fila) == resultado.bloques[0]
     lectura = LecturaFila(documento_id=uuid4(), paginas=4, paginas_requieren_ocr=[2, 3])
-    assert a_resumen(lectura) == ResumenLectura(4, (2, 3))
+    assert a_resumen(lectura) == ResumenLectura(4, (2, 3), None)
+    assert (
+        a_resumen(LecturaFila(documento_id=uuid4(), paginas=1, paginas_requieren_ocr=[], fragmentos=7)).fragmentos == 7
+    )
 
 
 def test_escribir_borra_lo_anterior_con_propietario_y_luego_inserta_en_lotes(monkeypatch: Any) -> None:
@@ -73,3 +79,29 @@ def test_escribir_borra_lo_anterior_con_propietario_y_luego_inserta_en_lotes(mon
     assert sentencias[2] == ["INSERT", "INTO", "lecturas"]
     assert [len(v) for c, v in sesion.consultas[3:]] == [2, 2, 1]
     assert all("owner_id" in _sql(c) for c, _ in sesion.consultas[:2])
+
+
+def _indexacion() -> ResultadoIndexacion:
+    return ResultadoIndexacion(TipoPropietario.empresa, OWNER_ADMINISTRACION, uuid4(), uuid4(), 7)
+
+
+def test_escribir_indexacion_actualiza_solo_el_recuento_del_documento_de_ese_propietario() -> None:
+    sesion = _Sesion()
+
+    escribir_indexacion(sesion, _indexacion())  # type: ignore[arg-type]
+
+    ((consulta, _),) = sesion.consultas
+    sql = _sql(consulta)
+    assert sql.startswith("UPDATE lecturas SET fragmentos=")
+    assert "documento_id" in sql
+    assert "owner_id" in sql
+
+
+def test_escribir_resultado_despacha_por_tipo() -> None:
+    lectura, indexacion = _Sesion(), _Sesion()
+
+    escribir_resultado(lectura, _resultado(1))  # type: ignore[arg-type]
+    escribir_resultado(indexacion, _indexacion())  # type: ignore[arg-type]
+
+    assert [_sql(c).split()[0] for c, _ in lectura.consultas][:2] == ["DELETE", "DELETE"]
+    assert [_sql(c).split()[0] for c, _ in indexacion.consultas] == ["UPDATE"]
