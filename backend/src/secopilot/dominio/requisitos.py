@@ -62,7 +62,11 @@ class Requisito:
     tipo: TipoRequisito
     categoria: CategoriaRequisito
     huella: str
+    fragmento_citado: str
     estado_revision: EstadoRevision | None = None
+    motivo_revision: str | None = None
+    # Lo que decidió la validación por agente. No cambia cuando una persona revisa el requisito.
+    estado_validacion: EstadoRevision | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +111,12 @@ def bloque_de_cita(cita: str, bloques: Sequence[Bloque]) -> UUID | None:
     return encontrado
 
 
+def fragmento_de_cita(bloque_id: UUID, bloques: Sequence[Bloque]) -> str:
+    """El bloque donde empieza la cita, el anterior y el siguiente de su página, uno por línea (FR-30)."""
+    posicion = next(i for i, b in enumerate(bloques) if b.id == bloque_id)
+    return "\n".join(b.texto for b in bloques[max(posicion - 1, 0) : posicion + 2])
+
+
 def verificar_propuesta(
     requisito_id: UUID,
     documento_id: UUID,
@@ -137,4 +147,5 @@ def verificar_propuesta(
         tipo=TipoRequisito(tipo),
         categoria=CategoriaRequisito(categoria),
         huella=huella_requisito(documento_id, pagina, texto_literal),
+        fragmento_citado=fragmento_de_cita(bloque_id, bloques),
     )

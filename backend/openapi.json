@@ -550,6 +550,17 @@
             "title": "Fallidos",
             "type": "integer"
           },
+          "por_estado": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequisitosPorEstado"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en `validacion`: lo que decidió el agente. No cambia con la revisión posterior de una persona."
+          },
           "reintentos": {
             "description": "Ejecuciones de más que tuvieron los trabajos de la etapa.",
             "title": "Reintentos",
@@ -1022,6 +1033,10 @@
             "title": "Documento Id",
             "type": "string"
           },
+          "documento_nombre": {
+            "title": "Documento Nombre",
+            "type": "string"
+          },
           "estado_revision": {
             "anyOf": [
               {
@@ -1033,6 +1048,11 @@
             ],
             "description": "`null` mientras el requisito no se ha validado."
           },
+          "fragmento_citado": {
+            "description": "El bloque donde empieza el texto literal, el anterior y el siguiente de su página, uno por línea.",
+            "title": "Fragmento Citado",
+            "type": "string"
+          },
           "huella": {
             "description": "SHA-256 del documento, la página y el texto literal normalizado.",
             "title": "Huella",
@@ -1042,6 +1062,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "motivo_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Por qué tiene ese estado de revisión.",
+            "title": "Motivo Revision"
           },
           "pagina": {
             "description": "Número de página, desde 1.",
@@ -1060,14 +1092,35 @@
         "required": [
           "id",
           "documento_id",
+          "documento_nombre",
           "texto_literal",
           "pagina",
           "bloque_id",
           "tipo",
           "categoria",
+          "fragmento_citado",
           "huella"
         ],
         "title": "Requisito",
+        "type": "object"
+      },
+      "RequisitosPorEstado": {
+        "description": "Cuántos requisitos dejó la validación por agente en cada estado de revisión.",
+        "properties": {
+          "pendiente_revision": {
+            "title": "Pendiente Revision",
+            "type": "integer"
+          },
+          "validado_automaticamente": {
+            "title": "Validado Automaticamente",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "validado_automaticamente",
+          "pendiente_revision"
+        ],
+        "title": "RequisitosPorEstado",
         "type": "object"
       },
       "ResultadoSubida": {
@@ -1932,6 +1985,24 @@
             }
           },
           {
+            "description": "Solo los que están en ese estado de revisión.",
+            "in": "query",
+            "name": "estado_revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EstadoRevision"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Solo los que están en ese estado de revisión.",
+              "title": "Estado Revision"
+            }
+          },
+          {
             "in": "query",
             "name": "limite",
             "required": false,
@@ -2008,6 +2079,88 @@
           }
         },
         "summary": "Listar los requisitos de una licitación",
+        "x-perfil": "cualquiera"
+      }
+    },
+    "/api/v1/licitaciones/{licitacion_id}/requisitos/{requisito_id}": {
+      "get": {
+        "description": "El requisito con su documento, su cita y su estado de revisión.",
+        "operationId": "consultar_api_v1_licitaciones__licitacion_id__requisitos__requisito_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "requisito_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Requisito Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Requisito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación o el requisito no existen, o es un borrador y quien pide es una empresa"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Consultar un requisito de una licitación",
         "x-perfil": "cualquiera"
       }
     },

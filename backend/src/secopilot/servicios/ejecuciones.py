@@ -10,7 +10,7 @@ from uuid import UUID
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.ejecuciones import NuevaEjecucion, RegistroEjecucion, componer_registro, propietario_de_ejecucion
-from secopilot.dominio.trabajos import Ambito, NuevoTrabajo, TipoPropietario, Trabajo
+from secopilot.dominio.trabajos import Ambito, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 from secopilot.servicios.contenedor import Contenedor
 
 # Los umbrales que gobiernan cómo corre una ejecución; se guardan al abrirla (ADR-008 §3.12: «los parámetros»).
@@ -92,4 +92,8 @@ def consultar_ejecucion(contenedor: Contenedor, licitacion_id: UUID, ejecucion_i
     trabajos = contenedor.trabajos.listar_version(
         ejecucion.ambito, ejecucion.ambito_id, ejecucion.version_ambito, tipo_propietario=ejecucion.tipo_propietario
     )
-    return componer_registro(ejecucion, llamadas, trabajos)
+    validados = [t.unidad_id for t in trabajos if t.etapa is Etapa.validacion]
+    por_estado = contenedor.requisitos.recuento_validacion(
+        validados, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION
+    )
+    return componer_registro(ejecucion, llamadas, trabajos, por_estado)

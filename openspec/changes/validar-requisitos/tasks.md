@@ -1,9 +1,9 @@
 ## 1. Tareas
 
-- [ ] 1.1 `estado_tras_validacion` en `dominio` (100 % de ramas)
-- [ ] 1.2 Prompt y esquema en `prompts/validacion/v1/`
-- [ ] 1.3 Etapa `validacion` encolada por requisito al terminar la `extraccion`
-- [ ] 1.4 Campos de revisión, filtro y detalle; recuento en el registro; regenerar `backend/openapi.json`
+- [x] 1.1 `estado_tras_validacion` en `dominio` (100 % de ramas)
+- [x] 1.2 Prompt y esquema en `prompts/validacion/v1/`
+- [x] 1.3 Etapa `validacion` encolada por requisito al terminar la `extraccion`
+- [x] 1.4 Campos de revisión, filtro y detalle; recuento en el registro; regenerar `backend/openapi.json`
 - [ ] 1.5 Detenerse y pedir `make grabar`; seguir con la grabación subida
 - [ ] 1.6 PR con `## Evaluación local` (HITL-4)
 

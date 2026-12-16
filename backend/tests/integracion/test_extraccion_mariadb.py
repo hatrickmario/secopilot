@@ -30,8 +30,14 @@ from tests.unitarias.test_almacen_trabajos_memoria import Reloj
 LINEA = "SINT El proponente debe aportar el certificado de existencia."
 
 
-def _contenedor(fabrica: sessionmaker[Session], *respuestas: str | dict[str, Any]) -> Contenedor:
-    contenedor = _contenedor_lectura(fabrica, Reloj(), {"lectura", "extraccion"})
+def _contenedor(
+    fabrica: sessionmaker[Session],
+    *respuestas: str | dict[str, Any],
+    validar: bool = False,
+    reloj: Reloj | None = None,
+) -> Contenedor:
+    etapas = {"lectura", "extraccion", "validacion"} if validar else {"lectura", "extraccion"}
+    contenedor = _contenedor_lectura(fabrica, reloj or Reloj(), etapas)
     contenedor.requisitos = RequisitoRepositorio(fabrica)
     contenedor.cliente_modelo = ClienteValidado(
         ClienteSimulado(list(respuestas)), concurrencia_max=1, precios=RAIZ / "prompts" / "precios.yaml"
@@ -58,6 +64,7 @@ def _resultado(licitacion_id: UUID, documento_id: UUID, *textos: str) -> Resulta
             TipoRequisito.habilitante,
             CategoriaRequisito.juridica,
             f"{i:064d}",
+            texto,
         )
         for i, texto in enumerate(textos)
     )
@@ -86,7 +93,9 @@ def test_drenar_guarda_los_requisitos_y_los_descartes(fabrica_cola: sessionmaker
 
     encontrados = listar_requisitos(contenedor, Perfil.EMPRESA, licitacion_id, documento_id=documento_id, limite=1)
     assert encontrados is not None
-    (primero,), total = encontrados
+    (con_documento,), total = encontrados
+    primero = con_documento.requisito
+    assert con_documento.documento_nombre == "SINT-a.pdf"
     assert (primero.texto_literal, primero.pagina, primero.estado_revision, total) == (LINEA, 1, None, 2)
     (documento,) = listar_documentos(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
     assert (documento.estado, documento.requisitos_descartados) == (EstadoDocumento.procesado, 1)

@@ -249,3 +249,11 @@ def test_requisitos_tiene_texto_largo_huella_unica_y_se_borra_con_su_documento()
     assert "estado_revision VARCHAR(30)," in ddl  # nula hasta la etapa `validacion`
     assert ddl.count("FOREIGN KEY(documento_id) REFERENCES documentos (id) ON DELETE CASCADE") == 2
     assert "CONSTRAINT uq_requisitos_documento_huella UNIQUE (documento_id, huella)" in ddl
+
+
+def test_la_revision_de_requisitos_anade_columnas_sin_romper_las_filas_que_existan() -> None:
+    ddl = _ddl("0008:0009")
+
+    assert "ADD COLUMN fragmento_citado MEDIUMTEXT NOT NULL DEFAULT ''" in ddl
+    assert "ADD COLUMN motivo_revision MEDIUMTEXT" in ddl
+    assert "ADD COLUMN estado_validacion VARCHAR(30)" in ddl

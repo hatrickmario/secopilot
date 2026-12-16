@@ -7,5 +7,6 @@ retiró mientras la etapa corría).
 
 from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.requisitos import ResultadoExtraccion
+from secopilot.dominio.revision import ResultadoValidacion
 
-ResultadoEtapa = ResultadoLectura | ResultadoExtraccion
+ResultadoEtapa = ResultadoLectura | ResultadoExtraccion | ResultadoValidacion

@@ -5,14 +5,18 @@ cuando ninguno queda `pendiente` ni `en_curso`. El resumen por etapa, el términ
 calculan al leer desde los trabajos de la versión, así que ningún cierre ni reencolado los deja viejos.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
+from secopilot.dominio.requisitos import EstadoRevision
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario, Trabajo
+
+# Los dos estados en los que la validación por agente puede dejar un requisito.
+ESTADOS_DE_VALIDACION = (EstadoRevision.validado_automaticamente, EstadoRevision.pendiente_revision)
 
 _ORDEN_ETAPAS = {etapa: posicion for posicion, etapa in enumerate(Etapa)}
 
@@ -30,6 +34,7 @@ class ResumenEtapa:
     duracion_s: float
     reintentos: int
     fallidos: int
+    por_estado: dict[EstadoRevision, int] | None = None  # solo en `validacion`: cuántos requisitos dejó en cada estado
 
 
 @dataclass(frozen=True)
@@ -119,11 +124,14 @@ def ejecucion_terminada(trabajos: Iterable[Trabajo]) -> bool:
     return not any(t.estado in (EstadoTrabajo.pendiente, EstadoTrabajo.en_curso) for t in trabajos)
 
 
-def resumir_etapas(trabajos: Sequence[Trabajo]) -> tuple[ResumenEtapa, ...]:
+def resumir_etapas(
+    trabajos: Sequence[Trabajo], por_estado: Mapping[EstadoRevision, int] | None = None
+) -> tuple[ResumenEtapa, ...]:
     """Agrega los trabajos por etapa, en el orden global de las etapas.
 
     `elementos` cuenta los trabajos `hecho`; `reintentos`, las ejecuciones de más que tuvo cada trabajo (`intentos - 1`);
-    `duracion_s`, desde que se encoló el primero hasta la última actualización.
+    `duracion_s`, desde que se encoló el primero hasta la última actualización. `por_estado` son los requisitos que la
+    validación dejó en cada estado: va en la etapa `validacion`, con cero en los que falten.
     """
     por_etapa: dict[Etapa, list[Trabajo]] = {}
     for trabajo in trabajos:
@@ -140,6 +148,11 @@ def resumir_etapas(trabajos: Sequence[Trabajo]) -> tuple[ResumenEtapa, ...]:
                 duracion_s=max((fin - inicio).total_seconds(), 0.0),
                 reintentos=sum(max(t.intentos - 1, 0) for t in propios),
                 fallidos=sum(t.estado is EstadoTrabajo.fallido for t in propios),
+                por_estado=(
+                    {estado: (por_estado or {}).get(estado, 0) for estado in ESTADOS_DE_VALIDACION}
+                    if etapa is Etapa.validacion
+                    else None
+                ),
             )
         )
     return tuple(resumen)
@@ -160,7 +173,10 @@ def coste_de_llamada_fallida(coste_usd: float | None, tokens: Iterable[int]) -> 
 
 
 def componer_registro(
-    ejecucion: Ejecucion, llamadas: Sequence[LlamadaModelo], trabajos: Sequence[Trabajo]
+    ejecucion: Ejecucion,
+    llamadas: Sequence[LlamadaModelo],
+    trabajos: Sequence[Trabajo],
+    por_estado: Mapping[EstadoRevision, int] | None = None,
 ) -> RegistroEjecucion:
     """El registro que ve el harness, con etapas, término y duración calculados desde `trabajos`.
 
@@ -185,7 +201,7 @@ def componer_registro(
         inicio=ejecucion.iniciada_en,
         fin=fin,
         duracion_s=None if fin is None else max((fin - ejecucion.iniciada_en).total_seconds(), 0.0),
-        etapas=resumir_etapas(trabajos),
+        etapas=resumir_etapas(trabajos, por_estado),
         tokens_entrada=sum(x.tokens_entrada for x in llamadas),
         tokens_salida=sum(x.tokens_salida for x in llamadas),
         coste_usd=coste,
