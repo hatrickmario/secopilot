@@ -168,7 +168,9 @@ def test_la_indexacion_del_repositorio_escribe_en_qdrant_y_el_recuento_en_la_col
     en_a = indice.buscar(OBJETO_SOCIAL_SINT_A, owner_id=empresa_a, limite=100)
     assert len(en_a.densa) == a.lectura.fragmentos
     assert en_a.lexica[0].payload["documento_id"] == str(de_a)
-    assert indice.buscar("SINT-C-001", owner_id=empresa_a).lexica == []
+    # «sint» está en los dos documentos: la empresa A puede puntuar el suyo, nunca el de B
+    ajenos = {h.payload["documento_id"] for h in indice.buscar("SINT-C-001", owner_id=empresa_a, limite=100).lexica}
+    assert ajenos <= {str(de_a)}
     en_b = indice.buscar("SINT-C-001", owner_id=empresa_b, limite=100)
     assert en_b.lexica
     assert {h.payload["pagina"] for h in en_b.densa} == {1, 3}  # la página 2 no tiene texto

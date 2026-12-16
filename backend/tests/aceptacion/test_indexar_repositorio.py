@@ -196,16 +196,19 @@ def test_indexacion_fallida(nuevo_cliente: Callable[[], Any], contenedor: Any) -
     assert sano.get("fragmentos", 0) >= 1
 
 
-@pytest.mark.fr("FR-11")
+@pytest.mark.fr("FR-27")
 @pytest.mark.scenario("indexar-repositorio:busqueda-de-la-propia-empresa")
 def test_busqueda_de_la_propia_empresa(cliente_sint_a: Any, contenedor: Any) -> None:
     from tests.aceptacion.conftest import EMPRESA_SINT_A
 
-    ids = _cargar(cliente_sint_a, ("SINT-existencia.pdf", _existencia()), ("SINT-experiencia.pdf", _experiencia()))
+    # El documento que NO coincide se carga primero: el orden de carga no puede dar el primer puesto por casualidad.
+    ids = _cargar(cliente_sint_a, ("SINT-experiencia.pdf", _experiencia()), ("SINT-existencia.pdf", _existencia()))
     _drenar(contenedor)
     objeto_social = _fabrica("OBJETO_SOCIAL_SINT_A")
     resultado = _buscar(contenedor, objeto_social, EMPRESA_SINT_A)
     assert resultado.lexica, "la rama léxica no devolvió resultados"
+    puntuaciones = [hit.puntuacion for hit in resultado.lexica]
+    assert puntuaciones == sorted(puntuaciones, reverse=True), f"la rama léxica no está ordenada: {puntuaciones}"
     primero = dict(resultado.lexica[0].payload)
     assert primero["documento_id"] == ids["SINT-existencia.pdf"]
     assert primero["owner_id"] == EMPRESA_SINT_A

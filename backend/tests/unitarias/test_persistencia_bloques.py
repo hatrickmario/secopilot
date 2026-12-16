@@ -3,6 +3,7 @@
 from typing import Any
 from uuid import uuid4
 
+import pytest
 from sqlalchemy.dialects.mysql.mariadb import MariaDBDialect
 
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
@@ -105,3 +106,8 @@ def test_escribir_resultado_despacha_por_tipo() -> None:
 
     assert [_sql(c).split()[0] for c, _ in lectura.consultas][:2] == ["DELETE", "DELETE"]
     assert [_sql(c).split()[0] for c, _ in indexacion.consultas] == ["UPDATE"]
+
+
+def test_escribir_resultado_rechaza_un_tipo_desconocido() -> None:
+    with pytest.raises(AssertionError):
+        escribir_resultado(_Sesion(), object())  # type: ignore[arg-type]

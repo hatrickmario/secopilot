@@ -11,12 +11,13 @@ filtro es parte de la consulta, no un paso posterior. Escribir es idempotente: e
 
 import math
 import threading
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Protocol
 from uuid import UUID
 
 from qdrant_client import QdrantClient, models
 
+from secopilot.config import Config
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.fragmentos import Fragmento, Hit, ResultadoBusqueda, puntuar_bm25, vector_disperso
 
@@ -45,6 +46,14 @@ class IndiceFragmentos(Protocol):
 
     def borrar(self, documento_id: UUID, *, owner_id: OwnerId) -> None:
         """Quita los fragmentos del documento de ese propietario; si no hay, no hace nada."""
+        ...
+
+    def borrar_salvo(self, documento_id: UUID, conservar: Collection[UUID], *, owner_id: OwnerId) -> None:
+        """Quita los fragmentos del documento de ese propietario cuyo id no está en `conservar`.
+
+        Con `conservar` vacío equivale a `borrar`. Es lo que cierra una reindexación: primero se escriben los puntos
+        nuevos y luego se retiran los viejos, así un fallo a medias nunca deja el documento sin fragmentos.
+        """
         ...
 
     def buscar(
@@ -84,6 +93,16 @@ class IndiceFragmentosMemoria:
                 if fragmento.documento_id == documento_id and str(fragmento.owner_id) == str(owner_id):
                     del self._puntos[identificador]
 
+    def borrar_salvo(self, documento_id: UUID, conservar: Collection[UUID], *, owner_id: OwnerId) -> None:
+        with self._cerrojo:
+            for identificador, (fragmento, _) in list(self._puntos.items()):
+                if (
+                    fragmento.documento_id == documento_id
+                    and str(fragmento.owner_id) == str(owner_id)
+                    and identificador not in conservar
+                ):
+                    del self._puntos[identificador]
+
     def buscar(
         self, texto: str, *, owner_id: OwnerId, doc_ids: Sequence[UUID | str] | None = None, limite: int = 30
     ) -> ResultadoBusqueda:
@@ -113,7 +132,7 @@ def _hits(puntuados: list[tuple[float, Fragmento]], permitidos: set[str] | None,
 class IndiceFragmentosQdrant:
     """`IndiceFragmentos` sobre una colección de Qdrant con un vector denso y uno disperso léxico (`modifier: idf`).
 
-    No conecta hasta la primera operación; la colección y el índice de `owner_id` se crean entonces si faltan.
+    No conecta hasta la primera operación; la colección y los índices de payload (`owner_id`, `owner_type`, `documento_id` y `level`) se crean entonces si faltan.
     """
 
     def __init__(self, cliente: QdrantClient, coleccion: str, vectorizador: Vectorizador) -> None:
@@ -122,6 +141,12 @@ class IndiceFragmentosQdrant:
         self._vectorizador = vectorizador
         self._cerrojo = threading.Lock()
         self._preparada = False
+
+    @classmethod
+    def desde_config(cls, config: Config, vectorizador: Vectorizador) -> "IndiceFragmentosQdrant":
+        """El índice de la colección y el servidor de `config`. No conecta hasta la primera operación."""
+        cliente = QdrantClient(url=config.qdrant_url, check_compatibility=False)
+        return cls(cliente, config.qdrant_coleccion, vectorizador)
 
     def _preparar(self) -> None:
         with self._cerrojo:
@@ -135,7 +160,7 @@ class IndiceFragmentosQdrant:
                     },
                     sparse_vectors_config={LEXICO: models.SparseVectorParams(modifier=models.Modifier.IDF)},
                 )
-            for campo in ("owner_id", "documento_id"):
+            for campo in ("owner_id", "owner_type", "documento_id", "level"):
                 self._cliente.create_payload_index(self._coleccion, campo, models.PayloadSchemaType.KEYWORD)
             self._preparada = True
 
@@ -166,14 +191,17 @@ class IndiceFragmentosQdrant:
             self._cliente.upsert(self._coleccion, points=puntos[desde : desde + LOTE], wait=True)
 
     def borrar(self, documento_id: UUID, *, owner_id: OwnerId) -> None:
+        self.borrar_salvo(documento_id, (), owner_id=owner_id)
+
+    def borrar_salvo(self, documento_id: UUID, conservar: Collection[UUID], *, owner_id: OwnerId) -> None:
         self._preparar()
         condiciones = [
             *self._condiciones(owner_id),
             models.FieldCondition(key="documento_id", match=models.MatchValue(value=str(documento_id))),
         ]
-        self._cliente.delete(
-            self._coleccion, points_selector=models.FilterSelector(filter=models.Filter(must=condiciones)), wait=True
-        )
+        excluir = [models.HasIdCondition(has_id=[str(i) for i in conservar])] if conservar else None
+        filtro = models.Filter(must=condiciones, must_not=excluir)
+        self._cliente.delete(self._coleccion, points_selector=models.FilterSelector(filter=filtro), wait=True)
 
     def buscar(
         self, texto: str, *, owner_id: OwnerId, doc_ids: Sequence[UUID | str] | None = None, limite: int = 30

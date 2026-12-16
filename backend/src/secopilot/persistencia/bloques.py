@@ -4,6 +4,7 @@ La escritura no es de este repositorio: `escribir_lectura` la llama `AlmacenTrab
 comprobó el token de reclamo, para que el resultado y el estado del trabajo se confirmen (o se descarten) juntos.
 """
 
+from typing import assert_never
 from uuid import UUID
 
 from sqlalchemy import (
@@ -153,10 +154,13 @@ def escribir_indexacion(sesion: Session, resultado: ResultadoIndexacion) -> None
 
 def escribir_resultado(sesion: Session, resultado: ResultadoLectura | ResultadoIndexacion) -> None:
     """Escribe el resultado de una etapa que guarda en `lecturas`, según su tipo; `cerrar` lo llama con la sesión que comprobó el token."""
-    if isinstance(resultado, ResultadoIndexacion):
-        escribir_indexacion(sesion, resultado)
-    else:
-        escribir_lectura(sesion, resultado)
+    match resultado:
+        case ResultadoIndexacion():
+            escribir_indexacion(sesion, resultado)
+        case ResultadoLectura():
+            escribir_lectura(sesion, resultado)
+        case _:
+            assert_never(resultado)
 
 
 class BloqueRepositorio:

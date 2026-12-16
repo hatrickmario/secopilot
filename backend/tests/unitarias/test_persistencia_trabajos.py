@@ -11,6 +11,7 @@ from sqlalchemy.engine import default
 
 from secopilot.dominio.bloques import ResultadoLectura, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, crear_trabajo
 from secopilot.persistencia import trabajos as modulo
 from secopilot.persistencia.base import Base, crear_motor
@@ -191,3 +192,38 @@ def test_cerrar_escribe_la_lectura_en_la_sesion_que_hace_el_update_con_el_token(
     assert recibidas == [sesion]  # la misma sesión (y transacción) que el UPDATE con el token
     assert "FOR UPDATE" in _sql(sesion.consultas[0])  # primero comprueba el documento (y lo bloquea)
     assert "UPDATE trabajos" in _sql(sesion.consultas[1])
+
+
+def test_cerrar_con_una_indexacion_de_un_documento_retirado_falla_sin_escribir_la_lectura(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _SesionSinDocumento(_Sesion):
+        def execute(self, consulta: Any) -> Any:
+            self.consultas.append(consulta)
+            return type("_R", (), {"rowcount": 1, "first": lambda self: None})()  # el documento ya no está
+
+        def get_one(self, *_: Any) -> Any:  # `cerrar` mira la etapa del trabajo que falla
+            return type("_F", (), {"etapa": Etapa.indexacion.value})()
+
+    escritas: list[Any] = []
+    monkeypatch.setattr(modulo, "escribir_resultado", lambda sesion, resultado: escritas.append(resultado))
+    sesion = _SesionSinDocumento()
+    almacen = AlmacenTrabajosSql(_Fabrica(sesion), lambda: datetime.now(UTC))  # type: ignore[arg-type]
+    resultado = ResultadoIndexacion(TipoPropietario.empresa, OwnerId(uuid4()), uuid4(), uuid4(), 3)
+    siguiente = NuevoTrabajo(
+        tipo_propietario=TipoPropietario.empresa,
+        owner_id=resultado.owner_id,
+        ambito=Ambito.repositorio,
+        ambito_id=resultado.owner_id,
+        etapa=Etapa.indexacion,
+        unidad_id=resultado.documento_id,
+    )
+
+    assert almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.hecho, None, (siguiente,), resultado) is True
+
+    assert escritas == []  # sin UPDATE de `lecturas`
+    actualizaciones = [c for c in sesion.consultas if _sql(c).startswith("UPDATE")]
+    assert [_sql(c).split()[1] for c in actualizaciones] == ["trabajos"]  # y sin encolar la etapa siguiente
+    parametros = actualizaciones[0].compile(dialect=MariaDBDialect()).params
+    assert parametros["causa_fallo"] == "indexacion:documento_retirado"
+    assert parametros["estado"] == EstadoTrabajo.fallido.value

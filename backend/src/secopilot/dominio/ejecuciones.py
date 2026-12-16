@@ -25,6 +25,11 @@ class EjecucionAjena(Exception):
     """El ámbito y la versión ya tienen una ejecución, pero de otro propietario."""
 
 
+def siguiente_version(ultima: int | None) -> int:
+    """La `version_ambito` de la ejecución que sigue a la última del ámbito (`None` si aún no hay ninguna): empieza en 1."""
+    return (ultima or 0) + 1
+
+
 @dataclass(frozen=True)
 class ResumenEtapa:
     """Lo que una etapa hizo en la ejecución: elementos hechos, reintentos de la cola y trabajos fallidos."""

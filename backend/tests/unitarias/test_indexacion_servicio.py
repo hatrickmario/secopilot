@@ -7,9 +7,10 @@ from uuid import UUID, uuid4
 import pytest
 
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.fragmentos import ResultadoIndexacion
+from secopilot.dominio.fragmentos import Fragmento, ResultadoIndexacion
 from secopilot.dominio.trabajos import Ambito, EstadoDocumento, EstadoTrabajo, Etapa, TipoPropietario
 from secopilot.persistencia.indice import IndiceFragmentosMemoria, IndiceFragmentosQdrant
+from secopilot.servicios import contenedor as modulo_contenedor
 from secopilot.servicios import indexacion
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido
@@ -137,6 +138,25 @@ def test_registrar_fragmentos_de_un_documento_sin_lectura_no_hace_nada() -> None
     assert contenedor.bloques.resumenes(EMPRESA_A, owner_id=EMPRESA_A) == {}
 
 
+def test_registrar_fragmentos_de_la_lectura_de_otro_propietario_no_la_toca() -> None:
+    contenedor = Contenedor.en_memoria()
+    documento_id = _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor, etapas={"lectura"})
+    ajeno = ResultadoIndexacion(TipoPropietario.empresa, EMPRESA_B, EMPRESA_B, documento_id, 9)
+
+    contenedor.bloques.escribir(ajeno)  # type: ignore[attr-defined]
+
+    (resumen,) = contenedor.bloques.resumenes(EMPRESA_A, owner_id=EMPRESA_A).values()
+    assert resumen.fragmentos is None
+    assert contenedor.bloques.resumenes(EMPRESA_B, owner_id=EMPRESA_B) == {}
+
+
+def test_escribir_un_resultado_desconocido_en_el_almacen_en_memoria_falla() -> None:
+    contenedor = Contenedor.en_memoria()
+    with pytest.raises(AssertionError):
+        contenedor.bloques.escribir(object())  # type: ignore[attr-defined]
+
+
 def test_el_contenedor_en_memoria_usa_el_embebedor_dado() -> None:
     llamadas: list[list[str]] = []
 
@@ -159,6 +179,7 @@ def test_desde_config_usa_qdrant_sin_conectar_y_cerrar_lo_libera() -> None:
 
     contenedor = Contenedor.desde_config(Config(qdrant_url="http://127.0.0.1:1", qdrant_coleccion="SINT-coleccion"))
     assert isinstance(contenedor.indice, IndiceFragmentosQdrant)
+    assert not hasattr(modulo_contenedor, "QdrantClient")  # el contenedor no construye clientes de Qdrant
     contenedor.cerrar()
     contenedor.cerrar()
 
@@ -180,6 +201,47 @@ def test_si_el_embebedor_falla_en_cada_intento_el_documento_queda_indexacion_fal
     assert indexacion_.intentos == contenedor.umbrales.intentos_max
     assert documento.lectura is not None
     assert documento.lectura.fragmentos is None
+
+
+def test_si_el_embebedor_falla_al_reindexar_los_fragmentos_previos_siguen_buscables() -> None:
+    class Interruptor:
+        dimension = 4
+        roto = False
+
+        def embeber(self, textos: list[str]) -> list[list[float]]:
+            if self.roto:
+                raise RuntimeError("SINT-fallo")
+            return [[1.0, 0.0, 0.0, 0.0] for _ in textos]
+
+    embebedor = Interruptor()
+    contenedor = Contenedor.en_memoria(embebedor=embebedor)
+    _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor)
+    antes = contenedor.indice.buscar("software", owner_id=EMPRESA_A).lexica
+    assert antes
+    trabajo = next(t for t in _trabajos(contenedor, EMPRESA_A) if t.etapa is Etapa.indexacion)
+
+    embebedor.roto = True
+    with pytest.raises(RuntimeError):
+        indexacion.indexar_documento(contenedor, trabajo)
+
+    embebedor.roto = False  # buscar también embebe la consulta
+    assert contenedor.indice.buscar("software", owner_id=EMPRESA_A).lexica == antes
+
+
+def test_reindexar_quita_los_fragmentos_que_ya_no_estan_en_el_documento() -> None:
+    contenedor = Contenedor.en_memoria()
+    documento_id = _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor)
+    viejo = Fragmento(uuid4(), TipoPropietario.empresa, EMPRESA_A, documento_id, 9, 0, "texto obsoleto de software")
+    contenedor.indice.indexar([viejo], owner_id=EMPRESA_A)
+    trabajo = next(t for t in _trabajos(contenedor, EMPRESA_A) if t.etapa is Etapa.indexacion)
+
+    indexacion.indexar_documento(contenedor, trabajo)
+
+    ids = {h.id for h in contenedor.indice.buscar("software", owner_id=EMPRESA_A).lexica}
+    assert str(viejo.id) not in ids
+    assert ids
 
 
 def test_el_contrato_del_documento_lleva_los_fragmentos() -> None:
@@ -206,3 +268,52 @@ def test_cerrar_con_el_documento_retirado_falla_con_la_causa_de_indexacion() -> 
     cerrado = contenedor.trabajos.obtener(trabajo.id)
     assert cerrado is not None
     assert (cerrado.estado, cerrado.causa_fallo) == (EstadoTrabajo.fallido, "indexacion:documento_retirado")
+
+
+def _retirar_al_indexar(contenedor: Contenedor, documento_id: UUID) -> None:
+    """El documento se retira mientras la etapa escribe en el índice: el cierre lo detecta."""
+    indexar = contenedor.indice.indexar
+
+    def indexar_y_retirar(fragmentos: Any, *, owner_id: OwnerId) -> None:
+        indexar(fragmentos, owner_id=owner_id)
+        contenedor.documentos_empresa.eliminar(documento_id, owner_id=EMPRESA_A)
+
+    contenedor.indice.indexar = indexar_y_retirar  # type: ignore[method-assign]
+
+
+def test_un_documento_retirado_durante_la_indexacion_no_deja_fragmentos_huerfanos() -> None:
+    contenedor = Contenedor.en_memoria()
+    documento_id = _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor, etapas={"lectura"})
+    _retirar_al_indexar(contenedor, documento_id)
+
+    drenar(contenedor)
+
+    cerrado = next(t for t in _trabajos(contenedor, EMPRESA_A) if t.etapa is Etapa.indexacion)
+    assert (cerrado.estado, cerrado.causa_fallo) == (EstadoTrabajo.fallido, "indexacion:documento_retirado")
+    assert contenedor.indice.buscar("software", owner_id=EMPRESA_A).lexica == []
+
+
+def test_si_borrar_los_huerfanos_falla_el_cierre_no_se_pierde(caplog: pytest.LogCaptureFixture) -> None:
+    contenedor = Contenedor.en_memoria()
+    documento_id = _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor, etapas={"lectura"})
+    _retirar_al_indexar(contenedor, documento_id)
+
+    def roto(documento: UUID, *, owner_id: OwnerId) -> None:
+        raise RuntimeError("SINT-indice-caido")
+
+    contenedor.indice.borrar_salvo = lambda *a, **k: None  # type: ignore[method-assign]
+    contenedor.indice.borrar = roto  # type: ignore[method-assign,assignment]
+
+    assert drenar(contenedor) == 1
+    cerrado = next(t for t in _trabajos(contenedor, EMPRESA_A) if t.etapa is Etapa.indexacion)
+    assert cerrado.causa_fallo == "indexacion:documento_retirado"
+    assert "huérfanos" in caplog.text
+
+
+def test_un_documento_vigente_conserva_sus_fragmentos_tras_el_cierre() -> None:
+    contenedor = Contenedor.en_memoria()
+    _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
+    drenar(contenedor)
+    assert contenedor.indice.buscar("software", owner_id=EMPRESA_A).lexica

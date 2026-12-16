@@ -31,7 +31,7 @@ def test_las_lineas_consecutivas_de_una_pagina_forman_un_hijo() -> None:
     (hijo,) = _trocear(_bloque(1, 0, "uno"), _bloque(1, 1, "dos"))
     assert hijo.texto == "uno\ndos"
     assert (hijo.pagina, hijo.orden) == (1, 0)
-    assert hijo.id == uuid5(DOC, "1:0")
+    assert hijo.id == uuid5(DOC, f"{EMPRESA}:1:0")
     assert hijo.padre_id == f"{DOC}:1"
 
 
@@ -163,3 +163,9 @@ def test_la_causa_de_documento_retirado_depende_de_la_etapa() -> None:
     indexacion = ResultadoIndexacion(TipoPropietario.empresa, EMPRESA, EMPRESA, DOC, 0)
     assert lectura.causa_retirado == "lectura:documento_retirado"
     assert indexacion.causa_retirado == "indexacion:documento_retirado"
+
+
+def test_el_mismo_documento_de_dos_propietarios_no_comparte_ids() -> None:
+    """El id lleva el propietario: un punto nunca pisa el de otra empresa (FR-27), aunque coincida el documento."""
+    otra = trocear([_bloque(1, 0, "uno")], tipo_propietario=TipoPropietario.empresa, owner_id=OwnerId(uuid4()))
+    assert _trocear(_bloque(1, 0, "uno"))[0].id != otra[0].id

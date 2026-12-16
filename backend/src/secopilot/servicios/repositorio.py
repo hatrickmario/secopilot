@@ -18,6 +18,7 @@ from secopilot.dominio.documentos import (
     clave_objeto_empresa,
     nombre_base,
 )
+from secopilot.dominio.ejecuciones import siguiente_version
 from secopilot.dominio.licitaciones import en_utc
 from secopilot.dominio.trabajos import (
     Ambito,
@@ -48,7 +49,13 @@ def cargar(contenedor: Contenedor, archivos: Sequence[ArchivoSubido], *, owner_i
 
     Mismo orden y mismas compensaciones que `servicios.documentos.adjuntar`: si el encolado falla se borran la fila y el
     objeto y sale el error original; un duplicado al que le falta el trabajo `lectura` lo recupera.
+
+    Cada llamada es una ejecución del ámbito `repositorio` de la empresa: su `version_ambito` es la de la última
+    ejecución más uno, calculada una sola vez al empezar. Todos los archivos de la llamada, y las etapas que se encadenan
+    tras su lectura, comparten esa versión. Dos cargas simultáneas que calculen la misma versión comparten ejecución
+    (la apertura es idempotente); es un reparto de trabajos entre ejecuciones, no una pérdida de datos.
     """
+    version = _version_de_la_carga(contenedor, owner_id)
     umbrales = contenedor.umbrales
     guardados: list[DocumentoConEstado] = []
     rechazados: list[RechazoArchivo] = []
@@ -61,7 +68,7 @@ def cargar(contenedor: Contenedor, archivos: Sequence[ArchivoSubido], *, owner_i
         existente = None
         if causa is None:
             huella = huella_contenido(archivo.contenido)
-            existente = _reparar_duplicado(contenedor, huella, owner_id)
+            existente = _reparar_duplicado(contenedor, huella, owner_id, version)
             if existente is not None:
                 causa = Causa.duplicado
         if causa is not None:
@@ -76,16 +83,23 @@ def cargar(contenedor: Contenedor, archivos: Sequence[ArchivoSubido], *, owner_i
         )
         if not _guardar(contenedor, documento, archivo.contenido, owner_id):
             # otra petición cargó el mismo contenido entre la comprobación y la inserción
-            existente = _reparar_duplicado(contenedor, huella, owner_id)
+            existente = _reparar_duplicado(contenedor, huella, owner_id, version)
             rechazados.append(RechazoArchivo(nombre, Causa.duplicado, existente.id if existente is not None else None))
             continue
         try:
-            _encolar_lectura(contenedor, documento, owner_id)
+            _encolar_lectura(contenedor, documento, owner_id, version)
         except Exception:
             _compensar(contenedor, documento, owner_id)
             raise
         guardados.append(DocumentoConEstado(documento, EstadoDocumento.en_cola))
     return ResultadoAdjuntar(guardados, rechazados)
+
+
+def _version_de_la_carga(contenedor: Contenedor, owner_id: OwnerId) -> int:
+    ultima = contenedor.ejecuciones.ultima(
+        Ambito.repositorio, owner_id, tipo_propietario=TipoPropietario.empresa, owner_id=owner_id
+    )
+    return siguiente_version(ultima.version_ambito if ultima is not None else None)
 
 
 def _compensar(contenedor: Contenedor, documento: DocumentoEmpresa, owner_id: OwnerId) -> None:
@@ -98,7 +112,7 @@ def _compensar(contenedor: Contenedor, documento: DocumentoEmpresa, owner_id: Ow
     limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
 
 
-def _reparar_duplicado(contenedor: Contenedor, huella: str, owner_id: OwnerId) -> DocumentoEmpresa | None:
+def _reparar_duplicado(contenedor: Contenedor, huella: str, owner_id: OwnerId, version: int) -> DocumentoEmpresa | None:
     """El documento del repositorio con esa huella, o `None`; si no tiene trabajo `lectura`, lo encola."""
     existente = contenedor.documentos_empresa.obtener_por_huella(huella, owner_id=owner_id)
     if existente is None:
@@ -107,7 +121,7 @@ def _reparar_duplicado(contenedor: Contenedor, huella: str, owner_id: OwnerId) -
         Ambito.repositorio, owner_id, tipo_propietario=TipoPropietario.empresa, owner_id=owner_id
     )
     if not any(t.etapa is Etapa.lectura and t.unidad_id == existente.id for t in trabajos):
-        _encolar_lectura(contenedor, existente, owner_id)
+        _encolar_lectura(contenedor, existente, owner_id, version)
     return existente
 
 
@@ -126,7 +140,7 @@ def _guardar(contenedor: Contenedor, documento: DocumentoEmpresa, contenido: Bin
     return True
 
 
-def _encolar_lectura(contenedor: Contenedor, documento: DocumentoEmpresa, owner_id: OwnerId) -> None:
+def _encolar_lectura(contenedor: Contenedor, documento: DocumentoEmpresa, owner_id: OwnerId, version: int) -> None:
     """Un trabajo `lectura` por documento, en el ámbito `repositorio` de la empresa (su id es el de la empresa)."""
     nuevo = NuevoTrabajo(
         tipo_propietario=TipoPropietario.empresa,
@@ -135,6 +149,7 @@ def _encolar_lectura(contenedor: Contenedor, documento: DocumentoEmpresa, owner_
         ambito_id=owner_id,
         etapa=Etapa.lectura,
         unidad_id=documento.id,
+        version_ambito=version,
     )
     abrir_ejecucion(contenedor, nuevo)  # idempotente: solo el primer trabajo de la versión la abre
     contenedor.trabajos.encolar(nuevo)  # lo último: si falla, no queda un trabajo de un documento que se va a borrar
