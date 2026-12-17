@@ -2,11 +2,13 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-17, 19:25 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-17, 23:25 UTC, por la sesión del lote 3 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: el lote 1 está cerrado. Lote 3: S1-14 en revisión en #95 (Gate 1 y Gate 2 en verde); falta la revisión
-de MJ o Fabián y una corrida de `make humo` y `make eval` en la máquina de un ingeniero. El lote 2 (S1-13a y después
-S1-13b) corre en paralelo. El close (S1-15, EBI-115) es el 22-dic.
+Próxima acción: revisar y fusionar #96 (S1-13b, base `master`). #99 y #100 (`Makefile`, HITL-3) necesitan
+`hitl-approved`: #99 hace que `make frontend-test` compruebe tipos y build; #100 prepara los certificados de SINT-A
+para `make e2e-navegador`. Si #99 entra antes que #96, #96 se actualiza con master para que su CI lo ejecute. Lote 3:
+fusionar #95 (S1-14, en verde, puntos aprobados por MJ) y después una corrida de `make eval` en el Mac de MJ. El
+close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
 
@@ -18,7 +20,7 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 2 | S1-02 · EBI-41 · Sesión y dos perfiles | merged | #55 | — |
 | 1 | 3 | S1-12a · EBI-100 · Cola, worker y avance | merged | #56 | — |
 | 1 | 4 | S1-03 · EBI-43 · Borrador desde SECOP II | merged | #57 | — |
-| 1 | 5 | S1-12b · EBI-133 · Registro y trazas | merged | #58 | G6 pendiente: `make humo` y `make humo-observabilidad` en la máquina del ingeniero |
+| 1 | 5 | S1-12b · EBI-133 · Registro y trazas | merged | #58 | G6 en verde el 17-dic en el Mac de MJ sobre `713032e`: `make humo` y `make humo-observabilidad` (sin harness, que llega con S1-14) |
 | 1 | 6 | S1-04 · EBI-44 · Adjuntar PDF | merged | #59 | Fila S1-04 de `make comprobar-local` |
 | 1 | 7 | S1-05 · EBI-66 · Leer PDF | merged | #66 | Fila S1-05 de `make comprobar-local` (aprobación en solitario de MJ; se confirma en el close) |
 | 1 | 8 | S1-06 · EBI-69 · Extraer requisitos | merged | #69 | «Evaluación local» del 16-dic en `S1-findings.md` |
@@ -29,9 +31,9 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | merged | #73 | Revisión de sus puntos en #73 |
 | 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | merged | #74 | Revisión de sus puntos en #74; sigue en EBI-142 (Sprint 2) |
 | 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | merged | #76, #89 | «Evaluación local» y spike del IDF con modelos reales en #89 |
-| 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | todo | — | Puede empezar: S1-08 fusionada |
-| 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | todo | — | Después de S1-13a, en el mismo lote. S1-11b ya está fusionada |
-| 3 | 1 | S1-14 · EBI-114 · Harness v0 | in-review | #95 | Revisión de un ingeniero; `make humo` y `make eval` en su máquina (el entorno propio no se probó con servicios reales) |
+| 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | merged | #94 | Análisis de sus puntos en #94 (17-dic). `make e2e-navegador` lo lanza un ingeniero |
+| 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | in-review | #96 | En verde; revisión de MJ o Fabián. Análisis de sus puntos en #96 (17-dic); el e2e de navegador usa #100 |
+| 3 | 1 | S1-14 · EBI-114 · Harness v0 | in-review | #95 | En verde; puntos aprobados por MJ (17-dic). `make humo` pasó en su Mac; `make eval` se relanza tras fusionar #95 |
 
 Otros PR del sprint:
 
@@ -42,6 +44,9 @@ Otros PR del sprint:
 | #75 | `factory/estado-s1-lote-1-pr-encadenados`: estado tras la cadena #69 a #74 | merged |
 | #85 | EBI-138: una página rechazada por el modelo no descarta las demás (corrige S1-06). Pasó al Sprint 1 con 2 puntos | merged (evaluación local de MJ; `hitl-approved` lo puso MJ, autor del PR: confirmar en el close que fue la excepción en solitario de ADR-007 §5.3.1) |
 | #89 | `factory/spike-idf-modelos-reales`: evaluación local de S1-11b y spike del IDF con modelos reales | merged |
+| #93 | `factory/aceptacion-frontend`: `protected-diff` trata `frontend/src/aceptacion/**` como carpeta del tester (toca `tools/`, HITL-3) | merged (aprobación en solitario de MJ) |
+| #100 | `factory/e2e-navegador-certificados`: `make e2e-navegador` prepara los certificados de SINT-A (punto 3 de la revisión de #96, aprobado por MJ) | open, necesita `hitl-approved` |
+| #99 | `factory/frontend-tipos`: `make frontend-test` ejecuta `tsc --noEmit` y `vite build` (punto 3 de la revisión de #94, aprobado por MJ) | open, necesita `hitl-approved` |
 
 ## PR encadenados
 
@@ -109,6 +114,14 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
   versionan durante el run, no solo en el close, para que los dos ingenieros vean el mismo estado (ADR-007 v1.8,
   §8.3).
 
+- **PR #95 (MJ, 17-dic):** se aprueban las sugerencias del [análisis](https://github.com/hatrickmario/secopilot/pull/95#issuecomment-7823176570).
+  - El entorno propio usa un bucket por repetición. El prefijo de S3 puede llegar cuando `ConfigS3` pase a `Config`.
+  - Con `--api` la coincidencia queda «no medida».
+  - Con más de dos repeticiones, la coincidencia se mide por pares consecutivos. Comparar todos los pares queda para
+    S3-08.
+  - `--gold` exige `--tramo` (`bcd3a78`).
+  - La interfaz del harness pasa a `design.md` en el close.
+
 ## Pendiente de decidir
 
 - **El caso dudoso de S1-07 pasa la validación (#71).** Con el modelo real, el agente respalda el requisito sembrado de la
@@ -121,9 +134,38 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
 
 ## Pendiente para el close
 
-- **`design.md` de `harness-v0` (#95):** el entorno propio usa un bucket de S3 por repetición (no hay variable de prefijo);
-  la interfaz de `Elemento`, `Api` y `ejecutar` la fijó el run en el docstring de `test_harness_v0.py`; con `--api` la
-  coincidencia no se mide.
+- **`design.md` de `harness-v0` (#95; MJ, 17-dic):**
+  - En la sección de las decisiones, «prefijo de almacenamiento» pasa a «bucket propio por repetición»
+    (`SECOPILOT_S3_BUCKET`).
+  - `## Public interface` recoge `Elemento`, `Par`, `Emparejamiento`, `Api`,
+    `ejecutar(argv, *, abrir_api, variables, hoy)` y el esquema JSON del informe, que hoy están en el docstring de
+    `test_harness_v0.py`.
+  - Con `--api` la coincidencia no se mide (`entorno_compartido`).
+  - `--gold` exige `--tramo`.
+  - Con más de dos repeticiones, la coincidencia se calcula por pares consecutivos.
+- **`make eval` con servicios reales (#95):** tras fusionar #95, una corrida en el Mac de MJ con el pliego sintético
+  (`PROCESO=SINT-HUMO-001`, 2 repeticiones). Comprueba que no quedan la base, la colección, el bucket ni el permiso de
+  MariaDB. Autorizada por MJ (17-dic). `make humo` ya pasó con #95.
+- **Lote 2 (#94 y #96), a la vista del close:**
+  - `design.md` de `interfaz-administracion` (respuesta 4): las respuestas fijas están en
+    `frontend/src/aceptacion/fixtures/`, no en `frontend/src/api/fixtures/`. `design.md` de `interfaz-empresa`
+    (respuesta 2): la ruta es `POST /postulaciones/{p}/requisitos/{r}/evidencias`.
+  - `Makefile`: `frontend-test` sin `tsc` ni build lo resuelve #99; los certificados de SINT-A para `e2e-navegador`, #100.
+  - `.claude/agents/tester.md` no deja al tester ejecutar Vitest: las pruebas de la interfaz las escribió la sesión del
+    hilo, con commits `Role: tester` separados. Propuesta aprobada por MJ (17-dic): añadir a sus herramientas
+    `Bash(npx vitest run src/aceptacion:*)` y la variante con `npm --prefix frontend` (HITL-3).
+  - `@testing-library/dom` 10.4.2 queda como dependencia transitiva (peer de `@testing-library/react`, fijada en el
+    lockfile); no se declara en `package.json` (MJ, 17-dic).
+  - G3 de empresa admite `no_analizado` con causa de grabación faltante en los requisitos valorados: la grabación de
+    la valoración de S1-11b se hizo con la extracción simulada (existencia `documental`) y la real da `juridica`.
+    Grabarla es HITL-4 y `make grabar` solo graba la aceptación. Decisión de MJ (17-dic, revisión de #96): la
+    aceptación de S1-11b valorará con la salida de la extracción grabada, no con la simulada, para que `make grabar`
+    grabe lo que pide G3; después se graba en HITL-4 y se quita el `TODO(HITL-4)` de `test_flujo_empresa.py`.
+  - G3 usa `tests/e2e/worker_determinista.py` (embebedor y reordenador deterministas) porque la CI no instala el
+    extra `modelos`; se queda así (MJ, 17-dic).
+  - G2: `test_dos_workers_no_reclaman_el_mismo_trabajo` falló una vez con `1213 Deadlock found` en #96 y pasó al
+    relanzarlo. Hallazgo: la reclamación concurrente de la cola debería reintentar ante un deadlock de InnoDB. G3 de administración no ejercita el descarte porque
+    las grabaciones no dejan pendientes (mismo caso dudoso de S1-07).
 
 - **`design.md` de #76 y #85 (MJ, 17-dic; comentarios en EBI-115):** en `valorar-requisitos`, los alias `E1` a `E6`, el
   desempate por documento, página y texto, y los estados sin cita. En `extraer-requisitos`, la respuesta 6 (la

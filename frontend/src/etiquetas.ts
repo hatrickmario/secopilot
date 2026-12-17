@@ -1,0 +1,69 @@
+// Etiquetas que muestra la interfaz para cada valor de la API (PRD §5.1 y §5.2, ADR-008 §3.7). Un valor sin
+// etiqueta se muestra tal cual (design.md de interfaz-administracion, respuesta 5).
+const ETIQUETAS: Record<string, string> = {
+  // Estado de un documento (ADR-008 §3.7)
+  en_cola: "En cola",
+  en_procesamiento: "En procesamiento",
+  procesado: "Procesado",
+  error_lectura: "Lectura fallida",
+  sin_clasificar: "Sin clasificar",
+  extraccion_fallida: "Extracción fallida",
+  indexacion_fallida: "Indexación fallida",
+  // Etapas de la cola (ADR-008 §3.7)
+  lectura: "Lectura",
+  clasificacion: "Clasificación",
+  extraccion: "Extracción",
+  validacion: "Validación",
+  indexacion: "Indexación",
+  valoracion: "Valoración",
+  resumen: "Resumen",
+  // Tipo de requisito (PRD §5.1)
+  habilitante: "Habilitante",
+  documento_obligatorio: "Documento obligatorio",
+  criterio_ponderable: "Criterio ponderable",
+  especificacion_tecnica: "Especificación técnica",
+  // Categoría de requisito (PRD §2)
+  juridica: "Jurídica",
+  financiera: "Financiera",
+  tecnica: "Técnica",
+  experiencia: "Experiencia",
+  equipo_de_trabajo: "Equipo de trabajo",
+  documental: "Documental",
+  // Revisión de un requisito (ADR-008 §3.7)
+  validado_automaticamente: "Validado automáticamente",
+  pendiente_revision: "Pendiente de revisión",
+  confirmado: "Confirmado",
+  descartado: "Descartado",
+  // Cumplimiento de un requisito en una postulación (PRD §5.2)
+  cumple: "Cumple",
+  no_cumple: "No cumple",
+  insuficiente: "Insuficiente",
+  sin_evidencia: "Sin evidencia",
+  incierto: "Incierto",
+  no_analizado: "No analizado",
+  // Postulación (ADR-008 §3.7)
+  enviada: "Enviada",
+  // Licitación (ADR-008 §3.7)
+  borrador: "Borrador",
+  publicada: "Publicada",
+  // Rechazo de un archivo
+  duplicado: "ya estaba adjuntado",
+  formato_no_admitido: "no es un PDF",
+  firma_no_coincide: "su contenido no es un PDF",
+  tamano_excedido: "supera el tamaño máximo",
+  // Lo que falta para publicar
+  sin_documentos_vigentes: "no hay documentos adjuntados",
+  documentos_en_proceso: "hay documentos en procesamiento",
+  requisitos_pendientes: "hay requisitos pendientes de revisión",
+};
+
+/** La etiqueta del PRD para un valor de la API; el propio valor si no tiene, y una raya si es nulo. */
+export function etiqueta(valor: string | null | undefined): string {
+  if (valor === null || valor === undefined) return "—";
+  return ETIQUETAS[valor] ?? valor;
+}
+
+/** Estado de cumplimiento: sin valoración todavía, «En análisis» (design.md de interfaz-empresa, respuesta 3). */
+export function etiquetaCumplimiento(valor: string | null | undefined): string {
+  return valor === null || valor === undefined ? "En análisis" : etiqueta(valor);
+}
