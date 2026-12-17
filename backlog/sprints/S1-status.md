@@ -4,9 +4,9 @@ Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
 Actualizado: 2026-12-17, 22:50 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: revisar y fusionar #96 (S1-13b, base `master`). #99 y #100 (`Makefile`, HITL-3) necesitan
+Próxima acción: lote 2 fusionado (#94 y #96). Quedan #99 y #100 (`Makefile`, HITL-3), que necesitan
 `hitl-approved`: #99 hace que `make frontend-test` compruebe tipos y build; #100 prepara los certificados de SINT-A
-para `make e2e-navegador`. Si #99 entra antes que #96, #96 se actualiza con master para que su CI lo ejecute. El lote 3 (S1-14) va en su hilo. El
+para `make e2e-navegador`, del que ya depende el e2e de empresa. El lote 3 (S1-14) va en su hilo. El
 close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
@@ -31,7 +31,7 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | merged | #74 | Revisión de sus puntos en #74; sigue en EBI-142 (Sprint 2) |
 | 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | merged | #76, #89 | «Evaluación local» y spike del IDF con modelos reales en #89 |
 | 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | merged | #94 | Análisis de sus puntos en #94 (17-dic). `make e2e-navegador` lo lanza un ingeniero |
-| 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | in-review | #96 | En verde; revisión de MJ o Fabián. Análisis de sus puntos en #96 (17-dic); el e2e de navegador usa #100 |
+| 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | merged | #96 | Análisis de sus puntos en #96 (17-dic); el e2e de navegador usa #100 |
 | 3 | 1 | S1-14 · EBI-114 · Harness v0 | todo | — | Puede empezar: S1-04, S1-07 y S1-12b fusionadas |
 
 Otros PR del sprint:
