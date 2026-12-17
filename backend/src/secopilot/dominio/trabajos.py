@@ -184,11 +184,10 @@ def estado_documento(trabajos: Iterable[Trabajo]) -> EstadoDocumento:
     return EstadoDocumento.en_cola
 
 
-def causa_error_lectura(trabajos: Iterable[Trabajo]) -> str | None:
-    """La causa de un documento en `error_lectura`: la del trabajo `lectura` fallido, o `None` si no hay ninguno."""
-    return next(
-        (t.causa_fallo for t in trabajos if t.etapa is Etapa.lectura and t.estado is EstadoTrabajo.fallido), None
-    )
+def causa_fallo_documento(trabajos: Iterable[Trabajo]) -> str | None:
+    """La causa del trabajo fallido que decide el estado del documento (`estado_documento`), o `None` si no falló."""
+    fallidos = [t for t in trabajos if t.etapa in ETAPAS_DE_DOCUMENTO and t.estado is EstadoTrabajo.fallido]
+    return min(fallidos, key=lambda t: ETAPAS_DE_DOCUMENTO.index(t.etapa)).causa_fallo if fallidos else None
 
 
 CAUSA_INDEXACION_PREFIJO = "indexacion:"

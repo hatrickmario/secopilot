@@ -3,6 +3,7 @@
 Las pruebas usan `tmp_path` con un PDF `SINT-` y la API en memoria; nunca la carpeta del gold set.
 """
 
+import time
 import warnings
 from collections.abc import Callable
 from datetime import date
@@ -22,8 +23,11 @@ from secopilot.harness.comprobaciones_locales import (
     leer_filas,
     main,
 )
+from secopilot.ia.modelo import ClienteSimulado, ClienteValidado
 from secopilot.servicios.contenedor import Contenedor
+from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pliego_sint
+from tests.rutas import RAIZ
 
 CODIGO = "CO1.NTC.10633812"
 RELATIVO = f"{CODIGO}/1-Pliegos/SINT-pliego.pdf"
@@ -280,3 +284,137 @@ def test_main_devuelve_1_si_una_fila_falla_y_0_si_no(
 
     tabla.write_text(TABLA.split("| S1-04-sha")[0] + "| S1-05-lectura | S1 | a | b | c | d |\n", encoding="utf-8")
     assert main(argumentos) == 0
+
+
+FILA_EXTRACCION = (
+    "| S1-06-extraccion | S1-06 · EBI-69 | administración | El mismo pliego de S1-04-sha | Esperar | - |\n"
+)
+
+
+def _propuesta(texto: str, tipo: str = "habilitante") -> dict[str, Any]:
+    return {"texto_literal": texto, "pagina": 1, "tipo": tipo, "categoria": "juridica"}
+
+
+def _con_modelo(
+    respuestas: list[str | dict[str, Any]], etapas: frozenset[str] = frozenset({"lectura", "extraccion"})
+) -> Contenedor:
+    modelo = ClienteValidado(ClienteSimulado(respuestas), concurrencia_max=1, precios=RAIZ / "prompts" / "precios.yaml")
+    contenedor = Contenedor.en_memoria(etapas=set(etapas), cliente_modelo=modelo)
+    contenedor.crear_cuenta("admin", "SINT-clave-admin", "administracion")
+    return contenedor
+
+
+def _comprobar_extraccion(contenedor: Contenedor, raiz: Path) -> modulo.Resultado:
+    contexto = Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor))
+    return comprobar(leer_filas(TABLA + FILA_EXTRACCION), contexto)[-1]
+
+
+@pytest.fixture
+def worker(monkeypatch: pytest.MonkeyPatch) -> Callable[[Contenedor], None]:
+    """Cada espera de la rutina vacía la cola, como haría el worker mientras tanto."""
+
+    def conectar(contenedor: Contenedor) -> None:
+        monkeypatch.setattr(time, "sleep", lambda _: drenar(contenedor))
+
+    return conectar
+
+
+def test_la_rutina_de_extraccion_informa_de_los_recuentos_sin_texto(
+    raiz: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    buena, inventada = _propuesta("SINT comprobacion"), _propuesta("SINT texto que no está")
+    contenedor = _con_modelo([{"requisitos": [buena, inventada]}, {"requisitos": []}])
+    worker(contenedor)
+
+    resultado = _comprobar_extraccion(contenedor, raiz)
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert "2 páginas; 2 propuestas (1.00 por página); 1 con cita verificada (50.0 %); 1 descartadas" in (
+        resultado.detalle
+    )
+    assert "s por página" in resultado.detalle
+    assert resultado.detalle.endswith("Verificadas por página: p. 1: 1")
+    assert "comprobacion" not in resultado.detalle
+    repetida = _comprobar_extraccion(contenedor, raiz)  # ya extraído: no vuelve a llamar al modelo
+    assert (repetida.estado, "ya estaba adjunto" in repetida.detalle) == ("ok", True)
+
+
+CON_VALIDACION = frozenset({"lectura", "extraccion", "validacion"})
+
+
+def test_la_rutina_de_extraccion_espera_a_la_validacion_e_informa_de_sus_estados(
+    raiz: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tres = [_propuesta(x) for x in ("SINT comprobacion", "SINT", "comprobacion")]
+    contenedor = _con_modelo(
+        [
+            {"requisitos": tres},
+            {"requisitos": []},
+            {"respalda": True, "motivo": "SINT motivo"},
+            {"respalda": False, "motivo": "SINT motivo"},
+            "no es JSON",
+            "no es JSON",
+        ],
+        CON_VALIDACION,
+    )
+    # La primera espera deja el documento `procesado` con las validaciones en cola; la segunda las termina.
+    esperas = iter([{"lectura", "extraccion"}, CON_VALIDACION])
+    monkeypatch.setattr(time, "sleep", lambda _: drenar(contenedor, etapas=set(next(esperas))))
+
+    resultado = _comprobar_extraccion(contenedor, raiz)
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert "validación: 1 validados automáticamente y 2 pendientes de revisión (1 por fallo)" in resultado.detalle
+    assert "motivo" not in resultado.detalle
+
+
+def test_si_la_validacion_no_termina_la_espera_se_agota(raiz: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor = _con_modelo([{"requisitos": [_propuesta("SINT comprobacion")]}, {"requisitos": []}], CON_VALIDACION)
+
+    def solo_extrae(_: float) -> None:
+        drenar(contenedor, etapas={"lectura", "extraccion"})
+        monkeypatch.setattr(modulo, "ESPERA_PROCESAMIENTO_S", 0.0)
+
+    monkeypatch.setattr(time, "sleep", solo_extrae)
+
+    resultado = _comprobar_extraccion(contenedor, raiz)
+
+    assert (resultado.estado, resultado.detalle) == ("falla", "la ejecución no terminó al agotarse la espera")
+
+
+def test_sin_propuestas_la_rutina_de_extraccion_lo_dice(raiz: Path, worker: Callable[[Contenedor], None]) -> None:
+    contenedor = _con_modelo([{"requisitos": []}, {"requisitos": []}])
+    worker(contenedor)
+
+    resultado = _comprobar_extraccion(contenedor, raiz)
+
+    assert resultado.estado == "ok"
+    assert "0 propuestas" in resultado.detalle
+    assert resultado.detalle.endswith("Verificadas por página: ninguno")
+
+
+def test_una_extraccion_fallida_es_un_fallo_con_su_causa(raiz: Path, worker: Callable[[Contenedor], None]) -> None:
+    contenedor = _con_modelo(["no es JSON"] * 8)
+    worker(contenedor)
+
+    resultado = _comprobar_extraccion(contenedor, raiz)
+
+    assert resultado.estado == "falla"
+    assert resultado.detalle.startswith("el documento quedó extraccion_fallida: modelo:")
+
+
+def test_si_el_worker_no_corre_la_espera_se_agota(raiz: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(modulo, "ESPERA_PROCESAMIENTO_S", 0.0)
+
+    resultado = _comprobar_extraccion(_con_modelo([]), raiz)
+
+    assert (resultado.estado, resultado.detalle) == ("falla", "el documento sigue en_cola al agotarse la espera")
+
+
+def test_una_fila_que_cita_otra_inexistente_es_un_fallo(contenedor: Contenedor, raiz: Path) -> None:
+    contexto = Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor))
+    tabla = "| S1-06-extraccion | S1-06 | administración | El mismo pliego de S9-99 | a | b |\n"
+
+    (resultado,) = comprobar(leer_filas(tabla), contexto)
+
+    assert (resultado.estado, resultado.detalle) == ("falla", "la tabla no tiene la fila S9-99")

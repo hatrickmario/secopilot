@@ -10,6 +10,13 @@ from secopilot.dominio import ejecuciones as dominio
 from secopilot.dominio.licitaciones import en_utc
 
 
+class RequisitosPorEstado(BaseModel):
+    """Cuántos requisitos dejó la etapa `validacion` en cada estado de revisión."""
+
+    validado_automaticamente: int
+    pendiente_revision: int
+
+
 class EtapaEjecucion(BaseModel):
     """Lo que una etapa hizo en la ejecución."""
 
@@ -18,6 +25,11 @@ class EtapaEjecucion(BaseModel):
     duracion_s: float
     reintentos: int = Field(description="Ejecuciones de más que tuvieron los trabajos de la etapa.")
     fallidos: int
+    por_estado: RequisitosPorEstado | None = Field(
+        default=None,
+        description="Solo en `validacion`: en qué estado dejó la etapa cada requisito. Una validación fallida cuenta como "
+        "`pendiente_revision`. No cambia con la revisión posterior de una persona.",
+    )
 
 
 class Ejecucion(BaseModel):
@@ -59,6 +71,11 @@ class Ejecucion(BaseModel):
                     duracion_s=e.duracion_s,
                     reintentos=e.reintentos,
                     fallidos=e.fallidos,
+                    por_estado=(
+                        RequisitosPorEstado(**{estado.value: n for estado, n in e.por_estado.items()})
+                        if e.por_estado is not None
+                        else None
+                    ),
                 )
                 for e in registro.etapas
             ],

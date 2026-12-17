@@ -7,6 +7,7 @@ from collections.abc import Callable, Collection
 from typing import TypeVar
 from uuid import UUID
 
+from secopilot.dominio.requisitos import ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
@@ -86,6 +87,8 @@ def cerrar(
 ) -> bool:
     """Cierra con el `token_reclamo` del trabajo. Si queda `hecho`, escribe su `resultado` y encola la etapa siguiente.
 
+    Tras `extraccion` la unidad cambia: se encola una `validacion` por requisito extraído.
+
     El resultado, el estado y la etapa siguiente van en la misma transacción que comprueba el token (ADR-008 §3.7).
     `False` si el trabajo se reencoló mientras tanto: el resultado se descarta entero.
     """
@@ -93,17 +96,19 @@ def cerrar(
     siguientes: list[NuevoTrabajo] = []
     if estado is EstadoTrabajo.hecho:
         siguiente = etapa_siguiente(trabajo.ambito, trabajo.etapa, contenedor.etapas.activas())
-        if siguiente is not None:
+        unidades = [(siguiente, trabajo.unidad_id)] if siguiente is not None else []
+        if isinstance(resultado, ResultadoExtraccion) and Etapa.validacion in contenedor.etapas.activas():
+            unidades += [(Etapa.validacion, requisito.id) for requisito in resultado.requisitos]
+        for etapa, unidad_id in unidades:
             siguientes.append(
                 NuevoTrabajo(
                     tipo_propietario=trabajo.tipo_propietario,
                     owner_id=trabajo.owner_id,
                     ambito=trabajo.ambito,
                     ambito_id=trabajo.ambito_id,
-                    etapa=siguiente,
-                    unidad_id=trabajo.unidad_id,
-                    # Sin `version_prompt`: la del trabajo anterior es la de su etapa, no la de la siguiente. Hasta que
-                    # `registrar_etapa` declare el prompt de cada etapa (S1-12b), vale el valor neutro `"-"`.
+                    etapa=etapa,
+                    unidad_id=unidad_id,
+                    version_prompt=contenedor.etapas.version_prompt(etapa),  # la de su etapa, no la del anterior
                     version_ambito=trabajo.version_ambito,
                     traceparent=trabajo.traceparent,
                 )

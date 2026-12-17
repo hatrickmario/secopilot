@@ -18,8 +18,10 @@ from secopilot.contrato.sesion import Cuenta
 from secopilot.dominio.cuentas import Perfil
 from secopilot.dominio.trabajos import Etapa
 from secopilot.ia.embebedor import Embebedor, EmbebedorBgeM3, EmbebedorDeterminista
+from secopilot.ia.extraccion import VERSION_PROMPT as VERSION_EXTRACCION
 from secopilot.ia.modelo import ClienteModelo, ClienteSimulado, ClienteValidado, crear_cliente_modelo
 from secopilot.ia.umbrales import RUTA_UMBRALES, Umbrales, cargar_umbrales
+from secopilot.ia.validacion import VERSION_PROMPT as VERSION_VALIDACION
 from secopilot.persistencia.base import crear_fabrica, crear_motor
 from secopilot.persistencia.bloques import BloqueRepositorio
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
@@ -28,9 +30,12 @@ from secopilot.persistencia.ejecuciones import AlmacenEjecucionesSql
 from secopilot.persistencia.indice import IndiceFragmentos, IndiceFragmentosMemoria, IndiceFragmentosQdrant
 from secopilot.persistencia.licitaciones import CatalogoPublicado, LicitacionRepositorio
 from secopilot.persistencia.objetos import AlmacenObjetosS3
+from secopilot.persistencia.postulaciones import PostulacionRepositorio
+from secopilot.persistencia.requisitos import RequisitoRepositorio
 from secopilot.persistencia.secop import ClienteSecop, ClienteSecopReal, ClienteSecopReproductor
 from secopilot.persistencia.trabajos import AlmacenTrabajosSql
 from secopilot.servicios.etapas import RegistroEtapas
+from secopilot.servicios.extraccion import etapa_extraccion
 from secopilot.servicios.indexacion import etapa_indexacion
 from secopilot.servicios.lectura import etapa_lectura
 from secopilot.servicios.memoria import (
@@ -42,6 +47,8 @@ from secopilot.servicios.memoria import (
     DocumentoEmpresaRepositorioMemoria,
     DocumentoRepositorioMemoria,
     LicitacionRepositorioMemoria,
+    PostulacionRepositorioMemoria,
+    RequisitoRepositorioMemoria,
 )
 from secopilot.servicios.puertos import (
     AlmacenCuentas,
@@ -52,8 +59,12 @@ from secopilot.servicios.puertos import (
     RepositorioDocumentos,
     RepositorioDocumentosEmpresa,
     RepositorioLicitaciones,
+    RepositorioPostulaciones,
+    RepositorioRequisitos,
 )
 from secopilot.servicios.sesiones import Reloj, ServicioSesiones
+from secopilot.servicios.validacion import etapa_validacion
+from secopilot.servicios.valoracion import Valorador, ValoradorFijo, etapa_valoracion
 
 # Las grabaciones del repositorio (`backend/tests/grabaciones/secop`), resueltas desde este archivo: no dependen del
 # directorio actual. Son la fuente por defecto de `Contenedor.en_memoria()`.
@@ -104,6 +115,8 @@ class Contenedor:
         documentos: RepositorioDocumentos | None = None,
         documentos_empresa: RepositorioDocumentosEmpresa | None = None,
         bloques: RepositorioBloques | None = None,
+        requisitos: RepositorioRequisitos | None = None,
+        postulaciones: RepositorioPostulaciones | None = None,
         objetos: AlmacenObjetos | None = None,
         indice: IndiceFragmentos | None = None,
         cliente_modelo: ClienteModelo | None = None,
@@ -120,6 +133,9 @@ class Contenedor:
         self.trabajos = almacen_trabajos
         self.etapas = RegistroEtapas(etapas)
         self.etapas.registrar(Etapa.lectura, etapa_lectura)  # la de S1-05; una prueba puede sustituirla
+        self.etapas.registrar(Etapa.extraccion, etapa_extraccion, version_prompt=VERSION_EXTRACCION)
+        self.etapas.registrar(Etapa.validacion, etapa_validacion, version_prompt=VERSION_VALIDACION)
+        self.etapas.registrar(Etapa.valoracion, etapa_valoracion)  # la de S1-11a; solo en el ámbito `postulacion`
         self.etapas.registrar(Etapa.indexacion, etapa_indexacion)  # la de S1-09b; solo en el ámbito `repositorio`
         self.licitaciones = licitaciones
         self.catalogo = CatalogoPublicado(licitaciones)
@@ -135,7 +151,23 @@ class Contenedor:
                 almacen_trabajos.documentos = self.documentos
             if isinstance(self.documentos_empresa, DocumentoEmpresaRepositorioMemoria):
                 almacen_trabajos.documentos_empresa = self.documentos_empresa
+            if isinstance(self.documentos, DocumentoRepositorioMemoria):
+                almacen_trabajos.requisitos.documentos = self.documentos
         self.bloques: RepositorioBloques = self._bloques_de(almacen_trabajos, bloques)
+        # Con la cola en memoria, los requisitos son los suyos: `cerrar` escribe en ellos.
+        self.requisitos: RepositorioRequisitos = (
+            almacen_trabajos.requisitos
+            if isinstance(almacen_trabajos, AlmacenTrabajosMemoria)
+            else requisitos or RequisitoRepositorioMemoria()
+        )
+        # Con la cola en memoria, las postulaciones son las suyas: `cerrar` escribe en ellas sus resultados.
+        self.postulaciones: RepositorioPostulaciones = (
+            almacen_trabajos.postulaciones
+            if isinstance(almacen_trabajos, AlmacenTrabajosMemoria)
+            else postulaciones or PostulacionRepositorioMemoria(almacen_trabajos.encolar)
+        )
+        # Asignable. Hasta S1-11b no hay valorador con modelo: un requisito con evidencias queda «No analizado».
+        self.valorador: Valorador = ValoradorFijo({})
         self.objetos: AlmacenObjetos = objetos or AlmacenObjetosMemoria()
         # Sin índice real, uno en memoria con el embebedor determinista: ni modelo ni Qdrant.
         self.indice: IndiceFragmentos = indice or IndiceFragmentosMemoria(EmbebedorDeterminista())
@@ -180,6 +212,7 @@ class Contenedor:
         umbrales: Umbrales | None = None,
         etapas: set[str] | None = None,
         cliente_secop: ClienteSecop | None = None,
+        cliente_modelo: ClienteModelo | None = None,
         embebedor: Embebedor | None = None,
         tracer_provider: TracerProvider | None = None,
     ) -> "Contenedor":
@@ -188,8 +221,9 @@ class Contenedor:
         `etapas` limita las etapas que el worker ejecuta y a las que encadena la cola; `reloj` es el de todos los
         almacenes y servicios. `cliente_secop` sustituye a la fuente de SECOP II, que por defecto es el reproductor de las
         grabaciones de `SECOPILOT_GRABACIONES_SECOP_DIR` si está en el entorno o, si no, las del repositorio (nunca la red;
-        no lee `Config` ni `.env`). `embebedor` es el del índice de fragmentos (por defecto, `EmbebedorDeterminista`: sin modelo ni red). `tracer_provider` es el de los spans del worker (por defecto, el global); el modelo es
-        un `ClienteSimulado` vacío que la prueba sustituye en `cliente_modelo`, y el commit sale de `SECOPILOT_COMMIT`.
+        no lee `Config` ni `.env`). `embebedor` es el del índice de fragmentos (por defecto, `EmbebedorDeterminista`: sin
+        modelo ni red). `tracer_provider` es el de los spans del worker (por defecto, el global); `cliente_modelo` es el
+        modelo que ven las etapas, por defecto un `ClienteSimulado` vacío, y el commit sale de `SECOPILOT_COMMIT`.
         """
         reloj = reloj or _ahora_utc
         return cls(
@@ -200,6 +234,7 @@ class Contenedor:
             umbrales or cargar_umbrales(),
             reloj,
             etapas,
+            cliente_modelo=cliente_modelo,
             indice=IndiceFragmentosMemoria(embebedor or EmbebedorDeterminista()),
             tracer_provider=tracer_provider,
             commit=os.environ.get("SECOPILOT_COMMIT", "desconocido"),
@@ -225,6 +260,8 @@ class Contenedor:
             documentos=DocumentoRepositorio(fabrica),
             documentos_empresa=DocumentoEmpresaRepositorio(fabrica),
             bloques=BloqueRepositorio(fabrica),
+            requisitos=RequisitoRepositorio(fabrica),
+            postulaciones=PostulacionRepositorio(fabrica),
             objetos=AlmacenObjetosS3.desde_config(),
             indice=IndiceFragmentosQdrant.desde_config(config, EmbebedorBgeM3()),  # carga el modelo al indexar
             cliente_modelo=crear_cliente_modelo(config),

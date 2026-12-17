@@ -12,15 +12,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import UploadFile
 
 from secopilot.api.dependencias import contenedor_actual, declarar, empresa_actual, respuesta_problema
-from secopilot.api.documentos import BINARIO, CAMPO, CUERPO_MULTIPART, MB, con_limite
-from secopilot.api.errores import archivos_ausentes, documento_no_encontrado, peticion_demasiado_grande
+from secopilot.api.documentos import BINARIO, CUERPO_MULTIPART, archivos_subidos
+from secopilot.api.errores import documento_no_encontrado
 from secopilot.contrato.documentos import Documento, ListaDocumentos, Rechazado, ResultadoSubida
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.servicios.contenedor import Contenedor
-from secopilot.servicios.documentos import ArchivoSubido
 from secopilot.servicios.repositorio import abrir_contenido, cargar, listar_documentos
 
 router = APIRouter(prefix="/repositorio")
@@ -57,21 +55,9 @@ async def cargar_documentos(
     licitación (`duplicado` es por repositorio: el mismo PDF en dos empresas no es un duplicado). Si se rechazan todos, la
     respuesta sigue siendo 201 con `guardados` vacío.
     """
-    limite = contenedor.umbrales.subida_max_peticion_mb * MB
-    declarado = request.headers.get("content-length", "")
-    if declarado.isdigit() and int(declarado) > limite:
-        raise peticion_demasiado_grande()
-    formulario = await con_limite(request, limite).form()
-    try:
-        archivos = [
-            ArchivoSubido(x.filename or "", x.file) for x in formulario.getlist(CAMPO) if isinstance(x, UploadFile)
-        ]
-        if not archivos:
-            raise archivos_ausentes()
+    async with archivos_subidos(request, contenedor) as archivos:
         # SHA-256, S3 y MariaDB son síncronos y pueden tardar: fuera del bucle de eventos.
         resultado = await run_in_threadpool(cargar, contenedor, archivos, owner_id=owner_id)
-    finally:
-        await formulario.close()
     return ResultadoSubida(
         guardados=[Documento.desde_dominio(x.documento, x.estado) for x in resultado.guardados],
         rechazados=[Rechazado(nombre=x.nombre, causa=x.causa) for x in resultado.rechazados],

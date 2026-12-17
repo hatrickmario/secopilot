@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "description": "Si la fuente respalda la propuesta, y por qué.",
+  "title": "SalidaValidacion",
+  "properties": {
+    "respalda": {
+      "type": "boolean",
+      "title": "Respalda"
+    },
+    "motivo": {
+      "type": "string",
+      "title": "Motivo"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "respalda",
+    "motivo"
+  ]
+}

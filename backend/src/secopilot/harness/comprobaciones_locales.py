@@ -15,16 +15,20 @@ import hashlib
 import os
 import re
 import sys
+import time
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Literal
 
 import httpx
 
-from secopilot.contrato.documentos import ListaDocumentos, ResultadoSubida
+from secopilot.contrato.documentos import Documento, ListaDocumentos, ResultadoSubida
+from secopilot.contrato.ejecuciones import Ejecucion
 from secopilot.contrato.licitaciones import FichasProceso, Licitacion
+from secopilot.contrato.requisitos import ListaRequisitos
 
 CABECERA_CSRF = {"X-Requested-With": "secopilot-web"}
 URL_POR_DEFECTO = "http://127.0.0.1:8000"
@@ -32,6 +36,11 @@ RUTA = "/api/v1"
 # (usuario, variable con su clave) de las cuentas de `make cuentas`.
 CUENTAS = {"admin": "SECOPILOT_CLAVE_ADMIN", "SINT-A": "SECOPILOT_CLAVE_SINT_A"}
 TIEMPO_MAXIMO_S = 300.0
+# Un pliego de decenas de páginas son varios minutos de llamadas al modelo, una por página.
+ESPERA_PROCESAMIENTO_S = 3600.0
+INTERVALO_CONSULTA_S = 5.0
+LIMITE_PAGINA = 200
+MISMO_ARCHIVO = re.compile(r"El mismo pliego de (\S+)")
 
 Estado = Literal["ok", "falla", "sin rutina"]
 
@@ -109,8 +118,18 @@ def _sha256(contenido: bytes) -> str:
     return hashlib.sha256(contenido).hexdigest()
 
 
-def rutina_sha(contexto: Contexto, fila: Fila) -> str:
-    """S1-04-sha: crea el borrador, adjunta el archivo y compara el SHA-256 del contenido descargado con el del archivo."""
+@dataclass(frozen=True)
+class Adjunto:
+    """El archivo de la fila ya adjunto a su borrador."""
+
+    ruta_licitacion: str
+    documento: Documento
+    original: bytes
+    previo: str
+
+
+def _adjuntar(contexto: Contexto, fila: Fila) -> Adjunto:
+    """Crea (o recupera) el borrador del proceso y adjunta el archivo; si ya estaba, usa el que hay."""
     ruta = contexto.archivo(fila.archivo)
     codigo = fila.archivo.split("/", 1)[0]
     original = ruta.read_bytes()
@@ -123,41 +142,149 @@ def rutina_sha(contexto: Contexto, fila: Fila) -> str:
         raise ComprobacionFallida("SECOP II no devolvió fichas del proceso")
     creada = cliente.post(f"{RUTA}/licitaciones", json={"codigo": codigo, "url_proceso": fichas[0].url})
     _exigir(creada, (200, 201), "crear el borrador")
-    licitacion_id = Licitacion.model_validate(creada.json()).id
+    ruta_licitacion = f"{RUTA}/licitaciones/{Licitacion.model_validate(creada.json()).id}"
 
-    ruta_documentos = f"{RUTA}/licitaciones/{licitacion_id}/documentos"
-    subida = cliente.post(ruta_documentos, files=[("archivos", (ruta.name, original, "application/pdf"))])
+    subida = cliente.post(
+        f"{ruta_licitacion}/documentos", files=[("archivos", (ruta.name, original, "application/pdf"))]
+    )
     _exigir(subida, 201, "adjuntar el archivo")
     resultado = ResultadoSubida.model_validate(subida.json())
-    huella = _sha256(original)
     if resultado.guardados:
-        documento_id = resultado.guardados[0].id
-        previo = "adjuntado ahora"
-    elif [r.causa.value for r in resultado.rechazados] == ["duplicado"]:
-        listado = cliente.get(ruta_documentos)
-        _exigir(listado, 200, "listar los documentos")
-        iguales = [d for d in ListaDocumentos.model_validate(listado.json()).elementos if d.huella_sha256 == huella]
+        return Adjunto(ruta_licitacion, resultado.guardados[0], original, "adjuntado ahora")
+    if [r.causa.value for r in resultado.rechazados] == ["duplicado"]:
+        huella = _sha256(original)
+        iguales = [d for d in _documentos(cliente, ruta_licitacion) if d.huella_sha256 == huella]
         if not iguales:
             raise ComprobacionFallida("la API dice duplicado, pero el listado no tiene esa huella")
-        documento_id = iguales[0].id
-        previo = "ya estaba adjunto"
-    else:
-        causas = ", ".join(r.causa.value for r in resultado.rechazados)
-        raise ComprobacionFallida(f"el archivo se rechazó: {causas}")
+        return Adjunto(ruta_licitacion, iguales[0], original, "ya estaba adjunto")
+    causas = ", ".join(r.causa.value for r in resultado.rechazados)
+    raise ComprobacionFallida(f"el archivo se rechazó: {causas}")
 
-    descarga = cliente.get(f"{ruta_documentos}/{documento_id}/contenido")
+
+def _documentos(cliente: httpx.Client, ruta_licitacion: str) -> list[Documento]:
+    listado = cliente.get(f"{ruta_licitacion}/documentos")
+    _exigir(listado, 200, "listar los documentos")
+    return ListaDocumentos.model_validate(listado.json()).elementos
+
+
+def rutina_sha(contexto: Contexto, fila: Fila) -> str:
+    """S1-04-sha: crea el borrador, adjunta el archivo y compara el SHA-256 del contenido descargado con el del archivo."""
+    adjunto = _adjuntar(contexto, fila)
+    descarga = contexto.cliente("admin").get(f"{adjunto.ruta_licitacion}/documentos/{adjunto.documento.id}/contenido")
     _exigir(descarga, 200, "descargar el contenido")
-    iguales_huella = _sha256(descarga.content) == huella
+    iguales = _sha256(descarga.content) == _sha256(adjunto.original)
     detalle = (
-        f"SHA-256 descargado igual al del archivo: {'sí' if iguales_huella else 'no'}; {len(original)} bytes; {previo}"
+        f"SHA-256 descargado igual al del archivo: {'sí' if iguales else 'no'}; "
+        f"{len(adjunto.original)} bytes; {adjunto.previo}"
     )
-    if not iguales_huella:
+    if not iguales:
         raise ComprobacionFallida(detalle)
     return detalle
 
 
+def _esperar_ejecucion(cliente: httpx.Client, ruta_licitacion: str) -> Ejecucion:
+    """La última ejecución cuando ya no le quedan trabajos. La validación sigue después de que el documento se procese."""
+    limite = time.monotonic() + ESPERA_PROCESAMIENTO_S
+    while (ejecucion := _ultima_ejecucion(cliente, ruta_licitacion)).fin is None:
+        if time.monotonic() >= limite:
+            raise ComprobacionFallida("la ejecución no terminó al agotarse la espera")
+        time.sleep(INTERVALO_CONSULTA_S)
+    return ejecucion
+
+
+def _recuento_validacion(ejecucion: Ejecucion) -> str:
+    """Los requisitos en cada estado de revisión, o que la validación no corrió."""
+    etapa = next((e for e in ejecucion.etapas if e.etapa == "validacion"), None)
+    if etapa is None or etapa.por_estado is None:
+        return "sin validación"
+    return (
+        f"validación: {etapa.por_estado.validado_automaticamente} validados automáticamente y "
+        f"{etapa.por_estado.pendiente_revision} pendientes de revisión ({etapa.fallidos} por fallo), "
+        f"{etapa.duracion_s:.0f} s"
+    )
+
+
+def _esperar_procesado(cliente: httpx.Client, adjunto: Adjunto) -> Documento:
+    """El documento cuando deja de procesarse. Falla si termina en un estado de error o se agota la espera."""
+    limite = time.monotonic() + ESPERA_PROCESAMIENTO_S
+    while True:
+        documento = next(
+            (d for d in _documentos(cliente, adjunto.ruta_licitacion) if d.id == adjunto.documento.id), None
+        )
+        if documento is None:
+            raise ComprobacionFallida("el documento ya no está en la licitación")
+        if documento.estado.value == "procesado":
+            return documento
+        if documento.causa_fallo is not None:
+            raise ComprobacionFallida(f"el documento quedó {documento.estado.value}: {documento.causa_fallo}")
+        if time.monotonic() >= limite:
+            raise ComprobacionFallida(f"el documento sigue {documento.estado.value} al agotarse la espera")
+        time.sleep(INTERVALO_CONSULTA_S)
+
+
+def _paginas_de_requisitos(cliente: httpx.Client, adjunto: Adjunto) -> list[int]:
+    """La página de cada requisito guardado del documento."""
+    paginas: list[int] = []
+    while True:
+        respuesta = cliente.get(
+            f"{adjunto.ruta_licitacion}/requisitos",
+            params={
+                "documento_id": str(adjunto.documento.id),
+                "limite": LIMITE_PAGINA,
+                "desplazamiento": len(paginas),
+            },
+        )
+        _exigir(respuesta, 200, "listar los requisitos")
+        lote = ListaRequisitos.model_validate(respuesta.json())
+        paginas += [r.pagina for r in lote.elementos]
+        if not lote.elementos or len(paginas) >= lote.total:
+            return paginas
+
+
+def _ultima_ejecucion(cliente: httpx.Client, ruta_licitacion: str) -> Ejecucion:
+    licitacion = cliente.get(ruta_licitacion)
+    _exigir(licitacion, 200, "consultar la licitación")
+    ejecucion_id = Licitacion.model_validate(licitacion.json()).ultima_ejecucion_id
+    if ejecucion_id is None:
+        raise ComprobacionFallida("la licitación no tiene ninguna ejecución")
+    registro = cliente.get(f"{ruta_licitacion}/ejecuciones/{ejecucion_id}")
+    _exigir(registro, 200, "consultar la ejecución")
+    return Ejecucion.model_validate(registro.json())
+
+
+def rutina_extraccion(contexto: Contexto, fila: Fila) -> str:
+    """S1-06-extraccion: espera a que terminen la extracción y la validación (S1-07) e informa de los recuentos.
+
+    No tiene valor esperado. El tiempo, los tokens y la validación son de toda la ejecución de la licitación.
+    Los requisitos repetidos se guardan una vez, así que las propuestas son los guardados más los descartados.
+    """
+    adjunto = _adjuntar(contexto, fila)
+    cliente = contexto.cliente("admin")
+    documento = _esperar_procesado(cliente, adjunto)
+    if documento.paginas is None or documento.requisitos_descartados is None:
+        raise ComprobacionFallida("el documento está procesado, pero no tiene datos de la extracción")
+    ejecucion = _esperar_ejecucion(cliente, adjunto.ruta_licitacion)
+    segundos = next((e.duracion_s for e in ejecucion.etapas if e.etapa == "extraccion"), None)
+    if segundos is None:
+        raise ComprobacionFallida("la última ejecución no tiene la etapa de extracción")
+
+    por_pagina = Counter(_paginas_de_requisitos(cliente, adjunto))
+    guardados, descartados = por_pagina.total(), documento.requisitos_descartados
+    propuestas = guardados + descartados
+    verificadas = f"{100 * guardados / propuestas:.1f} %" if propuestas else "sin propuestas"
+    reparto = ", ".join(f"p. {pagina}: {n}" for pagina, n in sorted(por_pagina.items())) or "ninguno"
+    return (
+        f"{documento.paginas} páginas; {propuestas} propuestas ({propuestas / documento.paginas:.2f} por página); "
+        f"{guardados} con cita verificada ({verificadas}); {descartados} descartadas; "
+        f"{segundos / documento.paginas:.1f} s por página ({segundos:.0f} s en total); "
+        f"{_recuento_validacion(ejecucion)}; "
+        f"tokens de toda la ejecución: {ejecucion.tokens_entrada} de entrada y {ejecucion.tokens_salida} de salida; "
+        f"modelo {', '.join(ejecucion.modelos) or '-'}; {adjunto.previo}. Verificadas por página: {reparto}"
+    )
+
+
 # Del `Id` de la fila a su rutina. Cada historia añade la suya; una fila sin rutina se salta.
-RUTINAS: dict[str, Rutina] = {"S1-04-sha": rutina_sha}
+RUTINAS: dict[str, Rutina] = {"S1-04-sha": rutina_sha, "S1-06-extraccion": rutina_extraccion}
 
 
 def leer_filas(texto: str) -> list[Fila]:
@@ -173,6 +300,17 @@ def leer_filas(texto: str) -> list[Fila]:
     return filas
 
 
+def _con_archivo(fila: Fila, filas: Sequence[Fila]) -> Fila:
+    """La fila con su ruta: «El mismo pliego de <Id>» es el archivo de esa otra fila."""
+    referencia = MISMO_ARCHIVO.fullmatch(fila.archivo)
+    if referencia is None:
+        return fila
+    archivo = next((f.archivo for f in filas if f.id == referencia[1]), None)
+    if archivo is None:
+        raise ComprobacionFallida(f"la tabla no tiene la fila {referencia[1]}")
+    return replace(fila, archivo=archivo)
+
+
 def comprobar(filas: Sequence[Fila], contexto: Contexto, rutinas: Mapping[str, Rutina] = RUTINAS) -> list[Resultado]:
     """Ejecuta cada fila con su rutina. Un fallo de una fila no detiene a las demás."""
     resultados: list[Resultado] = []
@@ -182,7 +320,7 @@ def comprobar(filas: Sequence[Fila], contexto: Contexto, rutinas: Mapping[str, R
             resultados.append(Resultado(fila, "sin rutina", "sin rutina, se salta"))
             continue
         try:
-            resultados.append(Resultado(fila, "ok", rutina(contexto, fila)))
+            resultados.append(Resultado(fila, "ok", rutina(contexto, _con_archivo(fila, filas))))
         except ComprobacionFallida as error:
             resultados.append(Resultado(fila, "falla", str(error)))
         except httpx.HTTPError as error:

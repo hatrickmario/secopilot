@@ -71,6 +71,7 @@ def test_la_ejecucion_se_lee_por_su_licitacion() -> None:
             "duracion_s": cuerpo["etapas"][0]["duracion_s"],
             "reintentos": 0,
             "fallidos": 0,
+            "por_estado": None,
         }
     ]
     assert (cuerpo["modelos"], cuerpo["coste_usd"]) == ([], 0.0)

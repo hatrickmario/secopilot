@@ -28,9 +28,16 @@ class RegistroEtapas:
     def __init__(self, activas: set[str] | None = None) -> None:
         self._activas = {Etapa(nombre) for nombre in activas} if activas is not None else None
         self._funciones: dict[Etapa, FuncionEtapa] = {}
+        self._versiones: dict[Etapa, str] = {}
 
-    def registrar(self, etapa: Etapa, funcion: FuncionEtapa) -> None:
+    def registrar(self, etapa: Etapa, funcion: FuncionEtapa, *, version_prompt: str = "-") -> None:
+        """`version_prompt` es la del prompt que usa la etapa; `"-"` si no llama al modelo."""
         self._funciones[etapa] = funcion
+        self._versiones[etapa] = version_prompt
+
+    def version_prompt(self, etapa: Etapa) -> str:
+        """La versión del prompt con la que se encola un trabajo de esa etapa: entra en su huella (ADR-008 §3.7)."""
+        return self._versiones[etapa]
 
     def activas(self) -> frozenset[Etapa]:
         """Etapas registradas y activas: las únicas que reclama el worker y a las que encadena la cola."""

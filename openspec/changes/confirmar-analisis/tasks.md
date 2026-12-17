@@ -1,10 +1,10 @@
 ## 1. Tareas
 
-- [ ] 1.1 `estado_sin_modelo` en `dominio` (100 % de ramas)
-- [ ] 1.2 Migración de `resultados`; ámbito `postulacion` con la etapa `valoracion` y el `Valorador`
-- [ ] 1.3 Servicio y ruta de `confirmar`; solo lectura de la enviada
-- [ ] 1.4 Ruta de resultados; regenerar `backend/openapi.json`
-- [ ] 1.5 Integración (G2): confirmación y etapa `valoracion` en la cola real con `ClienteSimulado`
+- [x] 1.1 `estado_sin_modelo` en `dominio` (100 % de ramas)
+- [x] 1.2 Migración de `resultados`; ámbito `postulacion` con la etapa `valoracion` y el `Valorador`
+- [x] 1.3 Servicio y ruta de `confirmar`; solo lectura de la enviada
+- [x] 1.4 Ruta de resultados; regenerar `backend/openapi.json`
+- [x] 1.5 Integración (G2): confirmación y etapa `valoracion` en la cola real con `ClienteSimulado`
 
 ## 2. Lista de pruebas
 

@@ -9,6 +9,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from secopilot.contrato.problema import Problema
+from secopilot.dominio.publicacion import CondicionPublicacion
+from secopilot.dominio.trabajos import EstadoDocumento
 
 BASE_TIPO = "https://secopilot.local/problemas/"
 MEDIA_TYPE = "application/problem+json"
@@ -73,6 +75,63 @@ def documento_no_encontrado() -> ProblemaError:
     return ProblemaError(404, "documento-no-encontrado", "Documento no encontrado", "No existe ese documento.")
 
 
+def requisito_no_encontrado() -> ProblemaError:
+    return ProblemaError(404, "requisito-no-encontrado", "Requisito no encontrado", "No existe ese requisito.")
+
+
+def postulacion_no_encontrada() -> ProblemaError:
+    return ProblemaError(404, "postulacion-no-encontrada", "Postulación no encontrada", "No existe esa postulación.")
+
+
+def postulacion_enviada() -> ProblemaError:
+    return ProblemaError(
+        409, "postulacion-enviada", "Postulación enviada", "La postulación ya se confirmó y es de solo lectura."
+    )
+
+
+def evidencias_en_proceso() -> ProblemaError:
+    return ProblemaError(
+        409, "evidencias-en-proceso", "Evidencias en proceso", "Hay evidencias asociadas que no están procesadas."
+    )
+
+
+def documento_no_vinculable(estado: EstadoDocumento) -> ProblemaError:
+    error = ProblemaError(
+        409, "documento-no-vinculable", "Documento no vinculable", "El documento no está procesado e indexado."
+    )
+    error.problema.estado = estado
+    return error
+
+
+def quitar_no_disponible() -> ProblemaError:
+    return ProblemaError(
+        409,
+        "quitar-no-disponible",
+        "Quitar no disponible",
+        "La lista deja fuera una evidencia ya asociada, y todavía no se pueden quitar.",
+    )
+
+
+def transicion_no_valida() -> ProblemaError:
+    return ProblemaError(
+        409, "transicion-no-valida", "Transición no válida", "El requisito ya no está pendiente de revisión."
+    )
+
+
+def licitacion_publicada() -> ProblemaError:
+    return ProblemaError(
+        409, "licitacion-publicada", "Licitación publicada", "La licitación ya está publicada y es de solo lectura."
+    )
+
+
+def publicacion_no_permitida(condiciones: list[CondicionPublicacion]) -> ProblemaError:
+    error = ProblemaError(
+        409, "publicacion-no-permitida", "Publicación no permitida", "La licitación no cumple las condiciones."
+    )
+    error.problema.condiciones_incumplidas = condiciones
+    return error
+
+
 def peticion_demasiado_grande() -> ProblemaError:
     return ProblemaError(
         413,
@@ -89,7 +148,9 @@ def archivos_ausentes() -> ProblemaError:
 
 
 def _respuesta(problema: Problema, headers: Mapping[str, str] | None = None) -> JSONResponse:
-    return JSONResponse(problema.model_dump(), status_code=problema.status, headers=headers, media_type=MEDIA_TYPE)
+    return JSONResponse(
+        problema.model_dump(exclude_none=True), status_code=problema.status, headers=headers, media_type=MEDIA_TYPE
+    )
 
 
 def _a_problema(documento: dict[str, Any]) -> None:

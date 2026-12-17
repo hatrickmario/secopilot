@@ -2,8 +2,6 @@
 
 from uuid import UUID, uuid4, uuid5
 
-import pytest
-
 from secopilot.dominio.bloques import Bloque, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.fragmentos import (
@@ -160,22 +158,11 @@ def test_una_pagina_que_empieza_y_acaba_en_fila_de_tabla_no_deja_grupos_vacios()
 def test_la_causa_de_documento_retirado_depende_de_la_etapa() -> None:
     from secopilot.dominio.bloques import ResultadoLectura, ResumenLectura
     from secopilot.dominio.fragmentos import ResultadoIndexacion
-    from secopilot.dominio.resultados import causa_documento_retirado
 
     lectura = ResultadoLectura(TipoPropietario.empresa, EMPRESA, EMPRESA, DOC, ResumenLectura(1, ()), ())
     indexacion = ResultadoIndexacion(TipoPropietario.empresa, EMPRESA, EMPRESA, DOC, 0)
-    assert causa_documento_retirado(lectura) == "lectura:documento_retirado"
-    assert causa_documento_retirado(indexacion) == "indexacion:documento_retirado"
-
-
-def test_los_tipos_de_resultado_salen_de_la_union_y_un_tipo_desconocido_no_se_despacha() -> None:
-    from secopilot.dominio.bloques import ResultadoLectura
-    from secopilot.dominio.fragmentos import ResultadoIndexacion
-    from secopilot.dominio.resultados import TIPOS_DE_RESULTADO, causa_documento_retirado
-
-    assert set(TIPOS_DE_RESULTADO) == {ResultadoLectura, ResultadoIndexacion}
-    with pytest.raises(AssertionError):
-        causa_documento_retirado(object())  # type: ignore[arg-type]
+    assert lectura.causa_retirado == "lectura:documento_retirado"
+    assert indexacion.causa_retirado == "indexacion:documento_retirado"
 
 
 def test_el_mismo_documento_de_dos_propietarios_no_comparte_ids() -> None:

@@ -21,7 +21,7 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 from secopilot.config import Config
 from secopilot.contrato.huellas import huella_prompts
 from secopilot.dominio.fragmentos import ResultadoIndexacion
-from secopilot.dominio.resultados import TIPOS_DE_RESULTADO, ResultadoEtapa
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, Trabajo
 from secopilot.ia.modelo import FalloModelo
 from secopilot.servicios.contenedor import Contenedor, directorio_de_prompts
@@ -114,7 +114,7 @@ def _correr(contenedor: Contenedor, trabajo: Trabajo) -> Corrida:
             return EstadoTrabajo.pendiente, None, (type(error).__name__, causa), None
         return EstadoTrabajo.fallido, causa, (type(error).__name__, causa), None
     # Solo un `ResultadoEtapa` se escribe; lo que devuelva otra función (antes devolvían `None`) no cuenta.
-    return EstadoTrabajo.hecho, None, None, resultado if isinstance(resultado, TIPOS_DE_RESULTADO) else None
+    return EstadoTrabajo.hecho, None, None, resultado if isinstance(resultado, ResultadoEtapa) else None
 
 
 def _ejecutar(contenedor: Contenedor, trabajo: Trabajo) -> tuple[EstadoTrabajo, str | None, ResultadoEtapa | None]:

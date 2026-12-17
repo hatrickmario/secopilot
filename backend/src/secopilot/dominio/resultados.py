@@ -1,27 +1,16 @@
-"""Resultado de una etapa: lo que `cerrar` escribe en la misma transacción que comprueba el token (ADR-008 §3.7).
+"""Los resultados de etapa que `cerrar` sabe escribir con el estado del trabajo (ADR-008 §3.7).
 
-Cada etapa con resultado añade aquí su tipo y su escritura (`persistencia.bloques.escribir_resultado` y el almacén en
-memoria despachan por tipo). Las etapas que solo escriben fuera de la base (el índice de `indexacion`) devuelven lo que
-`cerrar` sí guarda: el recuento.
+Una etapa nueva añade aquí su resultado y su escritura en `AlmacenTrabajosSql` y `AlmacenTrabajosMemoria`. Todos llevan
+`tipo_propietario`, `owner_id` y `ambito_id`; los `ResultadoDeDocumento`, además, `documento_id` y `causa_retirado` (la
+causa del trabajo si el documento se retiró mientras la etapa corría).
 """
 
-from typing import assert_never, get_args
-
-from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO as RETIRADO_EN_LECTURA
 from secopilot.dominio.bloques import ResultadoLectura
-from secopilot.dominio.fragmentos import CAUSA_DOCUMENTO_RETIRADO as RETIRADO_EN_INDEXACION
+from secopilot.dominio.cumplimiento import ResultadoValoracion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
+from secopilot.dominio.requisitos import ResultadoExtraccion
+from secopilot.dominio.revision import ResultadoValidacion
 
-ResultadoEtapa = ResultadoLectura | ResultadoIndexacion
-TIPOS_DE_RESULTADO = get_args(ResultadoEtapa)
-
-
-def causa_documento_retirado(resultado: ResultadoEtapa) -> str:
-    """La causa con la que `cerrar` falla un trabajo cuyo documento se retiró antes de escribir su resultado."""
-    match resultado:
-        case ResultadoIndexacion():
-            return RETIRADO_EN_INDEXACION
-        case ResultadoLectura():
-            return RETIRADO_EN_LECTURA
-        case _:
-            assert_never(resultado)
+# Los que nacen de un documento: si se retira, su trabajo falla sin escribir nada.
+ResultadoDeDocumento = ResultadoLectura | ResultadoIndexacion | ResultadoExtraccion | ResultadoValidacion
+ResultadoEtapa = ResultadoDeDocumento | ResultadoValoracion

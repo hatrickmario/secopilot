@@ -45,7 +45,7 @@ EMPRESA = OwnerId(uuid4())
 AHORA = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
 
 
-def _contenedor(fabrica: sessionmaker[Session], reloj: Reloj) -> Contenedor:
+def _contenedor(fabrica: sessionmaker[Session], reloj: Reloj, etapas: set[str] | None = None) -> Contenedor:
     return Contenedor(
         AlmacenCuentasSql(fabrica),
         AlmacenTrabajosSql(fabrica, reloj),
@@ -53,7 +53,7 @@ def _contenedor(fabrica: sessionmaker[Session], reloj: Reloj) -> Contenedor:
         ClienteSecopReproductor(Config().grabaciones_secop_dir),
         cargar_umbrales(),
         reloj,
-        {"lectura"},
+        etapas or {"lectura"},
         ejecuciones=AlmacenEjecucionesSql(fabrica),
         documentos=DocumentoRepositorio(fabrica),
         bloques=BloqueRepositorio(fabrica),
@@ -64,7 +64,7 @@ def _contenedor(fabrica: sessionmaker[Session], reloj: Reloj) -> Contenedor:
 def _licitacion(contenedor: Contenedor) -> UUID:
     codigo = f"SINT-G2-LEC-{uuid4()}"
     ficha = FichaSecop(codigo, None, None, None, None, None, None, None, f"https://x/{codigo}")
-    licitacion = Licitacion(uuid4(), codigo, EstadoLicitacion.publicada, ficha, AHORA, AHORA)
+    licitacion = Licitacion(uuid4(), codigo, EstadoLicitacion.borrador, ficha, AHORA, None)
     contenedor.licitaciones.crear(licitacion, owner_id=OWNER_ADMINISTRACION)
     return licitacion.id
 

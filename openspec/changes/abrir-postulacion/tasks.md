@@ -1,9 +1,9 @@
 ## 1. Tareas
 
-- [ ] 1.1 Migraciones de `postulaciones` y `vinculos`
-- [ ] 1.2 Servicio de postulación: abrir o recuperar, vincular, contar los requisitos sin evidencia
-- [ ] 1.3 Rutas de `/postulaciones` y de evidencias; regenerar `backend/openapi.json`
-- [ ] 1.4 Integración (G2): dos empresas sobre la misma licitación en MariaDB y S3
+- [x] 1.1 Migraciones de `postulaciones` y `vinculos`
+- [x] 1.2 Servicio de postulación: abrir o recuperar, vincular, contar los requisitos sin evidencia
+- [x] 1.3 Rutas de `/postulaciones` y de evidencias; regenerar `backend/openapi.json`
+- [x] 1.4 Integración (G2): dos empresas sobre la misma licitación en MariaDB y S3
 
 ## 2. Lista de pruebas
 

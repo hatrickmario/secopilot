@@ -138,19 +138,19 @@ Todas las rutas cuelgan de `/api/v1`. La columna **Perfil** dice qué sesión pu
 | `/secop/procesos` | `GET ?codigo=` | administracion | Fichas que devuelve SECOP II para ese código (FR-01, FR-28). La consulta la fija el resultado del spike S0-07 |
 | `/licitaciones` | `POST` (código y ficha elegida), `GET` | `POST` administracion; `GET` ambos | Administración ve borradores y publicadas; una empresa solo publicadas |
 | `/licitaciones/{l}` | `GET`; `PATCH` (fecha de cierre y presupuesto, FR-28) | `GET` ambos; `PATCH` administracion | Una empresa recibe 404 si está en borrador |
-| `/licitaciones/{l}/publicar` | `POST` | administracion | 409 si no se cumplen las condiciones de publicación del flujo |
+| `/licitaciones/{l}/publicar` | `POST` | administracion | 409 `publicacion-no-permitida` con `condiciones_incumplidas` (`sin_documentos_vigentes`, `documentos_en_proceso`, `requisitos_pendientes`) si falta algo. Publicada, es de solo lectura: toda escritura da 409 `licitacion-publicada` |
 | `/licitaciones/{l}/documentos` | `POST` (multipart), `GET`; `PATCH /{d}` (rol, versión, vigencia); `PUT /{d}` (reemplazar); `DELETE /{d}` (retirar); `POST /{d}/reextraer`; `GET /{d}/contenido`; `GET /{d}/bloques ?pagina=` (paginado) | administracion; las lecturas también empresa si está publicada | Las escrituras, solo en borrador. `bloques` son las líneas de texto y filas de tabla con página y caja que produce la etapa `lectura` (FR-05); un documento sin leer devuelve una lista vacía, y un documento inexistente o de otra licitación, 404 `documento-no-encontrado` |
-| `/licitaciones/{l}/requisitos` | `GET` (paginado, filtro por revisión); `POST` (agregar con cita y localizador); `PATCH /{r}` (confirmar, descartar con motivo, restaurar o corregir); `POST /confirmar-pendientes` | administracion; `GET` también empresa si está publicada | FR-09, FR-20, FR-30 |
+| `/licitaciones/{l}/requisitos` | `GET` (paginado, filtro por `documento_id` y por revisión); `POST` (agregar con cita y localizador); `PATCH /{r}` (confirmar, descartar con motivo, restaurar o corregir); `GET /{r}` (detalle con documento, cita y fragmento citado); `POST /confirmar-pendientes` | administracion; `GET` también empresa si está publicada | Un requisito inexistente o de otra licitación, 404 `requisito-no-encontrado`. Solo se resuelve lo pendiente (409 `transicion-no-valida` si no). La decisión se guarda por licitación y huella en `decisiones_requisito`. Una empresa solo ve los validados y confirmados, sin quién decidió ni los motivos. Hoy (S1-08): confirmar y descartar. FR-09, FR-20, FR-30 |
 | `/licitaciones/{l}/avance` · `/licitaciones/{l}/trabajos/{t}/reintentar` | `GET` · `POST` → 202 | administracion | §3.9 y §3.7 |
 | `/repositorio/documentos` | `POST` (multipart), `GET`; `PATCH /{d}` (tipo, titular, categorías); `PUT /{d}` (reemplazar); `DELETE /{d}`; `GET /{d}/contenido` | empresa | Repositorio de la empresa de la sesión (FR-03). Hoy (S1-09a): `POST`, `GET` y `GET /{d}/contenido`, con las mismas comprobaciones y causas de rechazo que la subida de una licitación; el duplicado es por empresa. Un documento de otra empresa da 404 `documento-no-encontrado` y administración, 403 `perfil-no-autorizado` (también al descargar) |
 | `/repositorio/trabajos/{t}/reintentar` | `POST` → 202 | empresa | |
-| `/postulaciones` | `POST` (`{"licitacion_id": …}`: abre o recupera; 201 si es nueva, 200 si ya existía); `GET` | empresa | Una por empresa y licitación publicada |
-| `/postulaciones/{p}` | `GET` | empresa | Estado, requisitos activos y cuántos quedan sin evidencia |
-| `/postulaciones/{p}/requisitos/{r}/evidencias` | `PUT` (lista de `documento_id` del repositorio); `POST` (multipart: sube al repositorio y vincula) | empresa | Solo en borrador (FR-31) |
-| `/postulaciones/{p}/confirmar` | `POST` → 202 | empresa | Fija requisitos y vínculos y encola la valoración (FR-32) |
+| `/postulaciones` | `POST` (`{"licitacion_id": …}`: abre o recupera; 201 si es nueva, 200 si ya existía); `GET` | empresa | Una por empresa y licitación publicada. Una licitación en borrador, 404 `licitacion-no-encontrada` |
+| `/postulaciones/{p}` | `GET` | empresa | Estado, requisitos activos y cuántos quedan sin evidencia. De otra empresa, 404 `postulacion-no-encontrada` |
+| `/postulaciones/{p}/requisitos/{r}/evidencias` | `PUT` (lista de `documento_id` del repositorio); `POST` (multipart: sube al repositorio y vincula) | empresa | Solo en borrador (FR-31). `PUT` exige documentos procesados e indexados (409 `documento-no-vinculable`) y hoy (S1-10) solo añade (409 `quitar-no-disponible`); `POST` asocia al momento y, si el archivo ya estaba en el repositorio, asocia el existente |
+| `/postulaciones/{p}/confirmar` | `POST` → 202 | empresa | Fija requisitos y vínculos y encola la valoración, en una transacción (FR-32). 409 `evidencias-en-proceso` si alguna evidencia no está procesada. Confirmada, es de solo lectura: confirmar otra vez y asociar dan 409 `postulacion-enviada` |
 | `/postulaciones/{p}/ejecuciones` | `POST` → 202 | empresa | Reanálisis. Cuerpo: `{"tipo": "completa" \| "por_categorias" \| "pendientes", "categorias": [...]}`. Sube la `version_analisis` y encola |
 | `/postulaciones/{p}/avance` · `/postulaciones/{p}/trabajos/{t}/reintentar` | `GET` · `POST` → 202 | empresa | §3.9 y §3.7 |
-| `/postulaciones/{p}/resultados` | `GET` (paginado); `PATCH /{r}` (corrección con `motivo` obligatorio) | empresa | Estado por requisito con citas (FR-13, FR-14, FR-21) |
+| `/postulaciones/{p}/resultados` | `GET` (paginado); `PATCH /{r}` (corrección con `motivo` obligatorio) | empresa | Estado por requisito con citas (FR-13, FR-14, FR-21). `null` hasta valorarlo; un fallo deja `no_analizado` con su causa en `motivo`. Vacío en borrador. Hoy (S1-11a): `GET` |
 | `/postulaciones/{p}/resumen` | `GET` | empresa | Brechas, distribución y recomendación |
 
 Administración no tiene ninguna ruta hacia el repositorio, las postulaciones ni los resultados de una empresa. Las cuentas se crean por consola, no por la API (§3.8).
@@ -204,7 +204,7 @@ Administración no tiene ninguna ruta hacia el repositorio, las postulaciones ni
 | Error de infraestructura (MariaDB, S3, Qdrant) o latido vencido | Cola (`intentos_max` = 2) | 2 ejecuciones del trabajo |
 | Fallos del modelo agotados en las dos primeras capas | Ninguna: el trabajo pasa directo a `fallido` | — |
 
-Como mucho hay 6 peticiones HTTP al modelo por ejecución de un trabajo, y 12 si además falla la infraestructura (2 ejecuciones × 2 respuestas × 3 peticiones). El timeout por petición al modelo es de 120 s. `intentos_max` y el timeout viven en `prompts/umbrales.yaml`.
+Como mucho hay 6 peticiones HTTP al modelo por llamada a `ClienteModelo`, y 12 si además falla la infraestructura (2 ejecuciones × 2 respuestas × 3 peticiones). La etapa `extraccion` hace una llamada por página con texto, así que su máximo se multiplica por esas páginas. El timeout por petición al modelo es de 120 s. `intentos_max` y el timeout viven en `prompts/umbrales.yaml`.
 
 **Efecto de un trabajo fallido.**
 
@@ -225,7 +225,7 @@ Mientras quede un trabajo `fallido` en una postulación, el resumen y la recomen
 | Elemento | Estado (API) | Etiqueta |
 |---|---|---|
 | Trabajo | `pendiente` · `en_curso` · `hecho` · `fallido` | En cola · En procesamiento · Hecho · Fallido |
-| Documento (derivado de sus trabajos) | `en_cola` (algún trabajo `pendiente` y ninguno `en_curso`) · `en_procesamiento` (alguno `en_curso`) · `procesado` (todos `hecho`) · `error_lectura` · `sin_clasificar` · `extraccion_fallida` · `indexacion_fallida` | En cola · En procesamiento · Procesado · Lectura fallida · Sin clasificar · Extracción fallida · Indexación fallida |
+| Documento (derivado de los trabajos cuya unidad es el documento; los de `validacion`, por requisito, no cuentan) | `en_cola` (algún trabajo `pendiente` y ninguno `en_curso`) · `en_procesamiento` (alguno `en_curso`) · `procesado` (todos `hecho`) · `error_lectura` · `sin_clasificar` · `extraccion_fallida` · `indexacion_fallida` | En cola · En procesamiento · Procesado · Lectura fallida · Sin clasificar · Extracción fallida · Indexación fallida |
 | Requisito de una licitación (revisión) | `validado_automaticamente` · `pendiente_revision` · `confirmado` · `descartado` | Validado automáticamente · Pendiente de revisión · Confirmado · Descartado |
 | Licitación | `borrador` · `publicada` | Borrador · Publicada |
 | Postulación | `borrador` · `enviada` | Borrador · Enviada |

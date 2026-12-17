@@ -210,7 +210,7 @@ def test_bajar_la_migracion_de_documentos_quita_la_tabla_y_la_columna() -> None:
 
 
 def test_bloques_tiene_texto_largo_y_se_borra_con_su_documento() -> None:
-    ddl = _ddl("head")
+    ddl = _ddl("0005:0006")
 
     assert "texto MEDIUMTEXT NOT NULL" in ddl
     assert ddl.count("FOREIGN KEY(documento_id) REFERENCES documentos (id) ON DELETE CASCADE") == 2
@@ -242,6 +242,31 @@ def test_bajar_documentos_de_empresa_borra_los_de_empresa_y_restaura_la_unicidad
     assert ddl.index("CONSTRAINT uq_documentos_licitacion_huella") < ddl.index("DROP INDEX ix_documentos_licitacion")
 
 
+def test_requisitos_tiene_texto_largo_huella_unica_y_se_borra_con_su_documento() -> None:
+    ddl = _ddl("0008:0009")
+
+    assert "texto_literal MEDIUMTEXT NOT NULL" in ddl
+    assert "estado_revision VARCHAR(30)," in ddl  # nula hasta la etapa `validacion`
+    assert ddl.count("FOREIGN KEY(documento_id) REFERENCES documentos (id) ON DELETE CASCADE") == 2
+    assert "CONSTRAINT uq_requisitos_documento_huella UNIQUE (documento_id, huella)" in ddl
+
+
+def test_la_revision_de_requisitos_anade_columnas_sin_romper_las_filas_que_existan() -> None:
+    ddl = _ddl("0009:0010")
+
+    assert "ADD COLUMN fragmento_citado MEDIUMTEXT NOT NULL DEFAULT ''" in ddl
+    assert "ADD COLUMN motivo_revision MEDIUMTEXT" in ddl
+
+
+def test_las_decisiones_son_unicas_por_licitacion_y_huella_y_se_borran_con_la_licitacion() -> None:
+    ddl = _ddl("0010:0011")
+
+    assert "CONSTRAINT uq_decisiones_requisito_licitacion_huella UNIQUE (licitacion_id, huella)" in ddl
+    assert "FOREIGN KEY(licitacion_id) REFERENCES licitaciones (id) ON DELETE CASCADE" in ddl
+    assert "decidido_en DATETIME(6) NOT NULL" in ddl
+    assert "DROP TABLE decisiones_requisito" in _ddl("0011:0010", bajar=True)
+
+
 def test_fragmentos_es_una_columna_nula_de_lecturas_y_se_quita_al_bajar() -> None:
     subir = _ddl("0007:0008")
     bajar = _ddl("0008:0007", bajar=True)
@@ -249,3 +274,26 @@ def test_fragmentos_es_una_columna_nula_de_lecturas_y_se_quita_al_bajar() -> Non
     assert re.search(r"ALTER TABLE lecturas ADD COLUMN fragmentos INTEGER", subir)
     assert "NOT NULL" not in subir.split("fragmentos")[1].split(";")[0]
     assert "ALTER TABLE lecturas DROP COLUMN fragmentos" in bajar
+
+
+def test_postulaciones_una_por_empresa_y_licitacion_y_vinculos_sin_repetir() -> None:
+    ddl = _ddl("0011:0012")
+
+    assert "CONSTRAINT uq_postulaciones_empresa_licitacion UNIQUE (owner_id, licitacion_id)" in ddl
+    assert "FOREIGN KEY(postulacion_id) REFERENCES postulaciones (id) ON DELETE CASCADE" in ddl
+    assert (
+        "CONSTRAINT uq_vinculos_postulacion_requisito_documento UNIQUE (postulacion_id, requisito_id, documento_id)"
+        in ddl
+    )
+    bajar = _ddl("0012:0011", bajar=True)
+    assert bajar.index("DROP TABLE vinculos") < bajar.index("DROP TABLE postulaciones")
+
+
+def test_resultados_por_version_y_requisito_y_vinculos_fijados_que_caen_con_su_resultado() -> None:
+    ddl = _ddl("0012:0013")
+
+    assert "UNIQUE (postulacion_id, version_analisis, requisito_id)" in ddl
+    assert "FOREIGN KEY(postulacion_id) REFERENCES postulaciones (id) ON DELETE CASCADE" in ddl
+    assert "FOREIGN KEY(resultado_id) REFERENCES resultados (id) ON DELETE CASCADE" in ddl
+    bajar = _ddl("0013:0012", bajar=True)
+    assert bajar.index("DROP TABLE vinculos_fijados") < bajar.index("DROP TABLE resultados")

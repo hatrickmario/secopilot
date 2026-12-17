@@ -5,14 +5,18 @@ vive en `persistencia`. Los puertos solo hablan con tipos de `dominio`, nunca co
 """
 
 from collections.abc import Collection, Iterator, Sequence
+from datetime import datetime
 from typing import BinaryIO, Protocol
 from uuid import UUID
 
 from secopilot.dominio.bloques import Bloque, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
+from secopilot.dominio.cumplimiento import RequisitoFijado, ResultadoAnalisis
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
+from secopilot.dominio.postulaciones import Postulacion, Vinculo
+from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
@@ -112,8 +116,9 @@ class AlmacenTrabajos(Protocol):
         """Cierra el trabajo, escribe su `resultado` y encola `siguientes` en la misma operación, solo si el token es suyo.
 
         Libera el token y el latido. `False` (sin escribir nada, tampoco el resultado) si el trabajo ya no está
-        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El `resultado` se escribe según su tipo:
-        el de una lectura reemplaza los bloques que el documento tuviera y el de una indexación guarda su recuento.
+        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El `resultado` se escribe según
+        su tipo: el de una lectura o una extracción reemplaza lo que el documento tuviera de esa etapa, el de una
+        indexación guarda su recuento y el de una validación, el estado de su requisito.
         """
         ...
 
@@ -147,6 +152,10 @@ class RepositorioLicitaciones(Protocol):
 
     def listar(self, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None) -> list[Licitacion]:
         """Las licitaciones de ese propietario por orden de creación; con `estado`, solo las de ese estado."""
+        ...
+
+    def publicar(self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime) -> bool:
+        """Pasa el borrador a `publicada`; `False` si no es un borrador de ese propietario."""
         ...
 
 
@@ -255,6 +264,74 @@ class RepositorioDocumentosEmpresa(Protocol):
         ...
 
 
+class RepositorioPostulaciones(Protocol):
+    """Postulaciones y evidencias de una empresa (ADR-008 §3.4): toda operación filtra por la empresa."""
+
+    def crear(self, postulacion: Postulacion, *, owner_id: OwnerId) -> None:
+        """Guarda la postulación. Lanza `PostulacionExistente` si la empresa ya tiene una a esa licitación."""
+        ...
+
+    def obtener(self, postulacion_id: UUID, *, owner_id: OwnerId) -> Postulacion | None:
+        """La postulación de esa empresa, o `None` (también si es de otra)."""
+        ...
+
+    def obtener_por_licitacion(self, licitacion_id: UUID, *, owner_id: OwnerId) -> Postulacion | None:
+        """La postulación de esa empresa a esa licitación, o `None`."""
+        ...
+
+    def listar(self, *, owner_id: OwnerId) -> list[Postulacion]:
+        """Las postulaciones de la empresa por orden de creación."""
+        ...
+
+    def vinculos(self, postulacion_id: UUID, *, owner_id: OwnerId) -> list[Vinculo]:
+        """Las evidencias de la postulación, en el orden en que se vincularon."""
+        ...
+
+    def vincular(
+        self,
+        postulacion_id: UUID,
+        requisito_id: UUID,
+        documento_ids: Sequence[UUID],
+        *,
+        owner_id: OwnerId,
+        creado_en: datetime,
+    ) -> None:
+        """Añade todas las evidencias al requisito o ninguna. Las que ya estaban no cambian ni se repiten.
+
+        `PostulacionEnviada` si ya se confirmó.
+        """
+        ...
+
+    def confirmar(
+        self,
+        postulacion_id: UUID,
+        requisitos: Sequence[RequisitoFijado],
+        vinculos: Sequence[Vinculo],
+        trabajos: Sequence[NuevoTrabajo],
+        *,
+        owner_id: OwnerId,
+        version_analisis: int,
+        confirmada_en: datetime,
+    ) -> None:
+        """Deja la postulación `enviada`, fija sus requisitos y evidencias y encola los `trabajos`. Todo o nada.
+
+        `PostulacionEnviada` si ya lo estaba y `EvidenciasCambiadas` si sus vínculos ya no son los de `vinculos`.
+        """
+        ...
+
+    def resultado(
+        self, postulacion_id: UUID, requisito_id: UUID, *, version_analisis: int, owner_id: OwnerId
+    ) -> ResultadoAnalisis | None:
+        """El resultado de un requisito fijado, o `None`."""
+        ...
+
+    def resultados(
+        self, postulacion_id: UUID, *, version_analisis: int, owner_id: OwnerId, limite: int, desplazamiento: int = 0
+    ) -> tuple[list[ResultadoAnalisis], int]:
+        """Los resultados de esa versión, en el orden en que se fijaron, y cuántos hay en total."""
+        ...
+
+
 class RepositorioBloques(Protocol):
     """Bloques de los documentos leídos (tabla de producto, ADR-008 §3.4): toda lectura filtra por `owner_id`.
 
@@ -281,6 +358,47 @@ class RepositorioBloques(Protocol):
 
     def resumenes(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
         """El resumen de cada documento leído de la licitación, por `documento_id`."""
+        ...
+
+
+class RepositorioRequisitos(Protocol):
+    """Requisitos extraídos (tabla de producto, ADR-008 §3.4): toda lectura filtra por `owner_id`.
+
+    Como los bloques, los escribe `AlmacenTrabajos.cerrar`. Cada requisito se lee con la decisión de administración
+    unida, si la hay: su estado manda sobre el de la validación.
+    """
+
+    def listar(
+        self,
+        ambito_id: UUID,
+        *,
+        owner_id: OwnerId,
+        documento_id: UUID | None = None,
+        estados: Collection[EstadoRevision] | None = None,
+        limite: int | None,
+        desplazamiento: int = 0,
+    ) -> tuple[list[Requisito], int]:
+        """Los de la licitación (de ese documento o en esos estados, si se pide) por documento y orden, y el total sin paginar."""
+        ...
+
+    def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None: ...
+
+    def pendientes(self, ambito_id: UUID, *, owner_id: OwnerId) -> list[Requisito]:
+        """Los requisitos sin decisión que la validación no dio por buenos o todavía no vio."""
+        ...
+
+    def decidir(self, decisiones: Sequence[Decision], *, owner_id: OwnerId) -> None:
+        """Guarda todas las decisiones o ninguna. `DecisionExistente` si alguno de los requisitos ya tenía una."""
+        ...
+
+    def recuento_validacion(
+        self, requisito_ids: Collection[UUID], *, ambito_id: UUID, owner_id: OwnerId
+    ) -> dict[EstadoRevision, int]:
+        """Cuántos de esos requisitos dejó la validación por agente en cada estado, sin mirar las decisiones posteriores."""
+        ...
+
+    def descartados(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, int]:
+        """Cuántas propuestas se descartaron en cada documento ya extraído de la licitación, por `documento_id`."""
         ...
 
 

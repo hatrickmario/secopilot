@@ -17,8 +17,7 @@ from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente
 from secopilot.dominio.licitaciones import en_utc
 from secopilot.dominio.trabajos import TipoPropietario
-from secopilot.persistencia.base import Base
-from secopilot.persistencia.trabajos import HORA
+from secopilot.persistencia.base import HORA, Base
 
 HUELLA_UNICA = "uq_documentos_ambito_huella"
 DUPLICADO_MARIADB = 1062

@@ -115,3 +115,75 @@ def cliente_sint_a(nuevo_cliente: Callable[[], Any]) -> Any:
 @pytest.fixture
 def cliente_sint_b(nuevo_cliente: Callable[[], Any]) -> Any:
     return _con_sesion(nuevo_cliente, "SINT-B", CLAVE_SINT_B)
+
+
+def licitacion_con_requisitos(contenedor: Any, cliente_admin: Any, *, validaciones: list[bool]) -> str:
+    """Crea un borrador, adjunta `pliego_sint_s1()` y deja tres requisitos extraídos y validados; devuelve su id.
+
+    `ClienteSimulado` responde en orden tres extracciones (una por página: existencia, experiencia y sembrado) y
+    después una validación por requisito según `validaciones` (`True` → `validado_automaticamente`, `False` →
+    `pendiente_revision`). El `contenedor` debe tener las etapas `lectura`, `extraccion` y `validacion`; el helper
+    le asigna el `cliente_modelo` y drena la cola. Fija el supuesto de `publicar-licitacion`: el contenedor lee
+    `cliente_modelo` al ejecutar cada trabajo, no al construirse.
+    """
+    from tests.fabricas.pdf import (
+        REQUISITO_EXISTENCIA_S1_11,
+        REQUISITO_EXPERIENCIA_S1_11,
+        REQUISITO_SEMBRADO_S1_07,
+        pliego_sint_s1,
+    )
+    from tests.rutas import RAIZ
+
+    assert len(validaciones) == 3, "`pliego_sint_s1()` tiene tres requisitos, uno por página"
+    textos = [REQUISITO_EXISTENCIA_S1_11, REQUISITO_EXPERIENCIA_S1_11, REQUISITO_SEMBRADO_S1_07]
+    respuestas: list[str | dict[str, Any]] = [
+        {"requisitos": [{"texto_literal": t, "pagina": i + 1, "tipo": "habilitante", "categoria": "documental"}]}
+        for i, t in enumerate(textos)
+    ]
+    respuestas += [
+        {"respalda": respalda, "motivo": "SINT el fragmento respalda la exigencia" if respalda else "SINT dudoso"}
+        for respalda in validaciones
+    ]
+    modelo = importlib.import_module("secopilot.ia.modelo")
+    contenedor.cliente_modelo = modelo.ClienteValidado(
+        modelo.ClienteSimulado(respuestas), concurrencia_max=4, precios=RAIZ / "prompts" / "precios.yaml"
+    )
+
+    consulta = cliente_admin.get("/api/v1/secop/procesos", params={"codigo": "CO1.NTC.10633812"})
+    assert consulta.status_code == 200, f"la consulta del proceso devolvió {consulta.status_code}"
+    creada = cliente_admin.post(
+        "/api/v1/licitaciones", json={"codigo": "CO1.NTC.10633812", "url_proceso": consulta.json()["fichas"][0]["url"]}
+    )
+    assert creada.status_code == 201, f"la creación del borrador devolvió {creada.status_code}"
+    licitacion_id = str(creada.json()["id"])
+    partes = [("archivos", ("SINT-pliego.pdf", pliego_sint_s1(), "application/octet-stream"))]
+    subida = cliente_admin.post(f"/api/v1/licitaciones/{licitacion_id}/documentos", files=partes)
+    assert subida.status_code == 201, f"la subida devolvió {subida.status_code}"
+    importlib.import_module("secopilot.trabajos.worker").drenar(contenedor)
+    return licitacion_id
+
+
+def licitacion_publicada_s1(contenedor: Any, cliente_admin: Any) -> str:
+    """Deja publicada la licitación de `pliego_sint_s1()` con dos requisitos activos y uno descartado; devuelve su id.
+
+    Se apoya en `licitacion_con_requisitos`: valida los requisitos de existencia y de experiencia
+    (`validado_automaticamente`) y deja el de sembrado en `pendiente_revision`, que el administrador descarta con un
+    motivo antes de publicar. Los requisitos activos son `REQUISITO_EXISTENCIA_S1_11` y `REQUISITO_EXPERIENCIA_S1_11`.
+    """
+    from tests.fabricas.pdf import REQUISITO_SEMBRADO_S1_07
+
+    licitacion_id = licitacion_con_requisitos(contenedor, cliente_admin, validaciones=[True, True, False])
+    listado = cliente_admin.get(f"/api/v1/licitaciones/{licitacion_id}/requisitos", params={"limite": 100})
+    assert listado.status_code == 200, f"la ruta de requisitos devolvió {listado.status_code}"
+    sembrado = [
+        r for r in listado.json()["elementos"] if " ".join(r["texto_literal"].split()) == REQUISITO_SEMBRADO_S1_07
+    ]
+    assert len(sembrado) == 1, "debe haber un requisito de sembrado"
+    descarte = cliente_admin.patch(
+        f"/api/v1/licitaciones/{licitacion_id}/requisitos/{sembrado[0]['id']}",
+        json={"accion": "descartar", "motivo": "SINT no aplica a esta contratación"},
+    )
+    assert descarte.status_code == 200, f"el descarte devolvió {descarte.status_code}"
+    publicada = cliente_admin.post(f"/api/v1/licitaciones/{licitacion_id}/publicar")
+    assert publicada.status_code == 200, f"la publicación devolvió {publicada.status_code}"
+    return licitacion_id

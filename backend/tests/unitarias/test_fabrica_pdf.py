@@ -123,3 +123,19 @@ def test_certificado_de_experiencia_sint_a_tiene_tres_paginas_y_la_segunda_sin_t
     assert "SINT-C-001" in primera
     assert "Desarrollo y mantenimiento de un sistema de información para la gestión documental" in primera
     assert pdf != certificado_existencia_sint_a()
+
+
+def test_el_pliego_de_s1_lleva_cada_texto_en_su_pagina() -> None:
+    from secopilot.dominio.requisitos import normalizar
+    from tests.fabricas import pdf as fabrica
+
+    pdf = fabrica.pliego_sint_s1()
+    paginas = [normalizar(_texto_de(pdf, n)) for n in (1, 2, 3)]
+
+    assert pdf == fabrica.pliego_sint_s1()
+    assert len(re.findall(rb"/Type /Page\b", pdf)) == 3
+    assert normalizar(fabrica.REQUISITO_EXISTENCIA_S1_11) in paginas[0]
+    assert normalizar(fabrica.PARRAFO_SIN_OBLIGACIONES) in paginas[0]
+    assert normalizar(fabrica.REQUISITO_EXPERIENCIA_S1_11) in paginas[1]
+    assert normalizar(fabrica.MENCION_NO_EXIGIDA) in paginas[1]
+    assert paginas[2] == normalizar(fabrica.REQUISITO_SEMBRADO_S1_07)

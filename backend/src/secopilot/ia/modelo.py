@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 import yaml
-from anthropic.types import AssistantMessageParam, UserMessageParam
+from anthropic.types import AssistantMessageParam, OutputConfigParam, UserMessageParam
 from opentelemetry import trace
 from pydantic import BaseModel, ValidationError
 
@@ -297,7 +297,7 @@ class ClienteAnthropic:
                 system=peticion.sistema,
                 messages=[_mensaje_sdk(m) for m in peticion.mensajes],
                 max_tokens=int(peticion.parametros.get("max_tokens", 4096)),
-                output_config={"format": {"type": "json_schema", "schema": esquema_estricto(peticion.esquema)}},
+                output_config=_configuracion_salida(peticion),
             )
         except self._anthropic.APIError as error:
             raise FalloModelo(
@@ -331,6 +331,14 @@ class ClienteAnthropic:
                 tokens_cache_creacion=cruda.tokens_cache_creacion,
             )
         return cruda
+
+
+def _configuracion_salida(peticion: PeticionModelo) -> OutputConfigParam:
+    """Salida estructurada y, si la petición trae `parametros["esfuerzo"]`, ese esfuerzo (`output_config.effort`)."""
+    configuracion: OutputConfigParam = {"format": {"type": "json_schema", "schema": esquema_estricto(peticion.esquema)}}
+    if "esfuerzo" in peticion.parametros:
+        configuracion["effort"] = peticion.parametros["esfuerzo"]
+    return configuracion
 
 
 def _mensaje_sdk(mensaje: Mensaje) -> UserMessageParam | AssistantMessageParam:

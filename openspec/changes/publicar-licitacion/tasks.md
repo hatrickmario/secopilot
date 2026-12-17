@@ -1,10 +1,10 @@
 ## 1. Tareas
 
-- [ ] 1.1 Transiciones de revisión y condiciones de publicación en `dominio` (100 % de ramas)
-- [ ] 1.2 Migración de los campos de decisión (`decidido_por`, `decidido_en`, `motivo_descarte`)
-- [ ] 1.3 Servicios y rutas de `PATCH`, `confirmar-pendientes` y `publicar`
-- [ ] 1.4 Solo lectura de la publicada en adjuntar y en requisitos
-- [ ] 1.5 Requisitos activos para empresas en `CatalogoPublicado`; regenerar `backend/openapi.json`
+- [x] 1.1 Transiciones de revisión y condiciones de publicación en `dominio` (100 % de ramas)
+- [x] 1.2 Migración de la tabla `decisiones_requisito` (respuestas de la lectura en frío del `design.md`)
+- [x] 1.3 Servicios y rutas de `PATCH`, `confirmar-pendientes` y `publicar`
+- [x] 1.4 Solo lectura de la publicada en adjuntar y en requisitos
+- [x] 1.5 Requisitos activos para empresas en `CatalogoPublicado`; regenerar `backend/openapi.json`
 
 ## 2. Lista de pruebas
 
