@@ -334,6 +334,7 @@ def test_la_rutina_de_extraccion_informa_de_los_recuentos_sin_texto(
     )
     assert "s por página" in resultado.detalle
     assert resultado.detalle.endswith("Verificadas por página: p. 1: 1")
+    assert "; páginas sin extraer: ninguna; " in resultado.detalle
     assert "comprobacion" not in resultado.detalle
     repetida = _comprobar_extraccion(contenedor, raiz)  # ya extraído: no vuelve a llamar al modelo
     assert (repetida.estado, "ya estaba adjunto" in repetida.detalle) == ("ok", True)
@@ -679,3 +680,15 @@ def _sin_espera(original: Callable[..., Any], monkeypatch: pytest.MonkeyPatch) -
         return original(*argumentos)
 
     return envuelta
+
+
+@pytest.mark.parametrize(
+    ("paginas", "texto"),
+    [
+        (None, "páginas sin extraer: sin dato"),
+        ([], "páginas sin extraer: ninguna"),
+        ([2, 5], "2 páginas sin extraer (rechazadas por el modelo): 2, 5"),
+    ],
+)
+def test_las_paginas_sin_extraer_se_informan_siempre(paginas: list[int] | None, texto: str) -> None:
+    assert modulo._paginas_sin_extraer(paginas) == texto
