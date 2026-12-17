@@ -81,3 +81,17 @@ una prueba del recuento con un estado a cero. Estas mejoras no bloquean.
 | 29 | S1-07 | Si un documento se retira entre dos lecturas, la lista sale más corta que su `total` | Revisión de código | Traer el nombre del documento en la misma consulta |
 | 30 | S1-07 | Si una ejecución dejara de terminar, una prueba de la comprobación local tardaría hasta una hora en fallar | Revisión de pruebas | Acortar la espera en esa prueba |
 | 31 | ADR-008 | §3.5 no recoge la ruta `GET …/ejecuciones/{e}` | Revisión de diseño | Añadirla en el close |
+
+## Gate 2 del PR 95 (17-dic)
+
+Las revisiones encontraron dos pruebas débiles en `test_con_gold` y tres fallos (un estado terminal sin causa esperaba la hora
+entera, la coincidencia con `--api` salía siempre 1,0 y `make eval` registraba el commit «desconocido»), ya corregidos en el
+mismo PR. Estas mejoras no bloquean.
+
+| # | Origen | Hallazgo | Evidencia | Propuesta |
+|---|---|---|---|---|
+| 32 | S1-14 | `entorno_propio` (base, colección y bucket propios, API y worker) solo se prueba con dobles | Informe del dev | Una corrida de `make eval` y `make humo` en la máquina de un ingeniero antes del close |
+| 33 | S1-14 | `design.md` pide un prefijo de almacenamiento propio; no hay variable de prefijo de S3 y el entorno usa un bucket por repetición | Informe del dev | Corregir `design.md` en el close |
+| 34 | S1-14 | Ninguna prueba tiene propuestas `confirmado` ni en estados distintos de validado o pendiente; el desempate por `orden` no se prueba por la vía de la API | Revisión de pruebas | Unitaria de `informe.metricas_gold` con esos casos |
+| 35 | S1-14 | Con más de dos repeticiones la coincidencia suma los pares consecutivos; con gold sin `--tramo` se mide todo el documento | Informe del dev | Confirmar la regla con los ingenieros |
+| 36 | S1-14 | La interfaz pública del harness (`Elemento`, `Api`, `ejecutar`) no estaba en `design.md`; la fijó el run | Informe del tester | Incluir las firmas en `## Public interface` desde la DoR |

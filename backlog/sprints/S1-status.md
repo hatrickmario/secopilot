@@ -2,11 +2,12 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-17, 22:50 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-17, 23:25 UTC, por la sesión del lote 3 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
 Próxima acción: revisar y fusionar #96 (S1-13b, base `master`). #99 y #100 (`Makefile`, HITL-3) necesitan
 `hitl-approved`: #99 hace que `make frontend-test` compruebe tipos y build; #100 prepara los certificados de SINT-A
-para `make e2e-navegador`. Si #99 entra antes que #96, #96 se actualiza con master para que su CI lo ejecute. El lote 3 (S1-14) va en su hilo. El
+para `make e2e-navegador`. Si #99 entra antes que #96, #96 se actualiza con master para que su CI lo ejecute. Lote 3:
+fusionar #95 (S1-14, en verde, puntos aprobados por MJ) y después una corrida de `make eval` en el Mac de MJ. El
 close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
@@ -32,7 +33,7 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | merged | #76, #89 | «Evaluación local» y spike del IDF con modelos reales en #89 |
 | 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | merged | #94 | Análisis de sus puntos en #94 (17-dic). `make e2e-navegador` lo lanza un ingeniero |
 | 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | in-review | #96 | En verde; revisión de MJ o Fabián. Análisis de sus puntos en #96 (17-dic); el e2e de navegador usa #100 |
-| 3 | 1 | S1-14 · EBI-114 · Harness v0 | todo | — | Puede empezar: S1-04, S1-07 y S1-12b fusionadas |
+| 3 | 1 | S1-14 · EBI-114 · Harness v0 | in-review | #95 | En verde; puntos aprobados por MJ (17-dic). `make humo` pasó en su Mac; `make eval` se relanza tras fusionar #95 |
 
 Otros PR del sprint:
 
@@ -113,6 +114,14 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
   versionan durante el run, no solo en el close, para que los dos ingenieros vean el mismo estado (ADR-007 v1.8,
   §8.3).
 
+- **PR #95 (MJ, 17-dic):** se aprueban las sugerencias del [análisis](https://github.com/hatrickmario/secopilot/pull/95#issuecomment-7823176570).
+  - El entorno propio usa un bucket por repetición. El prefijo de S3 puede llegar cuando `ConfigS3` pase a `Config`.
+  - Con `--api` la coincidencia queda «no medida».
+  - Con más de dos repeticiones, la coincidencia se mide por pares consecutivos. Comparar todos los pares queda para
+    S3-08.
+  - `--gold` exige `--tramo` (`bcd3a78`).
+  - La interfaz del harness pasa a `design.md` en el close.
+
 ## Pendiente de decidir
 
 - **El caso dudoso de S1-07 pasa la validación (#71).** Con el modelo real, el agente respalda el requisito sembrado de la
@@ -125,6 +134,18 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
 
 ## Pendiente para el close
 
+- **`design.md` de `harness-v0` (#95; MJ, 17-dic):**
+  - En la sección de las decisiones, «prefijo de almacenamiento» pasa a «bucket propio por repetición»
+    (`SECOPILOT_S3_BUCKET`).
+  - `## Public interface` recoge `Elemento`, `Par`, `Emparejamiento`, `Api`,
+    `ejecutar(argv, *, abrir_api, variables, hoy)` y el esquema JSON del informe, que hoy están en el docstring de
+    `test_harness_v0.py`.
+  - Con `--api` la coincidencia no se mide (`entorno_compartido`).
+  - `--gold` exige `--tramo`.
+  - Con más de dos repeticiones, la coincidencia se calcula por pares consecutivos.
+- **`make eval` con servicios reales (#95):** tras fusionar #95, una corrida en el Mac de MJ con el pliego sintético
+  (`PROCESO=SINT-HUMO-001`, 2 repeticiones). Comprueba que no quedan la base, la colección, el bucket ni el permiso de
+  MariaDB. Autorizada por MJ (17-dic). `make humo` ya pasó con #95.
 - **Lote 2 (#94 y #96), a la vista del close:**
   - `design.md` de `interfaz-administracion` (respuesta 4): las respuestas fijas están en
     `frontend/src/aceptacion/fixtures/`, no en `frontend/src/api/fixtures/`. `design.md` de `interfaz-empresa`
