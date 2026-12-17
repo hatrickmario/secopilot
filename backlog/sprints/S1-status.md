@@ -4,8 +4,8 @@ Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
 Actualizado: 2026-12-17, 23:50 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: lotes 2 y 3 fusionados (#94, #96, #99, #100 y #95). Lote 3: una corrida de `make eval` en el Mac de
-MJ. Pendiente de MJ: decidir si se abre el arreglo del deadlock de la cola (G2, ver «Pendiente para el close»). El
+Próxima acción: lotes 2 y 3 fusionados (#94, #96, #99, #100 y #95); `make eval` ya pasó en el Mac de MJ. Pendiente
+de MJ: decidir si se abre el arreglo del deadlock de la cola (G2, ver «Pendiente para el close»). El
 close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
@@ -31,7 +31,7 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | merged | #76, #89 | «Evaluación local» y spike del IDF con modelos reales en #89 |
 | 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | merged | #94 | Análisis de sus puntos en #94 (17-dic). `make e2e-navegador` lo lanza un ingeniero |
 | 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | merged | #96 | Análisis de sus puntos en #96 (17-dic); el e2e de navegador usa #100 |
-| 3 | 1 | S1-14 · EBI-114 · Harness v0 | merged | #95 | Puntos aprobados por MJ (17-dic). `make humo` pasó en su Mac; falta relanzar `make eval` |
+| 3 | 1 | S1-14 · EBI-114 · Harness v0 | merged | #95 | Puntos aprobados por MJ (17-dic). `make humo` y `make eval` pasaron en su Mac |
 
 Otros PR del sprint:
 
@@ -143,7 +143,8 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
   - Con más de dos repeticiones, la coincidencia se calcula por pares consecutivos.
 - **`make eval` con servicios reales (#95):** tras fusionar #95, una corrida en el Mac de MJ con el pliego sintético
   (`PROCESO=SINT-HUMO-001`, 2 repeticiones). Comprueba que no quedan la base, la colección, el bucket ni el permiso de
-  MariaDB. Autorizada por MJ (17-dic). `make humo` ya pasó con #95.
+  MariaDB. Autorizada por MJ (17-dic). `make humo` ya pasó con #95. **Hecha (17-dic):** pasó con 2 repeticiones y sin
+  residuos, salvo Qdrant, que no se comprobó. El coste sale vacío porque faltan los precios de Haiku 5.5.
 - **Lote 2 (#94 y #96), a la vista del close:**
   - `design.md` de `interfaz-administracion` (respuesta 4): las respuestas fijas están en
     `frontend/src/aceptacion/fixtures/`, no en `frontend/src/api/fixtures/`. `design.md` de `interfaz-empresa`
