@@ -2,10 +2,10 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-17, 23:45 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-17, 23:50 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: lote 2 cerrado: #94, #96, #99 y #100 fusionados. Pendiente de MJ: decidir si se abre el arreglo
-del deadlock de la cola (G2, ver «Pendiente para el close»). El lote 3 (S1-14) va en su hilo. El
+Próxima acción: lotes 2 y 3 fusionados (#94, #96, #99, #100 y #95). Lote 3: una corrida de `make eval` en el Mac de
+MJ. Pendiente de MJ: decidir si se abre el arreglo del deadlock de la cola (G2, ver «Pendiente para el close»). El
 close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
@@ -31,7 +31,7 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | merged | #76, #89 | «Evaluación local» y spike del IDF con modelos reales en #89 |
 | 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | merged | #94 | Análisis de sus puntos en #94 (17-dic). `make e2e-navegador` lo lanza un ingeniero |
 | 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | merged | #96 | Análisis de sus puntos en #96 (17-dic); el e2e de navegador usa #100 |
-| 3 | 1 | S1-14 · EBI-114 · Harness v0 | todo | — | Puede empezar: S1-04, S1-07 y S1-12b fusionadas |
+| 3 | 1 | S1-14 · EBI-114 · Harness v0 | merged | #95 | Puntos aprobados por MJ (17-dic). `make humo` pasó en su Mac; falta relanzar `make eval` |
 
 Otros PR del sprint:
 
@@ -112,6 +112,14 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
   versionan durante el run, no solo en el close, para que los dos ingenieros vean el mismo estado (ADR-007 v1.8,
   §8.3).
 
+- **PR #95 (MJ, 17-dic):** se aprueban las sugerencias del [análisis](https://github.com/hatrickmario/secopilot/pull/95#issuecomment-7823176570).
+  - El entorno propio usa un bucket por repetición. El prefijo de S3 puede llegar cuando `ConfigS3` pase a `Config`.
+  - Con `--api` la coincidencia queda «no medida».
+  - Con más de dos repeticiones, la coincidencia se mide por pares consecutivos. Comparar todos los pares queda para
+    S3-08.
+  - `--gold` exige `--tramo` (`bcd3a78`).
+  - La interfaz del harness pasa a `design.md` en el close.
+
 ## Pendiente de decidir
 
 - **El caso dudoso de S1-07 pasa la validación (#71).** Con el modelo real, el agente respalda el requisito sembrado de la
@@ -124,6 +132,18 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
 
 ## Pendiente para el close
 
+- **`design.md` de `harness-v0` (#95; MJ, 17-dic):**
+  - En la sección de las decisiones, «prefijo de almacenamiento» pasa a «bucket propio por repetición»
+    (`SECOPILOT_S3_BUCKET`).
+  - `## Public interface` recoge `Elemento`, `Par`, `Emparejamiento`, `Api`,
+    `ejecutar(argv, *, abrir_api, variables, hoy)` y el esquema JSON del informe, que hoy están en el docstring de
+    `test_harness_v0.py`.
+  - Con `--api` la coincidencia no se mide (`entorno_compartido`).
+  - `--gold` exige `--tramo`.
+  - Con más de dos repeticiones, la coincidencia se calcula por pares consecutivos.
+- **`make eval` con servicios reales (#95):** tras fusionar #95, una corrida en el Mac de MJ con el pliego sintético
+  (`PROCESO=SINT-HUMO-001`, 2 repeticiones). Comprueba que no quedan la base, la colección, el bucket ni el permiso de
+  MariaDB. Autorizada por MJ (17-dic). `make humo` ya pasó con #95.
 - **Lote 2 (#94 y #96), a la vista del close:**
   - `design.md` de `interfaz-administracion` (respuesta 4): las respuestas fijas están en
     `frontend/src/aceptacion/fixtures/`, no en `frontend/src/api/fixtures/`. `design.md` de `interfaz-empresa`
