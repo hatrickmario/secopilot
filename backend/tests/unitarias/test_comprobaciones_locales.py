@@ -418,3 +418,243 @@ def test_una_fila_que_cita_otra_inexistente_es_un_fallo(contenedor: Contenedor, 
     (resultado,) = comprobar(leer_filas(tabla), contexto)
 
     assert (resultado.estado, resultado.detalle) == ("falla", "la tabla no tiene la fila S9-99")
+
+
+# --- S1-09a y S1-11b (change `valorar-requisitos`, evaluación local del PR #76) -------------------------------------
+
+EMPRESA = "SINT-empresa"
+ENTORNO_EMPRESA = ENTORNO | {"SECOPILOT_CLAVE_SINT_A": "SINT-clave-a"}
+FILA_REPOSITORIO = (
+    f"| S1-09a-repositorio | S1-09a | empresa | {EMPRESA} | Cargar | 5 páginas leídas, 1 marcadas «requiere OCR» |\n"
+)
+FILA_VALORACION = "| S1-11b-valoracion | S1-11b | empresa | Los documentos de S1-09a-repositorio | Postular | - |\n"
+TEXTO_PLIEGO = "SINT certificado de existencia y representación legal. SINT experiencia en contratos de software"
+EXISTENCIA = {
+    "texto_literal": "SINT certificado de existencia y representación legal",
+    "pagina": 1,
+    "tipo": "habilitante",
+    "categoria": "documental",
+}
+EXPERIENCIA = {
+    "texto_literal": "SINT experiencia en contratos de software",
+    "pagina": 1,
+    "tipo": "habilitante",
+    "categoria": "experiencia",
+}
+
+
+@pytest.fixture
+def raiz_empresa(raiz: Path) -> Path:
+    carpeta = raiz / EMPRESA
+    carpeta.mkdir()
+    (carpeta / "SINT-b-experiencia.pdf").write_bytes(pliego_sint(paginas=3, texto="SINT B", paginas_sin_texto=[2]))
+    (carpeta / "SINT-a-existencia.pdf").write_bytes(pliego_sint(paginas=2, texto="SINT A"))
+    (carpeta / "notas.txt").write_text("no es un PDF", encoding="utf-8")
+    (raiz / RELATIVO).write_bytes(pliego_sint(texto=TEXTO_PLIEGO))
+    return raiz
+
+
+def _con_empresa(contenedor: Contenedor) -> Contenedor:
+    contenedor.crear_cuenta("SINT-A", "SINT-clave-a", "empresa", empresa_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    return contenedor
+
+
+def _comprobar_filas(contenedor: Contenedor, raiz: Path, filas: str) -> list[modulo.Resultado]:
+    contexto = Contexto(raiz, ENTORNO_EMPRESA, _fabrica_cliente(contenedor))
+    resultados = comprobar(leer_filas(TABLA + FILA_EXTRACCION + filas), contexto)
+    contexto.cerrar()
+    return resultados
+
+
+def test_los_documentos_de_otra_fila_son_su_archivo_aunque_esta_cite_a_una_tercera() -> None:
+    filas = leer_filas(
+        "| A | a | p | `carpeta/SINT` | o | e |\n"
+        "| B | b | p | El mismo pliego de A | o | e |\n"
+        "| C | c | p | Los documentos de B, con el embebedor real | o | e |\n"
+    )
+
+    assert modulo._con_archivo(filas[2], filas).archivo == "carpeta/SINT"
+
+
+def test_una_carpeta_da_sus_pdf_por_orden_de_nombre(raiz_empresa: Path) -> None:
+    contexto = Contexto(raiz_empresa, ENTORNO, lambda: httpx.Client())
+
+    assert [p.name for p in contexto.archivos(EMPRESA)] == ["SINT-a-existencia.pdf", "SINT-b-experiencia.pdf"]
+    assert [p.name for p in contexto.archivos(RELATIVO)] == ["SINT-pliego.pdf"]
+
+
+@pytest.mark.parametrize(
+    ("relativo", "mensaje"),
+    [
+        ("CO1.RPL.4734927/<por completar>", "la columna «Archivo» de la fila está por completar"),
+        ("vacia", "la carpeta de la fila no tiene ningún PDF"),
+        ("no-existe", "el archivo de la fila no existe bajo la carpeta indicada"),
+        ("..", "el archivo de la fila sale de la carpeta indicada"),
+    ],
+)
+def test_una_carpeta_por_completar_vacia_ausente_o_fuera_es_un_fallo(raiz: Path, relativo: str, mensaje: str) -> None:
+    (raiz / "vacia").mkdir()
+    contexto = Contexto(raiz, ENTORNO, lambda: httpx.Client())
+
+    with pytest.raises(ComprobacionFallida, match=mensaje):
+        contexto.archivos(relativo)
+
+
+def test_la_rutina_del_repositorio_cuenta_paginas_y_ocr_y_reconoce_lo_ya_cargado(
+    raiz_empresa: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    contenedor = _con_empresa(_con_modelo([], frozenset({"lectura", "indexacion"})))
+    worker(contenedor)
+
+    primera = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO)[-1]
+    segunda = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO)[-1]
+
+    assert primera.estado == "ok", primera.detalle
+    assert primera.detalle.startswith("2 documentos; 5 páginas leídas, 1 marcadas «requiere OCR»; ")
+    assert primera.detalle.endswith("; 0 ya estaban en el repositorio")
+    assert (segunda.estado, segunda.detalle.endswith("2 ya estaban en el repositorio")) == ("ok", True)
+
+
+def test_la_rutina_del_repositorio_falla_si_las_paginas_no_son_las_esperadas(
+    raiz_empresa: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    contenedor = _con_empresa(_con_modelo([], frozenset({"lectura", "indexacion"})))
+    worker(contenedor)
+    fila = FILA_REPOSITORIO.replace("5 páginas", "23 páginas").replace("1 marcadas", "2 marcadas")
+
+    resultado = _comprobar_filas(contenedor, raiz_empresa, fila)[-1]
+
+    assert resultado.estado == "falla"
+    assert resultado.detalle.startswith("se esperaban 23 páginas leídas, 2 marcadas: 2 documentos; 5 páginas leídas")
+
+
+def test_sin_indexacion_la_espera_del_repositorio_se_agota(raiz_empresa: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor = _con_empresa(_con_modelo([], frozenset({"lectura"})))
+
+    def solo_lee(_: float) -> None:
+        drenar(contenedor, etapas={"lectura"})
+        monkeypatch.setattr(modulo, "ESPERA_PROCESAMIENTO_S", 0.0)
+
+    monkeypatch.setattr(time, "sleep", solo_lee)
+
+    resultado = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO)[-1]
+
+    assert (resultado.estado, resultado.detalle) == (
+        "falla",
+        "los documentos no quedaron indexados al agotarse la espera",
+    )
+
+
+TODAS = frozenset({"lectura", "extraccion", "validacion", "indexacion", "valoracion"})
+
+
+def _con_pliego_valorable(extra: list[dict[str, Any]] | None = None) -> Contenedor:
+    respalda = {"respalda": True, "motivo": "SINT motivo"}
+    return _con_empresa(
+        _con_modelo([{"requisitos": [EXISTENCIA, EXPERIENCIA, *(extra or [])]}, respalda, respalda], TODAS)
+    )
+
+
+def test_la_rutina_de_valoracion_publica_postula_y_resume_los_dos_requisitos_sin_texto(
+    raiz_empresa: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    contenedor = _con_pliego_valorable()
+    worker(contenedor)
+
+    resultado = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO + FILA_VALORACION)[-1]
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert resultado.detalle.startswith("existencia (documental, p. 1): ")
+    assert "; experiencia (experiencia, p. 1): " in resultado.detalle
+    assert "cita de la evidencia verificada: no" in resultado.detalle
+    assert resultado.detalle.endswith(
+        "2 documentos vinculados; licitación publicada ahora; postulación confirmada ahora"
+    )
+    assert "SINT" not in resultado.detalle
+
+
+def test_repetir_la_valoracion_no_vuelve_a_publicar_ni_a_confirmar(
+    raiz_empresa: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    contenedor = _con_pliego_valorable()
+    worker(contenedor)
+    _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO + FILA_VALORACION)
+
+    resultados = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO + FILA_VALORACION)
+
+    assert {r.fila.id: r.estado for r in resultados} == {
+        "S1-04-sha": "ok",
+        "S1-05-lectura": "sin rutina",
+        "S1-06-extraccion": "ok",
+        "S1-09a-repositorio": "ok",
+        "S1-11b-valoracion": "ok",
+    }
+    assert "ya estaba adjunto (licitación publicada)" in resultados[0].detalle
+    assert resultados[-1].detalle.endswith("licitación ya estaba publicada; la postulación ya estaba enviada")
+
+
+def test_sin_requisito_de_existencia_la_valoracion_lo_dice(
+    raiz_empresa: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    sin_existencia = {**EXISTENCIA, "texto_literal": "SINT certificado de existencia"}
+    respalda = {"respalda": True, "motivo": "SINT motivo"}
+    contenedor = _con_empresa(_con_modelo([{"requisitos": [sin_existencia, EXPERIENCIA]}, respalda, respalda], TODAS))
+    worker(contenedor)
+
+    resultado = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO + FILA_VALORACION)[-1]
+
+    assert (resultado.estado, resultado.detalle) == (
+        "falla",
+        "la licitación no tiene un requisito de existencia y representación legal",
+    )
+
+
+def test_sin_requisito_de_experiencia_la_valoracion_lo_dice(
+    raiz_empresa: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    sin_experiencia = {**EXPERIENCIA, "categoria": "tecnica"}
+    respalda = {"respalda": True, "motivo": "SINT motivo"}
+    contenedor = _con_empresa(_con_modelo([{"requisitos": [EXISTENCIA, sin_experiencia]}, respalda, respalda], TODAS))
+    worker(contenedor)
+
+    resultado = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO + FILA_VALORACION)[-1]
+
+    assert (resultado.estado, resultado.detalle) == (
+        "falla",
+        "la licitación no tiene un requisito de la categoría experiencia",
+    )
+
+
+def test_la_valoracion_sin_la_fila_del_pliego_es_un_fallo(contenedor: Contenedor, raiz_empresa: Path) -> None:
+    contexto = Contexto(raiz_empresa, ENTORNO_EMPRESA, _fabrica_cliente(contenedor))
+
+    resultados = comprobar(leer_filas(FILA_REPOSITORIO + FILA_VALORACION), contexto)
+
+    assert (resultados[-1].estado, resultados[-1].detalle) == ("falla", "la tabla no tiene la fila S1-06-extraccion")
+
+
+def test_si_el_analisis_no_termina_la_espera_de_resultados_se_agota(
+    raiz_empresa: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contenedor = _con_pliego_valorable()
+    sin_valorar = set(TODAS - {"valoracion"})
+
+    def sin_valoracion(_: float) -> None:
+        drenar(contenedor, etapas=sin_valorar)
+
+    monkeypatch.setattr(time, "sleep", sin_valoracion)
+    monkeypatch.setattr(modulo, "_esperar_resultados", _sin_espera(modulo._esperar_resultados, monkeypatch))
+
+    resultado = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO + FILA_VALORACION)[-1]
+
+    assert (resultado.estado, resultado.detalle) == ("falla", "el análisis no terminó al agotarse la espera")
+
+
+def _sin_espera(original: Callable[..., Any], monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
+    """La espera de resultados con el límite ya agotado; las esperas anteriores conservan el suyo."""
+
+    def envuelta(*argumentos: Any) -> Any:
+        monkeypatch.setattr(modulo, "ESPERA_PROCESAMIENTO_S", 0.0)
+        return original(*argumentos)
+
+    return envuelta
