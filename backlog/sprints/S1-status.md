@@ -2,10 +2,10 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-17, 14:10 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-17, 18:30 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: S1-06 a S1-11a están fusionadas (#69 a #74). Quedan #76 (S1-11b) y #85 (corrección de S1-06), los dos
-HITL-4: «Evaluación local» y `hitl-approved`. Los lotes 2 (S1-13a) y 3 (S1-14) ya pueden empezar.
+Próxima acción: el lote 1 está cerrado (#54 a #89 fusionados, sin PR abiertos). Pueden empezar el lote 2 (S1-13a y
+después S1-13b) y el lote 3 (S1-14), en paralelo. El close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
 
@@ -27,9 +27,9 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 12 | S1-09b · EBI-131 · Indexar el repositorio | merged | #70 | — |
 | 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | merged | #73 | Revisión de sus puntos en #73 |
 | 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | merged | #74 | Revisión de sus puntos en #74; sigue en EBI-142 (Sprint 2) |
-| 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | en revisión | #76 | Base `master`, borrador. HITL-4: «Evaluación local» y `hitl-approved`. Grabaciones hechas |
+| 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | merged | #76, #89 | «Evaluación local» y spike del IDF con modelos reales en #89 |
 | 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | todo | — | Puede empezar: S1-08 fusionada |
-| 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | todo | — | Empieza con S1-11b fusionada |
+| 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | todo | — | Después de S1-13a, en el mismo lote. S1-11b ya está fusionada |
 | 3 | 1 | S1-14 · EBI-114 · Harness v0 | todo | — | Puede empezar: S1-04, S1-07 y S1-12b fusionadas |
 
 Otros PR del sprint:
@@ -38,22 +38,16 @@ Otros PR del sprint:
 |---|---|---|
 | #60 | `factory/humo-import-pliego`: `tools/humo.py` importa la fábrica de PDF sin `type: ignore` | merged (devolvió G0 a verde en #59) |
 | #62 | `factory/estado-sprint-en-repo`: estado del sprint versionado en el repo | merged |
-| #75 | `factory/estado-s1-lote-1-pr-encadenados`: este estado | en revisión |
-| #85 | EBI-138: una página rechazada por el modelo no descarta las demás (corrige S1-06) | borrador, encima de #76; HITL-4 |
+| #75 | `factory/estado-s1-lote-1-pr-encadenados`: estado tras la cadena #69 a #74 | merged |
+| #85 | EBI-138: una página rechazada por el modelo no descarta las demás (corrige S1-06). Pasó al Sprint 1 con 2 puntos | merged (evaluación local de MJ, `hitl-approved` de Fabián) |
+| #89 | `factory/spike-idf-modelos-reales`: evaluación local de S1-11b y spike del IDF con modelos reales | merged |
 
 ## PR encadenados
 
-La cadena de S1-06 a S1-11a se fusionó el 17-dic: #69 y #71 (Fabián), #72, #73 y #74 (MJ). Al fusionar cada uno se
-cambió la base del siguiente a `master`. Quedan dos:
+La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85 y #89 (MJ). No queda ningún PR abierto.
 
-| PR | Historia | Base |
-|---|---|---|
-| #76 | S1-11b | `master` |
-| #85 | EBI-138 (corrige S1-06) | rama de #76 |
-
-- **Al fusionar #76, cambia la base de #85 a `master`.**
-- **Migraciones.** En `master`: `0008_fragmentos` (#70), `0009` (S1-06), `0010` (S1-07), `0011` (S1-08), `0012` (S1-10)
-  y `0013` (S1-11a). Quien aplicara en local las de las ramas con la numeración anterior debe recrear la base.
+- **Migraciones.** En `master`, de `0008_fragmentos` (#70) a `0014_paginas_sin_extraer` (#85). Quien aplicara en local
+  las de las ramas con la numeración anterior debe recrear la base.
 - La rama `factory/integracion-s1-08-s1-09b` ya no hace falta: se puede borrar.
 
 ## Por qué se detuvo el lote 1 en S1-04
@@ -80,6 +74,11 @@ cambió la base del siguiente a `master`. Quedan dos:
   [EBI-141](https://linear.app/ebis-lab/issue/EBI-141) (carrera entre publicar y adjuntar o decidir; una publicada
   nunca reescribe sus requisitos) y [EBI-142](https://linear.app/ebis-lab/issue/EBI-142) (quitar una evidencia
   ilegible para poder confirmar). Los dos ingenieros pueden revisar PR.
+- **PR #76 y #89 (MJ, 17-dic):** el IDF compartido se mide con datos sintéticos (opción A). Con bge-m3, el reranker y
+  Qdrant real cumple el criterio de salida (`spikes/idf/README.md`), con poco margen (iguales@6 = 0,905): la colección
+  compartida se queda. La tarea 1.6 (e2e) de `valorar-requisitos` sale de la historia: la cubre `interfaz-empresa`.
+- **PR #85 (MJ, 17-dic):** una página rechazada por el modelo queda en `paginas_sin_extraer` y se guardan las demás. Se
+  sigue pudiendo publicar con páginas sin extraer; el aviso va en la historia de interfaz.
 - **Grabaciones (MJ, 16-dic):** MJ autorizó que un agente lanzara `make grabar` para las pruebas de S1-06, S1-07 y
   S1-11b. La autorización no cubre otras historias.
 - **Escritura del resultado de una etapa (MJ, 15-dic):** la etapa devuelve el resultado y `cerrar` lo escribe en la
@@ -120,6 +119,12 @@ cambió la base del siguiente a `master`. Quedan dos:
      `config.py`.
 
 ## Pendiente para el close
+
+- **`design.md` de #76 y #85 (MJ, 17-dic; comentarios en EBI-115):** en `valorar-requisitos`, los alias `E1` a `E6`, el
+  desempate por documento, página y texto, y los estados sin cita. En `extraer-requisitos`, la respuesta 6 (la
+  extracción deja de ser atómica ante un rechazo) y su escenario en la spec.
+- **Riesgo aceptado (MJ, #76):** las instrucciones escondidas en un documento de la empresa se resuelven en la v2 del
+  prompt de valoración.
 
 - **`design.md` de los PR #72 a #74 (MJ, 17-dic; comentarios en EBI-115):** `publicar-licitacion`, respuesta 3 con
   `sin_documentos_vigentes`; `abrir-postulacion`, formas de respuesta de `PUT …/evidencias` y `GET /postulaciones`;
