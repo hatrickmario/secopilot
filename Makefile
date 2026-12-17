@@ -152,11 +152,14 @@ eval:
 		$(if $(GOLD),--gold "$(GOLD)") $(if $(TRAMO),--tramo "$(TRAMO)") --repeticiones $(REPETICIONES) \
 		--salida ../eval/corridas
 
-# Pruebas de la interfaz con Vitest (S1-13a, P5). FRONTEND_JUNIT=<ruta> deja el JUnit para el check trace.
+# Interfaz (S1-13a, P5): tipos con tsc, build de Vite y pruebas con Vitest, que no comprueba tipos.
+# La CI lo lanza en el check trace. FRONTEND_JUNIT=<ruta> deja el JUnit de Vitest para trace.
 FRONTEND_JUNIT ?=
 frontend-test:
 	@test -f frontend/package-lock.json || { echo "ERROR: frontend/ aún no tiene proyecto; llega con S1-13a"; exit 1; }
 	cd frontend && npm ci --no-audit --no-fund
+	cd frontend && npx tsc --noEmit
+	cd frontend && npx vite build
 	cd frontend && npx vitest run $(if $(FRONTEND_JUNIT),--reporter=default --reporter=junit --outputFile.junit=$(FRONTEND_JUNIT))
 
 # e2e de navegador con Playwright (S1-13a y S1-13b) contra la API y el worker en local. Fuera de la CI (P5).
