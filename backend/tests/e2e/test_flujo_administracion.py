@@ -46,7 +46,7 @@ def _esperar_fin(cliente: httpx.Client, licitacion_id: str) -> dict[str, Any]:
 
 
 def test_flujo_de_administracion_de_punta_a_punta(aplicacion: Aplicacion) -> None:
-    with httpx.Client(base_url=aplicacion.url, timeout=30) as cliente:
+    with httpx.Client(base_url=aplicacion.url, headers=CSRF, timeout=30) as cliente:
         assert cliente.get("/api/v1/licitaciones").status_code == 401
 
         sesion = cliente.post("/api/v1/sesion", json={"usuario": "admin", "clave": aplicacion.claves["admin"]})
