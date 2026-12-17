@@ -226,7 +226,7 @@ def listar_bloques_de_documento(
         {
             200: {
                 "description": "Los bytes del original, tal cual se subieron",
-                "content": {"application/octet-stream": BINARIO, "application/json": BINARIO},
+                "content": {"application/octet-stream": BINARIO},
             },
             404: respuesta_problema("La licitación o el documento no existen"),
         }
