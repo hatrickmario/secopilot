@@ -132,7 +132,9 @@ def test_flujo_de_empresa_de_punta_a_punta(aplicacion: Aplicacion) -> None:
                 assert resultado["explicacion"], resultado
                 assert resultado["cita_evidencia"]["pagina"] >= 1, resultado
             else:
+                # Solo se admite la falta de grabación (ver el docstring); cualquier otro fallo del valorador es un error.
+                # TODO(HITL-4): grabar la valoración de este recorrido y exigir estados exactos.
                 assert resultado["estado"] == "no_analizado", resultado
-                assert resultado["motivo"], resultado
+                assert "grabacion_faltante" in (resultado["motivo"] or ""), resultado
 
         assert cliente.post(f"{ruta}/confirmar").status_code == 409

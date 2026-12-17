@@ -19,8 +19,16 @@ describe("etiqueta", () => {
 
 describe("etiquetaCumplimiento", () => {
   it("usa la etiqueta del PRD y «En análisis» sin valoración", () => {
-    expect(etiquetaCumplimiento("sin_evidencia")).toBe("Sin evidencia");
-    expect(etiquetaCumplimiento("no_cumple")).toBe("No cumple");
+    const esperadas = {
+      cumple: "Cumple",
+      no_cumple: "No cumple",
+      insuficiente: "Insuficiente",
+      sin_evidencia: "Sin evidencia",
+      incierto: "Incierto",
+      no_analizado: "No analizado",
+    };
+    for (const [valor, texto] of Object.entries(esperadas)) expect(etiquetaCumplimiento(valor)).toBe(texto);
     expect(etiquetaCumplimiento(null)).toBe("En análisis");
+    expect(etiqueta("enviada")).toBe("Enviada");
   });
 });
