@@ -11,7 +11,7 @@ from secopilot.dominio.licitaciones import en_utc
 
 
 class RequisitosPorEstado(BaseModel):
-    """Cuántos requisitos dejó la validación por agente en cada estado de revisión."""
+    """Cuántos requisitos dejó la etapa `validacion` en cada estado de revisión."""
 
     validado_automaticamente: int
     pendiente_revision: int
@@ -27,7 +27,8 @@ class EtapaEjecucion(BaseModel):
     fallidos: int
     por_estado: RequisitosPorEstado | None = Field(
         default=None,
-        description="Solo en `validacion`: lo que decidió el agente. No cambia con la revisión posterior de una persona.",
+        description="Solo en `validacion`: en qué estado dejó la etapa cada requisito. Una validación fallida cuenta como "
+        "`pendiente_revision`. No cambia con la revisión posterior de una persona.",
     )
 
 
