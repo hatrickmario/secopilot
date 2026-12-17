@@ -223,17 +223,19 @@ def test_cada_descarte_deja_un_evento_sin_texto() -> None:
     ]
 
 
-def test_una_empresa_solo_ve_los_requisitos_de_licitaciones_publicadas_y_se_filtran_y_paginan() -> None:
+def test_una_empresa_no_ve_lo_que_no_esta_validado_y_los_requisitos_se_filtran_y_paginan() -> None:
     otra = "SINT El proponente debe aportar la oferta."
     contenedor = _contenedor(_salida(_propuesta(), _propuesta(otra)), _salida(_propuesta()))
-    publicada, borrador = _licitacion(contenedor, EstadoLicitacion.publicada), _licitacion(contenedor)
+    publicada, borrador = _licitacion(contenedor), _licitacion(contenedor)
     documento_id = _adjuntar(contenedor, publicada, pliego_sint(1, f"{LINEA}\n{otra}"))
     _adjuntar(contenedor, borrador, pliego_sint(1, LINEA))
     drenar(contenedor)
+    contenedor.licitaciones.publicar(publicada, owner_id=OWNER_ADMINISTRACION, publicada_en=AHORA)
 
     assert listar_requisitos(contenedor, Perfil.EMPRESA, borrador, limite=50) is None
     assert listar_requisitos(contenedor, Perfil.ADMINISTRACION, uuid4(), limite=50) is None
-    visibles = listar_requisitos(contenedor, Perfil.EMPRESA, publicada, limite=1, desplazamiento=1)
+    assert listar_requisitos(contenedor, Perfil.EMPRESA, publicada, limite=50) == ([], 0)
+    visibles = listar_requisitos(contenedor, Perfil.ADMINISTRACION, publicada, limite=1, desplazamiento=1)
     assert visibles is not None
     assert ([(x.requisito.texto_literal, x.documento_nombre) for x in visibles[0]], visibles[1]) == (
         [(otra, "SINT-a.pdf")],

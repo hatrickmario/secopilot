@@ -35,16 +35,12 @@ from secopilot.dominio.trabajos import (
 )
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.ejecuciones import abrir_ejecucion
-from secopilot.servicios.licitaciones import obtener_licitacion
+from secopilot.servicios.licitaciones import LicitacionInexistente, exigir_borrador, obtener_licitacion
 
 registro = logging.getLogger(__name__)
 
 MB = 1024 * 1024
 TROZO = 1024 * 1024
-
-
-class LicitacionInexistente(Exception):
-    """La licitación no existe, o no es de quien la pide."""
 
 
 @dataclass(frozen=True)
@@ -111,9 +107,10 @@ def adjuntar(
 
     Orden por archivo: formato, tamaño y firma (sin leer más de la ventana de la firma), huella y duplicado, objeto,
     fila y trabajo `lectura`. Si el encolado falla se borran la fila y el objeto y sale el error original. Un duplicado
-    al que le falta el trabajo `lectura` lo recupera. `LicitacionInexistente` si la licitación no es de `owner_id`.
+    al que le falta el trabajo `lectura` lo recupera. `LicitacionInexistente` si la licitación no es de `owner_id` y `LicitacionPublicada` si ya no es un
+    borrador.
     """
-    _exigir_licitacion(contenedor, licitacion_id, owner_id)
+    exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
     umbrales = contenedor.umbrales
     guardados: list[DocumentoConEstado] = []
     rechazados: list[RechazoArchivo] = []

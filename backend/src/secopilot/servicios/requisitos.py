@@ -1,13 +1,29 @@
-"""Consulta de los requisitos extraídos de una licitación (FR-07, FR-08). Los escribe la etapa `extraccion`."""
+"""Consulta y revisión de los requisitos de una licitación (FR-07 a FR-09, FR-20). Los escribe la etapa `extraccion`."""
 
 from dataclasses import dataclass
 from uuid import UUID
 
-from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, Perfil
-from secopilot.dominio.requisitos import EstadoRevision, Requisito
+from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
+from secopilot.dominio.licitaciones import en_utc
+from secopilot.dominio.requisitos import (
+    ESTADOS_ACTIVOS,
+    Decision,
+    DecisionExistente,
+    EstadoRevision,
+    Requisito,
+    esta_pendiente,
+    para_empresa,
+)
 from secopilot.servicios.contenedor import Contenedor
-from secopilot.servicios.documentos import LicitacionInexistente
-from secopilot.servicios.licitaciones import obtener_licitacion
+from secopilot.servicios.licitaciones import LicitacionInexistente, exigir_borrador, obtener_licitacion
+
+
+class RequisitoInexistente(Exception):
+    """La licitación no tiene ese requisito."""
+
+
+class TransicionNoValida(Exception):
+    """El requisito no está pendiente de revisión: ya se validó o ya tiene una decisión."""
 
 
 @dataclass(frozen=True)
@@ -29,10 +45,15 @@ def _con_documento(
 def obtener_requisito(
     contenedor: Contenedor, perfil: Perfil, licitacion_id: UUID, requisito_id: UUID
 ) -> RequisitoConDocumento | None:
-    """El requisito de esa licitación, o `None`. `LicitacionInexistente` si el perfil no puede ver la licitación."""
+    """El requisito de esa licitación, o `None`. `LicitacionInexistente` si el perfil no puede ver la licitación.
+
+    Para una empresa, un requisito que no está activo no existe.
+    """
     if obtener_licitacion(contenedor, perfil, licitacion_id) is None:
         raise LicitacionInexistente(licitacion_id)
     requisito = contenedor.requisitos.obtener(requisito_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    if requisito is not None and perfil is Perfil.EMPRESA:
+        requisito = para_empresa(requisito) if requisito.estado_revision in ESTADOS_ACTIVOS else None
     return next(iter(_con_documento(contenedor, licitacion_id, [requisito] if requisito is not None else [])), None)
 
 
@@ -48,17 +69,77 @@ def listar_requisitos(
 ) -> tuple[list[RequisitoConDocumento], int] | None:
     """Los requisitos de la licitación (de un documento o en un estado de revisión, si se pide) y su total.
 
-    `None` si la licitación no existe. Una empresa solo ve las publicadas (`CatalogoPublicado`); los requisitos son
-    siempre de administración.
+    `None` si la licitación no existe. Una empresa solo ve las publicadas (`CatalogoPublicado`), y de ellas los
+    requisitos activos (`ESTADOS_ACTIVOS`) sin lo interno de administración.
     """
     if obtener_licitacion(contenedor, perfil, licitacion_id) is None:
         return None
+    estados = None if estado_revision is None else {estado_revision}
+    if perfil is Perfil.EMPRESA:
+        estados = set(ESTADOS_ACTIVOS) & (estados if estados is not None else set(ESTADOS_ACTIVOS))
     requisitos, total = contenedor.requisitos.listar(
         licitacion_id,
         owner_id=OWNER_ADMINISTRACION,
         documento_id=documento_id,
-        estado_revision=estado_revision,
+        estados=estados,
         limite=limite,
         desplazamiento=desplazamiento,
     )
+    if perfil is Perfil.EMPRESA:
+        requisitos = [para_empresa(r) for r in requisitos]
     return _con_documento(contenedor, licitacion_id, requisitos), total
+
+
+def _decision(
+    contenedor: Contenedor, licitacion_id: UUID, requisito: Requisito, cuenta_id: UUID, motivo_descarte: str | None
+) -> Decision:
+    return Decision(
+        licitacion_id=licitacion_id,
+        huella=requisito.huella,
+        estado=EstadoRevision.confirmado if motivo_descarte is None else EstadoRevision.descartado,
+        motivo_descarte=motivo_descarte,
+        decidido_por=cuenta_id,
+        decidido_en=en_utc(contenedor.reloj()),
+    )
+
+
+def resolver_requisito(
+    contenedor: Contenedor,
+    licitacion_id: UUID,
+    requisito_id: UUID,
+    *,
+    owner_id: OwnerId,
+    cuenta_id: UUID,
+    motivo_descarte: str | None = None,
+) -> RequisitoConDocumento:
+    """Confirma un requisito pendiente o, con `motivo_descarte`, lo descarta; la decisión queda a nombre de la cuenta.
+
+    `LicitacionInexistente`, `LicitacionPublicada`, `RequisitoInexistente` o `TransicionNoValida` si no se puede.
+    """
+    exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
+    requisito = contenedor.requisitos.obtener(requisito_id, ambito_id=licitacion_id, owner_id=owner_id)
+    if requisito is None:
+        raise RequisitoInexistente(requisito_id)
+    if not esta_pendiente(requisito):
+        raise TransicionNoValida(requisito_id)
+    decision = _decision(contenedor, licitacion_id, requisito, cuenta_id, motivo_descarte)
+    try:
+        contenedor.requisitos.decidir([decision], owner_id=owner_id)
+    except DecisionExistente:  # otra petición decidió entre la consulta y la escritura
+        raise TransicionNoValida(requisito_id) from None
+    decidido = obtener_requisito(contenedor, Perfil.ADMINISTRACION, licitacion_id, requisito_id)
+    if decidido is None:  # su documento se retiró mientras tanto
+        raise RequisitoInexistente(requisito_id)
+    return decidido
+
+
+def confirmar_pendientes(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: OwnerId, cuenta_id: UUID) -> int:
+    """Confirma todos los pendientes y devuelve cuántos. `TransicionNoValida` si otra petición decidió alguno a la vez."""
+    exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
+    pendientes = contenedor.requisitos.pendientes(licitacion_id, owner_id=owner_id)
+    decisiones = [_decision(contenedor, licitacion_id, r, cuenta_id, None) for r in pendientes]
+    try:
+        contenedor.requisitos.decidir(decisiones, owner_id=owner_id)
+    except DecisionExistente:
+        raise TransicionNoValida(licitacion_id) from None
+    return len(decisiones)

@@ -7,13 +7,12 @@ from uuid import UUID, uuid4
 import pytest
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, Perfil
-from secopilot.dominio.licitaciones import EstadoLicitacion
-from secopilot.dominio.requisitos import EstadoRevision, Requisito
+from secopilot.dominio.requisitos import EstadoRevision, Requisito, para_empresa
 from secopilot.dominio.trabajos import Ambito, EstadoDocumento, EstadoTrabajo, Etapa
 from secopilot.ia.modelo import ClienteSimulado, ClienteValidado
 from secopilot.servicios.contenedor import Contenedor
-from secopilot.servicios.documentos import LicitacionInexistente
 from secopilot.servicios.ejecuciones import consultar_ejecucion, ultima_ejecucion_id
+from secopilot.servicios.licitaciones import LicitacionInexistente
 from secopilot.servicios.requisitos import obtener_requisito
 from secopilot.trabajos import cola
 from secopilot.trabajos.worker import drenar
@@ -21,6 +20,7 @@ from tests.fabricas.pdf import pliego_sint
 from tests.rutas import RAIZ
 from tests.unitarias.test_almacen_trabajos_memoria import Reloj
 from tests.unitarias.test_extraccion_servicio import (
+    AHORA,
     LINEA,
     _adjuntar,
     _documento,
@@ -43,8 +43,8 @@ def _contenedor(*respuestas: str | dict[str, Any], **extra: Any) -> Contenedor:
     return Contenedor.en_memoria(etapas={"lectura", "extraccion", "validacion"}, cliente_modelo=cliente, **extra)
 
 
-def _preparar(contenedor: Contenedor, estado: EstadoLicitacion = EstadoLicitacion.borrador) -> tuple[UUID, UUID]:
-    licitacion_id = _licitacion(contenedor, estado)
+def _preparar(contenedor: Contenedor) -> tuple[UUID, UUID]:
+    licitacion_id = _licitacion(contenedor)
     return licitacion_id, _adjuntar(contenedor, licitacion_id, pliego_sint(1, f"{LINEA}\n{OTRA}"))
 
 
@@ -174,13 +174,14 @@ def test_un_documento_retirado_no_gasta_llamadas_ni_deja_requisitos_a_la_vista()
 def test_el_detalle_respeta_quien_puede_ver_la_licitacion() -> None:
     contenedor = _contenedor(_salida(_propuesta()), _salida(_propuesta()), SI, SI)
     borrador, _ = _preparar(contenedor)
-    publicada, _ = _preparar(contenedor, EstadoLicitacion.publicada)
+    publicada, _ = _preparar(contenedor)
     drenar(contenedor)
+    contenedor.licitaciones.publicar(publicada, owner_id=OWNER_ADMINISTRACION, publicada_en=AHORA)
     del_borrador, de_la_publicada = _unico(contenedor, borrador), _unico(contenedor, publicada)
 
     visible = obtener_requisito(contenedor, Perfil.EMPRESA, publicada, de_la_publicada.id)
     assert visible is not None
-    assert (visible.requisito, visible.documento_nombre) == (de_la_publicada, "SINT-a.pdf")
+    assert (visible.requisito, visible.documento_nombre) == (para_empresa(de_la_publicada), "SINT-a.pdf")
     assert obtener_requisito(contenedor, Perfil.EMPRESA, publicada, del_borrador.id) is None
     assert obtener_requisito(contenedor, Perfil.ADMINISTRACION, publicada, uuid4()) is None
     with pytest.raises(LicitacionInexistente):

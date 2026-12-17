@@ -3,10 +3,14 @@
 import importlib
 import pkgutil
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import DateTime, Engine, create_engine
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 import secopilot.persistencia as _paquete
+
+# MariaDB redondea `DATETIME` a segundos si no se pide precisión: el orden de reclamo y el latido necesitan microsegundos.
+HORA = DateTime().with_variant(mysql.DATETIME(fsp=6), "mariadb")
 
 
 class Base(DeclarativeBase):

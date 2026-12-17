@@ -16,8 +16,16 @@ from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, 
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente, exigir_clave_propia
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
-from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente
-from secopilot.dominio.requisitos import EstadoRevision, Requisito, ResultadoExtraccion
+from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente, en_utc
+from secopilot.dominio.requisitos import (
+    Decision,
+    DecisionExistente,
+    EstadoRevision,
+    Requisito,
+    ResultadoExtraccion,
+    con_decision,
+    esta_pendiente,
+)
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
@@ -137,6 +145,7 @@ class RequisitoRepositorioMemoria:
     def __init__(self) -> None:
         self._cerrojo = threading.RLock()
         self._extracciones: dict[UUID, ResultadoExtraccion] = {}  # por documento
+        self._decisiones: dict[tuple[UUID, str], Decision] = {}  # por licitación y huella
         # Lo asigna el `Contenedor`: al retirar un documento dejan de verse sus requisitos, como con el borrado en cascada.
         self.documentos: DocumentoRepositorioMemoria | None = None
 
@@ -162,8 +171,23 @@ class RequisitoRepositorioMemoria:
                 self._extracciones[documento_id] = replace(x, requisitos=requisitos)
 
     def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None:
-        propios = (r for x in self._propias(ambito_id, owner_id) for r in x.requisitos)
-        return next((r for r in propios if r.id == requisito_id), None)
+        return next((r for r in self._decididos(ambito_id, owner_id) if r.id == requisito_id), None)
+
+    def _decididos(self, ambito_id: UUID, owner_id: OwnerId) -> list[Requisito]:
+        """Los requisitos de la licitación con su decisión unida."""
+        propios = [r for x in self._propias(ambito_id, owner_id) for r in x.requisitos]
+        with self._cerrojo:
+            return [con_decision(r, self._decisiones.get((ambito_id, r.huella))) for r in propios]
+
+    def pendientes(self, ambito_id: UUID, *, owner_id: OwnerId) -> list[Requisito]:
+        return [r for r in self._decididos(ambito_id, owner_id) if esta_pendiente(r)]
+
+    def decidir(self, decisiones: Sequence[Decision], *, owner_id: OwnerId) -> None:
+        nuevas = {(d.licitacion_id, d.huella): d for d in decisiones}
+        with self._cerrojo:
+            if nuevas.keys() & self._decisiones.keys():
+                raise DecisionExistente
+            self._decisiones.update(nuevas)
 
     def recuento_validacion(
         self, requisito_ids: Collection[UUID], *, ambito_id: UUID, owner_id: OwnerId
@@ -184,16 +208,15 @@ class RequisitoRepositorioMemoria:
         *,
         owner_id: OwnerId,
         documento_id: UUID | None = None,
-        estado_revision: EstadoRevision | None = None,
+        estados: Collection[EstadoRevision] | None = None,
         limite: int,
         desplazamiento: int = 0,
     ) -> tuple[list[Requisito], int]:
         coinciden = [
             r
-            for x in self._propias(ambito_id, owner_id)
-            if documento_id is None or x.documento_id == documento_id
-            for r in x.requisitos
-            if estado_revision is None or r.estado_revision is estado_revision
+            for r in self._decididos(ambito_id, owner_id)
+            if (documento_id is None or r.documento_id == documento_id)
+            and (estados is None or r.estado_revision in estados)
         ]
         return coinciden[desplazamiento : desplazamiento + limite], len(coinciden)
 
@@ -399,6 +422,14 @@ class LicitacionRepositorioMemoria:
         self, codigo: str, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None
     ) -> Licitacion | None:
         return next((x for x in self.listar(owner_id=owner_id, estado=estado) if x.codigo == codigo), None)
+
+    def publicar(self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime) -> bool:
+        borrador = self.obtener(licitacion_id, owner_id=owner_id, estado=EstadoLicitacion.borrador)
+        if borrador is None:
+            return False
+        publicada = replace(borrador, estado=EstadoLicitacion.publicada, publicada_en=en_utc(publicada_en))
+        self._licitaciones[licitacion_id] = (owner_id, publicada)
+        return True
 
     def listar(self, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None) -> list[Licitacion]:
         propias = [x for dueno, x in self._licitaciones.values() if dueno == owner_id]

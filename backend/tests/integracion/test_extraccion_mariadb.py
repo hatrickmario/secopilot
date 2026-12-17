@@ -91,7 +91,9 @@ def test_drenar_guarda_los_requisitos_y_los_descartes(fabrica_cola: sessionmaker
 
     drenar(contenedor)
 
-    encontrados = listar_requisitos(contenedor, Perfil.EMPRESA, licitacion_id, documento_id=documento_id, limite=1)
+    encontrados = listar_requisitos(
+        contenedor, Perfil.ADMINISTRACION, licitacion_id, documento_id=documento_id, limite=1
+    )
     assert encontrados is not None
     (con_documento,), total = encontrados
     primero = con_documento.requisito

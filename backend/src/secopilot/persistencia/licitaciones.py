@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 from uuid import UUID
 
-from sqlalchemy import Index, Integer, Numeric, String, Text, Uuid, select
+from sqlalchemy import Index, Integer, Numeric, String, Text, Uuid, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
@@ -21,8 +21,7 @@ from secopilot.dominio.licitaciones import (
     normalizar_decimal,
 )
 from secopilot.dominio.trabajos import TipoPropietario
-from secopilot.persistencia.base import Base
-from secopilot.persistencia.trabajos import HORA
+from secopilot.persistencia.base import HORA, Base
 
 # Lo que lleva `@lectura_publicada`: una prueba de arquitectura comprueba que son métodos de `CatalogoPublicado` y
 # que ninguno recibe `owner_id`.
@@ -152,6 +151,20 @@ class LicitacionRepositorio:
         with self._fabrica() as sesion:
             filas = sesion.execute(consulta.order_by(LicitacionFila.creada_en, LicitacionFila.id)).scalars()
             return [a_licitacion(fila) for fila in filas]
+
+    def publicar(self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime) -> bool:
+        """Pasa el borrador a `publicada`; `False` si no es un borrador de ese propietario."""
+        with self._fabrica.begin() as sesion:
+            resultado = sesion.execute(
+                update(LicitacionFila)
+                .where(
+                    LicitacionFila.id == licitacion_id,
+                    LicitacionFila.owner_id == owner_id,
+                    LicitacionFila.estado == EstadoLicitacion.borrador.value,
+                )
+                .values(estado=EstadoLicitacion.publicada.value, publicada_en=_a_utc_sin_zona(publicada_en))
+            )
+            return int(resultado.rowcount) == 1  # type: ignore[attr-defined]
 
     def _una(self, condicion: Any, owner_id: OwnerId, estado: EstadoLicitacion | None) -> Licitacion | None:
         consulta = select(LicitacionFila).where(condicion, LicitacionFila.owner_id == owner_id)

@@ -3,7 +3,8 @@
 import hashlib
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from enum import StrEnum
 from typing import ClassVar
 from uuid import UUID
@@ -65,6 +66,56 @@ class Requisito:
     fragmento_citado: str
     estado_revision: EstadoRevision | None = None
     motivo_revision: str | None = None
+    # La decisión de administración, si la hay (`Decision`).
+    decidido_por: UUID | None = None
+    decidido_en: datetime | None = None
+    motivo_descarte: str | None = None
+
+
+@dataclass(frozen=True)
+class Decision:
+    """Lo que administración decidió sobre un requisito pendiente (FR-09, FR-20).
+
+    Se guarda por licitación y huella del requisito, para que sobreviva a una reextracción.
+    """
+
+    licitacion_id: UUID
+    huella: str
+    estado: EstadoRevision  # `confirmado` o `descartado`
+    motivo_descarte: str | None
+    decidido_por: UUID  # la cuenta
+    decidido_en: datetime
+
+
+class DecisionExistente(Exception):
+    """Alguno de esos requisitos ya tiene una decisión."""
+
+
+# Los requisitos que ve una empresa y que cuentan en una licitación publicada.
+ESTADOS_ACTIVOS = (EstadoRevision.validado_automaticamente, EstadoRevision.confirmado)
+
+
+def con_decision(requisito: Requisito, decision: Decision | None) -> Requisito:
+    """El requisito con la decisión de administración unida: su estado manda sobre el de la validación."""
+    if decision is None:
+        return requisito
+    return replace(
+        requisito,
+        estado_revision=decision.estado,
+        decidido_por=decision.decidido_por,
+        decidido_en=decision.decidido_en,
+        motivo_descarte=decision.motivo_descarte,
+    )
+
+
+def esta_pendiente(requisito: Requisito) -> bool:
+    """Sin validar todavía o `pendiente_revision`, y sin decisión."""
+    return requisito.estado_revision in (None, EstadoRevision.pendiente_revision)
+
+
+def para_empresa(requisito: Requisito) -> Requisito:
+    """El requisito sin lo que es interno de administración: quién decidió y los motivos."""
+    return replace(requisito, motivo_revision=None, decidido_por=None, motivo_descarte=None)
 
 
 @dataclass(frozen=True)

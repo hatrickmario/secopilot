@@ -20,6 +20,14 @@ from secopilot.persistencia.secop import FuenteNoDisponible
 from secopilot.servicios.contenedor import Contenedor
 
 
+class LicitacionInexistente(Exception):
+    """La licitación no existe, o no es de quien la pide."""
+
+
+class LicitacionPublicada(Exception):
+    """La licitación ya está publicada: es de solo lectura."""
+
+
 class ProcesoNoEncontrado(Exception):
     """La fuente no tiene filas para el código."""
 
@@ -82,6 +90,16 @@ def crear_borrador(
         assert existente is not None  # noqa: S101 - la excepción garantiza que existe
         return existente, False
     return licitacion, True
+
+
+def exigir_borrador(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: OwnerId) -> Licitacion:
+    """La licitación, si se puede modificar. `LicitacionInexistente` o `LicitacionPublicada` si no."""
+    licitacion = contenedor.licitaciones.obtener(licitacion_id, owner_id=owner_id)
+    if licitacion is None:
+        raise LicitacionInexistente(licitacion_id)
+    if licitacion.estado is EstadoLicitacion.publicada:
+        raise LicitacionPublicada(licitacion_id)
+    return licitacion
 
 
 def listar_licitaciones(contenedor: Contenedor, perfil: Perfil) -> list[Licitacion]:

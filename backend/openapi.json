@@ -146,6 +146,31 @@
         "title": "Causa",
         "type": "string"
       },
+      "CondicionPublicacion": {
+        "description": "Lo que falta para publicar, en el orden en que se informa.",
+        "enum": [
+          "sin_documentos_vigentes",
+          "documentos_en_proceso",
+          "requisitos_pendientes"
+        ],
+        "title": "CondicionPublicacion",
+        "type": "string"
+      },
+      "ConfirmarRequisito": {
+        "description": "El requisito pendiente es correcto.",
+        "properties": {
+          "accion": {
+            "const": "confirmar",
+            "title": "Accion",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accion"
+        ],
+        "title": "ConfirmarRequisito",
+        "type": "object"
+      },
       "CredencialesSesion": {
         "description": "Cuerpo de `POST /api/v1/sesion`.",
         "properties": {
@@ -194,6 +219,28 @@
           "empresa_id"
         ],
         "title": "Cuenta",
+        "type": "object"
+      },
+      "DescartarRequisito": {
+        "description": "El requisito pendiente no es un requisito; hay que decir por qué.",
+        "properties": {
+          "accion": {
+            "const": "descartar",
+            "title": "Accion",
+            "type": "string"
+          },
+          "motivo": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Motivo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accion",
+          "motivo"
+        ],
+        "title": "DescartarRequisito",
         "type": "object"
       },
       "Documento": {
@@ -972,6 +1019,20 @@
         "title": "NuevaLicitacion",
         "type": "object"
       },
+      "PendientesConfirmados": {
+        "description": "Cuántos requisitos pendientes se confirmaron.",
+        "properties": {
+          "confirmados": {
+            "title": "Confirmados",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirmados"
+        ],
+        "title": "PendientesConfirmados",
+        "type": "object"
+      },
       "Perfil": {
         "description": "Perfil de una cuenta: quien administra las licitaciones o una empresa que se postula.",
         "enum": [
@@ -984,6 +1045,21 @@
       "Problema": {
         "description": "Cuerpo de toda respuesta de error. `type` es `https://secopilot.local/problemas/<codigo>`.",
         "properties": {
+          "condiciones_incumplidas": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CondicionPublicacion"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en `publicacion-no-permitida`: lo que falta para publicar, en orden fijo.",
+            "title": "Condiciones Incumplidas"
+          },
           "detail": {
             "title": "Detail",
             "type": "string"
@@ -1040,6 +1116,32 @@
           "categoria": {
             "$ref": "#/components/schemas/CategoriaRequisito"
           },
+          "decidido_en": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cuándo se confirmó o descartó.",
+            "title": "Decidido En"
+          },
+          "decidido_por": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo para administración: la cuenta que confirmó o descartó el requisito.",
+            "title": "Decidido Por"
+          },
           "documento_id": {
             "format": "uuid",
             "title": "Documento Id",
@@ -1074,6 +1176,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "motivo_descarte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo para administración.",
+            "title": "Motivo Descarte"
           },
           "motivo_revision": {
             "anyOf": [
@@ -1642,6 +1756,16 @@
             },
             "description": "La licitación no existe"
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación ya está publicada (`licitacion-publicada`)"
+          },
           "413": {
             "content": {
               "application/problem+json": {
@@ -1962,9 +2086,91 @@
         "x-perfil": "administracion"
       }
     },
+    "/api/v1/licitaciones/{licitacion_id}/publicar": {
+      "post": {
+        "description": "Exige documentos, ninguno en proceso y ningún requisito pendiente. Publicada, es de solo lectura.\n\nDesde ese momento la ven las empresas. Un documento que no se pudo leer no impide publicar.",
+        "operationId": "publicar_api_v1_licitaciones__licitacion_id__publicar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Licitacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Falta algo para publicar (`publicacion-no-permitida`, con `condiciones_incumplidas`) o ya está publicada (`licitacion-publicada`)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Publicar una licitación",
+        "x-perfil": "administracion"
+      }
+    },
     "/api/v1/licitaciones/{licitacion_id}/requisitos": {
       "get": {
-        "description": "Las propuestas con cita verificada, por documento y orden de aparición.\n\nAdministración las lee siempre; una empresa, solo las de licitaciones publicadas. Un documento sin extraer, o cuya\nextracción falló, no aporta ninguna.",
+        "description": "Las propuestas con cita verificada, por documento y orden de aparición.\n\nAdministración las lee siempre; una empresa, solo las validadas o confirmadas de licitaciones publicadas, sin\nquién decidió ni los motivos. Un documento sin extraer, o cuya\nextracción falló, no aporta ninguna.",
         "operationId": "listar_api_v1_licitaciones__licitacion_id__requisitos_get",
         "parameters": [
           {
@@ -2094,6 +2300,88 @@
         "x-perfil": "cualquiera"
       }
     },
+    "/api/v1/licitaciones/{licitacion_id}/requisitos/confirmar-pendientes": {
+      "post": {
+        "description": "Confirma los pendientes; no toca los validados, los confirmados ni los descartados.",
+        "operationId": "confirmar_todos_api_v1_licitaciones__licitacion_id__requisitos_confirmar_pendientes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendientesConfirmados"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación está publicada (`licitacion-publicada`), u otra petición resolvió alguno a la vez (`transicion-no-valida`)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Confirmar todos los requisitos pendientes",
+        "x-perfil": "administracion"
+      }
+    },
     "/api/v1/licitaciones/{licitacion_id}/requisitos/{requisito_id}": {
       "get": {
         "description": "El requisito con su documento, su cita y su estado de revisión.",
@@ -2174,6 +2462,121 @@
         },
         "summary": "Consultar un requisito de una licitación",
         "x-perfil": "cualquiera"
+      },
+      "patch": {
+        "description": "Guarda la decisión con la cuenta y la hora. Un descartado se conserva, pero deja de contar como requisito.",
+        "operationId": "resolver_api_v1_licitaciones__licitacion_id__requisitos__requisito_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "requisito_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Requisito Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "confirmar": "#/components/schemas/ConfirmarRequisito",
+                    "descartar": "#/components/schemas/DescartarRequisito"
+                  },
+                  "propertyName": "accion"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ConfirmarRequisito"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DescartarRequisito"
+                  }
+                ],
+                "title": "Cuerpo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Requisito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación o el requisito no existen"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "El requisito no está pendiente (`transicion-no-valida`) o la licitación está publicada (`licitacion-publicada`)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Confirmar o descartar un requisito pendiente",
+        "x-perfil": "administracion"
       }
     },
     "/api/v1/postulaciones/{postulacion_id}/avance": {

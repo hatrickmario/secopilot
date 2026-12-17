@@ -34,7 +34,9 @@ def _montar(estado: EstadoLicitacion = EstadoLicitacion.publicada) -> tuple[Cont
     contenedor.crear_cuenta("admin", "SINT-clave", "administracion")
     contenedor.crear_cuenta("empresa", "SINT-clave", "empresa", EMPRESA)
     ficha = FichaSecop("SINT-B", None, None, None, None, None, None, None, "https://x/SINT-B")
-    licitacion = Licitacion(uuid4(), "SINT-B", estado, ficha, datetime(2026, 12, 16, tzinfo=UTC), None)
+    licitacion = Licitacion(
+        uuid4(), "SINT-B", EstadoLicitacion.borrador, ficha, datetime(2026, 12, 16, tzinfo=UTC), None
+    )
     contenedor.licitaciones.crear(licitacion, owner_id=OWNER_ADMINISTRACION)
     resultado = adjuntar(
         contenedor,
@@ -43,6 +45,10 @@ def _montar(estado: EstadoLicitacion = EstadoLicitacion.publicada) -> tuple[Cont
         owner_id=OWNER_ADMINISTRACION,
     )
     drenar(contenedor)
+    if estado is EstadoLicitacion.publicada:  # una publicada ya no admite documentos
+        assert contenedor.licitaciones.publicar(
+            licitacion.id, owner_id=OWNER_ADMINISTRACION, publicada_en=licitacion.creada_en
+        )
     return contenedor, licitacion.id, resultado.guardados[0].documento.id
 
 

@@ -166,10 +166,11 @@ def test_un_documento_borrado_de_la_base_falla_sin_reintento_ni_abrir_el_origina
 def test_una_empresa_solo_lee_los_bloques_de_licitaciones_publicadas() -> None:
     contenedor = Contenedor.en_memoria(etapas={"lectura"})
     borrador = _licitacion(contenedor)
-    publicada = _licitacion(contenedor, EstadoLicitacion.publicada)
+    publicada = _licitacion(contenedor)
     (en_borrador,) = _adjuntar(contenedor, borrador, ("SINT-a.pdf", pliego_sint()))
     (en_publicada,) = _adjuntar(contenedor, publicada, ("SINT-a.pdf", pliego_sint()))
     drenar(contenedor)
+    contenedor.licitaciones.publicar(publicada, owner_id=OWNER_ADMINISTRACION, publicada_en=AHORA)
 
     assert listar_bloques(contenedor, Perfil.EMPRESA, borrador, en_borrador, limite=50) is None
     leidos = listar_bloques(contenedor, Perfil.EMPRESA, publicada, en_publicada, limite=50)

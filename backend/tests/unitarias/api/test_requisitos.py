@@ -46,7 +46,9 @@ def _montar(estado: EstadoLicitacion = EstadoLicitacion.publicada) -> tuple[Cont
     contenedor.crear_cuenta("admin", "SINT-clave", "administracion")
     contenedor.crear_cuenta("empresa", "SINT-clave", "empresa", EMPRESA)
     ficha = FichaSecop("SINT-R", None, None, None, None, None, None, None, "https://x/SINT-R")
-    licitacion = Licitacion(uuid4(), "SINT-R", estado, ficha, datetime(2026, 12, 16, tzinfo=UTC), None)
+    licitacion = Licitacion(
+        uuid4(), "SINT-R", EstadoLicitacion.borrador, ficha, datetime(2026, 12, 16, tzinfo=UTC), None
+    )
     contenedor.licitaciones.crear(licitacion, owner_id=OWNER_ADMINISTRACION)
     documentos = []
     for n, linea in enumerate(LINEAS):
@@ -54,6 +56,10 @@ def _montar(estado: EstadoLicitacion = EstadoLicitacion.publicada) -> tuple[Cont
         guardado = adjuntar(contenedor, licitacion.id, [archivo], owner_id=OWNER_ADMINISTRACION).guardados[0]
         documentos.append(guardado.documento.id)
         drenar(contenedor)
+    if estado is EstadoLicitacion.publicada:  # una publicada ya no admite documentos
+        assert contenedor.licitaciones.publicar(
+            licitacion.id, owner_id=OWNER_ADMINISTRACION, publicada_en=licitacion.creada_en
+        )
     return contenedor, licitacion.id, documentos
 
 
@@ -61,13 +67,13 @@ def _ruta(licitacion_id: UUID) -> str:
     return f"/api/v1/licitaciones/{licitacion_id}/requisitos"
 
 
-def test_administracion_y_empresa_leen_los_requisitos_de_una_licitacion_publicada() -> None:
-    contenedor, licitacion_id, _ = _montar()
+def test_en_una_publicada_la_empresa_solo_recibe_los_requisitos_validados() -> None:
+    contenedor, licitacion_id, _ = _montar()  # sin la etapa `validacion`: ninguno está validado
 
-    for usuario in ("admin", "empresa"):
+    for usuario, visibles in (("admin", set(LINEAS)), ("empresa", set())):
         respuesta = _cliente(contenedor, usuario).get(_ruta(licitacion_id))
         assert respuesta.status_code == 200
-        assert {r["texto_literal"] for r in respuesta.json()["elementos"]} == set(LINEAS)
+        assert {r["texto_literal"] for r in respuesta.json()["elementos"]} == visibles
 
 
 def test_una_empresa_recibe_404_si_la_licitacion_es_un_borrador() -> None:

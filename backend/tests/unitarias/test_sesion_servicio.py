@@ -446,4 +446,10 @@ def test_iniciar_sesion_describe_sus_propios_401_y_403(contenedor: Contenedor) -
 def test_el_problema_vive_en_contrato() -> None:
     from secopilot.contrato.problema import Problema
 
-    assert Problema.model_fields.keys() == {"type", "title", "status", "detail"}
+    assert Problema.model_fields.keys() == {
+        "type",
+        "title",
+        "status",
+        "detail",
+        "condiciones_incumplidas",  # extensión de `publicacion-no-permitida` (S1-08)
+    }
