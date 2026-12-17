@@ -71,6 +71,10 @@ def _argumentos(argv: Sequence[str]) -> argparse.Namespace:
         parser.error("--repeticiones es al menos 1")
     if args.tramo is not None and args.gold is None:
         parser.error("--tramo exige --gold")
+    # El gold solo es exhaustivo dentro de su tramo: medido sobre todo el pliego, cada propuesta correcta de fuera
+    # contaría como falso positivo.
+    if args.gold is not None and args.tramo is None:
+        parser.error("--gold exige --tramo (<desde>-<hasta>, las páginas que el gold anota de forma exhaustiva)")
     return args
 
 
@@ -171,7 +175,7 @@ def ejecutar(
 
     primera = repeticiones[0]
     ejecucion = primera.ejecucion
-    tramo = args.tramo or (1, primera.paginas)
+    tramo = args.tramo
     fecha = hoy or date.today()  # noqa: DTZ011 - la fecha local del ingeniero que lo ejecuta
     datos = {
         "proceso": args.proceso,

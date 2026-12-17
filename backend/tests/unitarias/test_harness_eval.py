@@ -80,6 +80,7 @@ def test_markdown_con_entorno_compartido_gold_y_coincidencia() -> None:
         ["--proceso", "X"],
         ["--proceso", "X", "--pliego", "p.pdf", "--repeticiones", "0"],
         ["--proceso", "X", "--pliego", "p.pdf", "--tramo", "1-2"],
+        ["--proceso", "X", "--pliego", "p.pdf", "--gold", "g.json"],
         ["--proceso", "X", "--pliego", "p.pdf", "--gold", "g.json", "--tramo", "3-1"],
         ["--proceso", "X", "--pliego", "p.pdf", "--gold", "g.json", "--tramo", "a"],
     ],

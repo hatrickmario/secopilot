@@ -2,7 +2,7 @@ Capa 1. Harness de evaluación; habla con la API solo por HTTP y solo importa `c
 
 - `comprobaciones_locales`: comprobaciones de `eval/comprobaciones-locales.md` contra la API levantada (S1-04).
 - `eval` (S1-14, harness v0): `python -m secopilot.harness.eval --proceso <código> --pliego <ruta> [--gold <ruta>
-  --tramo <desde>-<hasta>] [--repeticiones N] --salida <dir>`. Lo lanza `make eval`. Escribe
+  --tramo <desde>-<hasta>] [--repeticiones N] (con `--gold`, `--tramo` es obligatorio) --salida <dir>`. Lo lanza `make eval`. Escribe
   `<fecha>-<proceso>.md` y `.json` con valores agregados, nunca texto de los documentos ni del gold.
   - Sin `--api`, cada repetición usa un entorno propio (`entorno.entorno_propio`): base `secopilot_eval_<sufijo>`,
     colección `fragmentos_eval_<sufijo>` y bucket `secopilot-eval-<sufijo>`, migraciones, cuentas, API y worker por
