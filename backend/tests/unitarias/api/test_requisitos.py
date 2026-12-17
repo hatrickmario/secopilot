@@ -106,3 +106,18 @@ def test_el_filtro_por_documento_y_la_paginacion_cuentan_el_total_filtrado() -> 
     assert [len(t["elementos"]) for t in trozos] == [1, 1, 0]
     assert {t["elementos"][0]["texto_literal"] for t in trozos[:2]} == set(LINEAS)
     assert [t["total"] for t in trozos] == [2, 2, 2]
+
+
+def test_el_detalle_da_404_de_licitacion_o_de_requisito_segun_lo_que_falte() -> None:
+    contenedor, licitacion_id, _ = _montar(EstadoLicitacion.borrador)
+    admin, empresa = _cliente(contenedor, "admin"), _cliente(contenedor, "empresa")
+    requisito_id = admin.get(_ruta(licitacion_id)).json()["elementos"][0]["id"]
+
+    assert admin.get(f"{_ruta(licitacion_id)}/{requisito_id}").json()["id"] == requisito_id
+    for cliente, ruta, problema in (
+        (empresa, f"{_ruta(licitacion_id)}/{requisito_id}", "licitacion-no-encontrada"),
+        (admin, f"{_ruta(uuid4())}/{requisito_id}", "licitacion-no-encontrada"),
+        (admin, f"{_ruta(licitacion_id)}/{uuid4()}", "requisito-no-encontrado"),
+    ):
+        respuesta = cliente.get(ruta)
+        assert (respuesta.status_code, respuesta.json()["type"].rsplit("/", 1)[-1]) == (404, problema)

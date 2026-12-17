@@ -33,6 +33,7 @@ Integración (G2, del dev): la etapa `validacion` en la cola real.
 - `backend/src/secopilot/contrato/**`
 - `backend/alembic/versions/**`
 - `backend/openapi.json`
+- `backend/src/secopilot/harness/comprobaciones_locales.py` (S1-06-extraccion espera a la validación)
 
 ## Contracts changed
 

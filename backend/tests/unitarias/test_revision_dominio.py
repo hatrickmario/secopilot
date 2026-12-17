@@ -11,6 +11,8 @@ from secopilot.dominio.revision import RespuestaValidacion, estado_tras_validaci
     [
         (RespuestaValidacion(True, "SINT lo exige"), (EstadoRevision.validado_automaticamente, "SINT lo exige")),
         (RespuestaValidacion(False, "SINT duda"), (EstadoRevision.pendiente_revision, "SINT duda")),
+        (RespuestaValidacion(True, ""), (EstadoRevision.validado_automaticamente, "el agente no dio un motivo")),
+        (RespuestaValidacion(False, " \n"), (EstadoRevision.pendiente_revision, "el agente no dio un motivo")),
         (None, (EstadoRevision.pendiente_revision, "validación fallida")),
     ],
 )
