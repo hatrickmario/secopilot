@@ -205,7 +205,7 @@ Quien implementa no define qué significa «correcto».
 | `worker<k>-dev` | Archivos de su *Contact set* y `backend/tests/unitarias/**`, con TDD. Commits con el trailer `Role: dev`. | Tocar `backend/tests/aceptacion/**` ni marcar pruebas como `skip`/`xfail` |
 | `test-reviewer` | Nada (solo lectura) | Corregir código |
 
-Lo garantiza el check `protected-diff` (§9.1) en los dos sentidos: los cambios en `backend/tests/aceptacion/**` solo pueden venir de commits `Role: tester`, y los commits `Role: tester` solo pueden tocar `backend/tests/aceptacion/**`. El hook es solo un aviso temprano.
+Lo garantiza el check `protected-diff` (§9.1) en los dos sentidos: los cambios en `backend/tests/aceptacion/**` solo pueden venir de commits `Role: tester`, y los commits `Role: tester` solo pueden tocar `backend/tests/aceptacion/**`. En las historias de interfaz (desde S1-13a), la carpeta del tester es también `frontend/src/aceptacion/**`: pruebas de Vitest y sus respuestas fijas, con el id del escenario al principio del nombre. El hook es solo un aviso temprano.
 
 **Regla de bugs:** si se encuentra un bug, el `tester` escribe primero una prueba de regresión que lo reproduce (rojo) y después la historia vuelve al dev.
 
@@ -484,7 +484,7 @@ Esta sección es la **fuente de verdad** de qué se ejecuta, cuándo y qué bloq
 | `openspec` | `openspec validate --strict` | Todo PR |
 | `trace` | Cada escenario ADDED/MODIFIED del change tiene ≥1 prueba con `@pytest.mark.scenario` que pasa. Cualquier `skip`/`xfail` nuevo hace fallar el check salvo que el PR tenga `hitl-approved`. | PRs de historia |
 | `pr-metadata` | Rama y trailers según el tipo de PR (§8.4). Un PR de historia solo toca `tasks.md` de su propio change dentro de `openspec/`. Si cambia `backend/openapi.json`, `## Contracts changed` debe declararlo. | Todo PR (reglas según el tipo) |
-| `protected-diff` | Un PR que toca `protected_paths` requiere la etiqueta `hitl-approved` puesta por alguien distinto del autor del PR, o por el autor con la excepción en solitario (§5.3 y §5.3.1). Los cambios en `backend/tests/aceptacion/**` solo pueden venir de commits `Role: tester`, y esos commits solo pueden tocar esa carpeta. | Todo PR |
+| `protected-diff` | Un PR que toca `protected_paths` requiere la etiqueta `hitl-approved` puesta por alguien distinto del autor del PR, o por el autor con la excepción en solitario (§5.3 y §5.3.1). Los cambios en `backend/tests/aceptacion/**` y `frontend/src/aceptacion/**` solo pueden venir de commits `Role: tester`, y esos commits solo pueden tocar esas carpetas. | Todo PR |
 | `ai-evidence` | El PR tiene la sección `## Evaluación local` con las métricas agregadas de la partición `dev` frente a `eval/linea-base.json`, y la etiqueta `hitl-approved` (HITL-4). No ejecuta nada: solo comprueba la evidencia. | PRs que tocan `ai_sensitive_paths`, o que cambian en `uv.lock` algún paquete de `ai_sensitive_packages` |
 | `data-guard` | Ningún documento (`pdf`, `docx`, `xlsx`, `zip`, imágenes) entra en el repositorio salvo sintéticos con prefijo `SINT-` en las rutas de fábricas de pruebas, y pliegos públicos y perfiles `SINT-` en `eval/gold-publico/`; ningún archivo bajo patrones del gold set completo. Los manifiestos de `eval/corridas/` no pueden contener texto de documentos. Complementa a `gitleaks`. | Todo PR |
 
