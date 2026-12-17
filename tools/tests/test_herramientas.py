@@ -131,6 +131,21 @@ def test_protected_diff_exige_role_tester_en_aceptacion(repo: Path) -> None:
     assert any("fuera de la aceptación" in e for e in errores)
 
 
+def test_protected_diff_trata_la_aceptacion_de_la_interfaz_como_la_del_backend(repo: Path) -> None:
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    _commit(
+        repo,
+        {"frontend/src/aceptacion/flujo.test.tsx": "x\n", "backend/tests/aceptacion/test_a.py": "x = 1\n"},
+        "rojo\n\nRole: tester\nRed-Evidence: falla",
+    )
+    _commit(repo, {"frontend/src/aceptacion/fixtures/a.json": "{}"}, "dev\n\nRole: dev")
+    cabeza = _commit(repo, {"frontend/src/rutas.test.ts": "y\n", "frontend/src/rutas.ts": "z\n"}, "dev\n\nRole: dev")
+    errores = protected_diff.revisar_roles(comun.commits(repo, base, cabeza))
+
+    assert len(errores) == 1
+    assert "frontend/src/aceptacion/fixtures/a.json sin `Role: tester`" in errores[0]
+
+
 def test_pr_metadata_de_historia(repo: Path) -> None:
     base = _git(repo, "rev-parse", "HEAD").strip()
     _commit(
