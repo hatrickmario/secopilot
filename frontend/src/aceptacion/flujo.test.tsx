@@ -56,6 +56,7 @@ it("[interfaz-administracion:crear-y-adjuntar] crea el borrador desde el código
 
   const avance = screen.getByRole("region", { name: "Avance" });
   await waitFor(() => expect(within(avance).getByText(/Lectura/)).toBeTruthy());
+  expect(avance.textContent).toContain("Lectura: 0 de 1 hechos, 1 en cola");
 
   await vi.advanceTimersByTimeAsync(2000);
   await waitFor(() => expect(filaDe(documentos, "SINT-pliego.pdf").textContent).toContain("En procesamiento"));
@@ -64,6 +65,13 @@ it("[interfaz-administracion:crear-y-adjuntar] crea el borrador desde el código
   await vi.advanceTimersByTimeAsync(2000);
   await waitFor(() => expect(filaDe(documentos, "SINT-pliego.pdf").textContent).toContain("Procesado"));
   expect(within(avance).getByText(/Validación/)).toBeTruthy();
+  expect(avance.textContent).toContain("Validación: 3 de 3 hechos");
+  expect(avance.textContent).toContain("Procesamiento terminado");
+
+  // Al terminar, la interfaz vuelve a leer los documentos y las propuestas sin recargar la página.
+  const propuestas = await screen.findByRole("table", { name: "Propuestas de requisitos" });
+  await waitFor(() => expect(filasDeDatos(propuestas)).toHaveLength(3));
+  await waitFor(() => expect(filaDe(documentos, "SINT-pliego.pdf").textContent).toContain("3"));
 
   const sondeos = api.a("GET", `${RUTA}/avance`).length;
   await vi.advanceTimersByTimeAsync(10_000);
@@ -126,6 +134,9 @@ it("[interfaz-administracion:resolver-y-publicar] descarta uno con motivo, confi
   await waitFor(() => expect(screen.queryByRole("button", { name: "Publicar" })).toBeNull());
   expect(screen.queryByRole("button", { name: "Adjuntar documentos" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Confirmar pendientes" })).toBeNull();
+  // Tras confirmar en bloque ya no quedan pendientes, así que «Descartar» tampoco estaría en el borrador; la columna
+  // de acciones sí: publicada, desaparece.
+  expect(within(tabla).queryByRole("columnheader", { name: "Acciones" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Descartar" })).toBeNull();
 });
 
