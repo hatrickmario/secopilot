@@ -2,10 +2,11 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-17, 18:30 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-17, 19:25 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: el lote 1 está cerrado (#54 a #89 fusionados, sin PR abiertos). Pueden empezar el lote 2 (S1-13a y
-después S1-13b) y el lote 3 (S1-14), en paralelo. El close (S1-15, EBI-115) es el 22-dic.
+Próxima acción: el lote 1 está cerrado. Lote 3: S1-14 en revisión en #95 (Gate 1 y Gate 2 en verde); falta la revisión
+de MJ o Fabián y una corrida de `make humo` y `make eval` en la máquina de un ingeniero. El lote 2 (S1-13a y después
+S1-13b) corre en paralelo. El close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
 
@@ -30,7 +31,7 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | merged | #76, #89 | «Evaluación local» y spike del IDF con modelos reales en #89 |
 | 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | todo | — | Puede empezar: S1-08 fusionada |
 | 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | todo | — | Después de S1-13a, en el mismo lote. S1-11b ya está fusionada |
-| 3 | 1 | S1-14 · EBI-114 · Harness v0 | todo | — | Puede empezar: S1-04, S1-07 y S1-12b fusionadas |
+| 3 | 1 | S1-14 · EBI-114 · Harness v0 | in-review | #95 | Revisión de un ingeniero; `make humo` y `make eval` en su máquina (el entorno propio no se probó con servicios reales) |
 
 Otros PR del sprint:
 
@@ -119,6 +120,10 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
      `config.py`.
 
 ## Pendiente para el close
+
+- **`design.md` de `harness-v0` (#95):** el entorno propio usa un bucket de S3 por repetición (no hay variable de prefijo);
+  la interfaz de `Elemento`, `Api` y `ejecutar` la fijó el run en el docstring de `test_harness_v0.py`; con `--api` la
+  coincidencia no se mide.
 
 - **`design.md` de #76 y #85 (MJ, 17-dic; comentarios en EBI-115):** en `valorar-requisitos`, los alias `E1` a `E6`, el
   desempate por documento, página y texto, y los estados sin cita. En `extraer-requisitos`, la respuesta 6 (la
