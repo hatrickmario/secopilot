@@ -17,7 +17,7 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 2 | S1-02 · EBI-41 · Sesión y dos perfiles | merged | #55 | — |
 | 1 | 3 | S1-12a · EBI-100 · Cola, worker y avance | merged | #56 | — |
 | 1 | 4 | S1-03 · EBI-43 · Borrador desde SECOP II | merged | #57 | — |
-| 1 | 5 | S1-12b · EBI-133 · Registro y trazas | merged | #58 | G6 pendiente: `make humo` y `make humo-observabilidad` en la máquina del ingeniero |
+| 1 | 5 | S1-12b · EBI-133 · Registro y trazas | merged | #58 | G6 en verde el 17-dic en el Mac de MJ sobre `713032e`: `make humo` y `make humo-observabilidad` (sin harness, que llega con S1-14) |
 | 1 | 6 | S1-04 · EBI-44 · Adjuntar PDF | merged | #59 | Fila S1-04 de `make comprobar-local` |
 | 1 | 7 | S1-05 · EBI-66 · Leer PDF | merged | #66 | Fila S1-05 de `make comprobar-local` (aprobación en solitario de MJ; se confirma en el close) |
 | 1 | 8 | S1-06 · EBI-69 · Extraer requisitos | merged | #69 | «Evaluación local» del 16-dic en `S1-findings.md` |
