@@ -207,3 +207,45 @@ def test_api_existente_lleva_csrf_y_espera_el_intervalo(monkeypatch: pytest.Monk
         assert str(api.http.base_url) == "http://127.0.0.1:9999"
         api.esperar()
     assert dormidos == [2.5]
+
+
+def test_variables_del_entorno_fija_el_commit_si_falta() -> None:
+    assert variables_del_entorno(VARIABLES, "a", commit="abc")["SECOPILOT_COMMIT"] == "abc"
+    con = {**VARIABLES, "SECOPILOT_COMMIT": "previo"}
+    assert variables_del_entorno(con, "a", commit="abc")["SECOPILOT_COMMIT"] == "previo"
+    assert "SECOPILOT_COMMIT" not in variables_del_entorno(VARIABLES, "a")
+
+
+def test_el_entorno_propio_pone_el_commit_de_git() -> None:
+    dobles = Dobles()
+    ops = dobles.operaciones()
+    ops = Operaciones(**{**ops.__dict__, "commit": lambda: "deadbeef"})
+    with entorno_propio(VARIABLES, ops):
+        entorno = next(dato[1] for nombre, dato in dobles.eventos if nombre == "lanzar")
+        assert entorno["SECOPILOT_COMMIT"] == "deadbeef"
+
+
+def test_si_git_falla_el_commit_queda_desconocido_y_avisa(capsys: pytest.CaptureFixture[str]) -> None:
+    def falla() -> str:
+        raise ErrorHarness("git no disponible")
+
+    dobles = Dobles()
+    ops = Operaciones(**{**dobles.operaciones().__dict__, "commit": falla})
+    with entorno_propio(VARIABLES, ops):
+        entorno = next(dato[1] for nombre, dato in dobles.eventos if nombre == "lanzar")
+        assert entorno["SECOPILOT_COMMIT"] == "desconocido"
+    assert "commit" in capsys.readouterr().err
+
+
+def test_commit_de_git_real_o_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from secopilot.harness import entorno as modulo
+
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout="abc\n"))
+    assert modulo._commit_git() == "abc"
+
+    def falla(*_a: Any, **_k: Any) -> Any:
+        raise OSError("sin git")
+
+    monkeypatch.setattr(subprocess, "run", falla)
+    with pytest.raises(ErrorHarness):
+        modulo._commit_git()

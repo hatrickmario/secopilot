@@ -155,6 +155,20 @@ def _esperar_salud(http: httpx.Client, api: Proceso, dormir: Callable[[float], N
         dormir(1.0)
 
 
+def _commit_git() -> str:
+    """El commit actual (`git rev-parse HEAD`); `ErrorHarness` si git no responde."""
+    try:
+        resultado = subprocess.run(
+            ["git", "rev-parse", "HEAD"],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        raise ErrorHarness("no se pudo leer el commit con git") from None
+    return resultado.stdout.strip()
+
+
 @dataclass(frozen=True)
 class Operaciones:
     """Las piezas con efectos del entorno propio. Los valores por defecto son los de producción."""
@@ -170,13 +184,16 @@ class Operaciones:
     esperar_salud: Callable[[httpx.Client, Proceso, Callable[[float], None], float], None] = _esperar_salud
     sufijo: Callable[[], str] = field(default=lambda: secrets.token_hex(4))
     dormir: Callable[[float], None] = time.sleep
+    commit: Callable[[], str] = _commit_git
 
 
-def variables_del_entorno(variables: Mapping[str, str], sufijo: str) -> dict[str, str]:
+def variables_del_entorno(variables: Mapping[str, str], sufijo: str, commit: str | None = None) -> dict[str, str]:
     """Las variables de los subprocesos: la base, la colección y el bucket propios, el modelo real y SECOP grabado."""
     url = make_url(variables["SECOPILOT_BASE_DATOS_URL"]).set(database=f"secopilot_eval_{sufijo}")
+    fijado = {} if commit is None or "SECOPILOT_COMMIT" in variables else {"SECOPILOT_COMMIT": commit}
     return {
         **variables,
+        **fijado,
         "SECOPILOT_BASE_DATOS_URL": url.render_as_string(hide_password=False),
         "SECOPILOT_QDRANT_COLECCION": f"fragmentos_eval_{sufijo}",
         # No hay variable de prefijo de S3 (ADR-008): el entorno propio usa un bucket por repetición.
@@ -207,7 +224,14 @@ def entorno_propio(
     """Base, colección y bucket propios, migraciones, cuentas, API y worker. Al salir lo para y lo borra, aunque falle."""
     ops = operaciones or Operaciones()
     sufijo = ops.sufijo()
-    entorno = variables_del_entorno(variables, sufijo)
+    commit = None
+    if "SECOPILOT_COMMIT" not in variables:
+        try:
+            commit = ops.commit()
+        except ErrorHarness as error:
+            commit = "desconocido"
+            sys.stderr.write(f"Aviso: {error}; el commit queda «desconocido»\n")
+    entorno = variables_del_entorno(variables, sufijo, commit)
     base, coleccion, bucket = (
         f"secopilot_eval_{sufijo}",
         entorno["SECOPILOT_QDRANT_COLECCION"],
