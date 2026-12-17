@@ -14,8 +14,9 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.cumplimiento import OrigenResultado, ResultadoValoracion, valoracion_fallida
 from secopilot.dominio.requisitos import ResultadoExtraccion
-from secopilot.dominio.resultados import ResultadoEtapa
+from secopilot.dominio.resultados import ResultadoDeDocumento, ResultadoEtapa
 from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
     Ambito,
@@ -30,6 +31,7 @@ from secopilot.dominio.trabajos import (
 from secopilot.persistencia.base import HORA, Base
 from secopilot.persistencia.bloques import escribir_resultado
 from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
+from secopilot.persistencia.resultados import escribir_valoracion
 
 # Solo las columnas que `cerrar` consulta; `documentos.py` importa de este módulo, así que no se puede importar su modelo.
 _DOCUMENTOS = table(
@@ -118,6 +120,24 @@ def a_fila_trabajo(trabajo: Trabajo) -> TrabajoFila:
     )
 
 
+def insertar_trabajo(sesion: Session, nuevo: NuevoTrabajo, ahora: datetime) -> UUID:
+    """Inserta el trabajo o devuelve el que ya tiene su huella, también si otro proceso encola lo mismo a la vez.
+
+    `INSERT ... ON DUPLICATE KEY UPDATE id = id` espera a la otra transacción si la huella está en juego y no
+    falla ni cambia nada cuando ya existe. La relectura lleva `FOR UPDATE`: con REPEATABLE READ una lectura
+    normal ve la instantánea de la transacción y no la fila que la otra acaba de confirmar. No se usa
+    `VALUES(id)`: reescribiría el identificador del trabajo existente.
+    """
+    trabajo = crear_trabajo(nuevo, uuid4(), ahora)
+    fila = a_fila_trabajo(trabajo)
+    tabla = Base.metadata.tables[TrabajoFila.__tablename__]  # DML de Core: sin el camino de inserción masiva del ORM
+    valores = {columna.key: getattr(fila, columna.key) for columna in tabla.columns}
+    sesion.execute(mysql.insert(tabla).values(valores).on_duplicate_key_update(id=tabla.c.id))
+    return sesion.execute(
+        select(TrabajoFila.id).where(TrabajoFila.huella_trabajo == trabajo.huella_trabajo).with_for_update()
+    ).scalar_one()
+
+
 class AlmacenTrabajosSql:
     """`AlmacenTrabajos` sobre la tabla `trabajos`. El reclamo usa `SELECT ... FOR UPDATE SKIP LOCKED`."""
 
@@ -129,29 +149,10 @@ class AlmacenTrabajosSql:
         """Hora UTC sin zona: así se guarda y se compara (igual que `AlmacenTrabajosMemoria`)."""
         return hora_utc_sin_zona(self._reloj())
 
-    def _insertar(self, sesion: Session, nuevo: NuevoTrabajo) -> UUID:
-        """Inserta el trabajo o devuelve el que ya tiene su huella, también si otro proceso encola lo mismo a la vez.
-
-        `INSERT ... ON DUPLICATE KEY UPDATE id = id` espera a la otra transacción si la huella está en juego y no
-        falla ni cambia nada cuando ya existe. La relectura lleva `FOR UPDATE`: con REPEATABLE READ una lectura
-        normal ve la instantánea de la transacción y no la fila que la otra acaba de confirmar. No se usa
-        `VALUES(id)`: reescribiría el identificador del trabajo existente.
-        """
-        trabajo = crear_trabajo(nuevo, uuid4(), self._ahora())
-        fila = a_fila_trabajo(trabajo)
-        tabla = Base.metadata.tables[
-            TrabajoFila.__tablename__
-        ]  # DML de Core: sin el camino de inserción masiva del ORM
-        valores = {columna.key: getattr(fila, columna.key) for columna in tabla.columns}
-        sesion.execute(mysql.insert(tabla).values(valores).on_duplicate_key_update(id=tabla.c.id))
-        return sesion.execute(
-            select(TrabajoFila.id).where(TrabajoFila.huella_trabajo == trabajo.huella_trabajo).with_for_update()
-        ).scalar_one()
-
     def encolar(self, nuevo: NuevoTrabajo) -> UUID:
         """Encola el trabajo; si ya existe uno con la misma huella, devuelve el existente."""
         with self._fabrica.begin() as sesion:
-            return self._insertar(sesion, nuevo)
+            return insertar_trabajo(sesion, nuevo, self._ahora())
 
     def obtener(self, trabajo_id: UUID) -> Trabajo | None:
         """Lectura por identificador, sin propietario: solo para pruebas (ver `AlmacenTrabajos`)."""
@@ -237,7 +238,7 @@ class AlmacenTrabajosSql:
         ahora = self._ahora()
         with self._fabrica.begin() as sesion:
             pendiente = resultado if estado is EstadoTrabajo.hecho else None
-            if pendiente is not None and not self._documento_vigente(sesion, pendiente):
+            if isinstance(pendiente, ResultadoDeDocumento) and not self._documento_vigente(sesion, pendiente):
                 # El documento se retiró mientras corría la etapa: escribir violaría la FK. Se cierra sin escribir nada.
                 estado, causa, siguientes, pendiente = EstadoTrabajo.fallido, pendiente.causa_retirado, (), None
             actualizado = sesion.execute(
@@ -261,23 +262,42 @@ class AlmacenTrabajosSql:
                     estado=pendiente.estado,
                     motivo=pendiente.motivo,
                 )
+            elif isinstance(pendiente, ResultadoValoracion):
+                escribir_valoracion(sesion, pendiente)
             elif pendiente is not None:
                 escribir_resultado(sesion, pendiente)
             if estado is EstadoTrabajo.fallido:
-                self._al_fallar(sesion, sesion.get_one(TrabajoFila, trabajo_id))
+                self._al_fallar(sesion, sesion.get_one(TrabajoFila, trabajo_id), causa)
             for nuevo in siguientes:
-                self._insertar(sesion, nuevo)
+                insertar_trabajo(sesion, nuevo, self._ahora())
             return True
 
     @staticmethod
-    def _al_fallar(sesion: Session, fila: TrabajoFila) -> None:
-        """Un trabajo `validacion` que acaba `fallido`, por lo que sea, deja su requisito `pendiente_revision` (FR-30)."""
+    def _al_fallar(sesion: Session, fila: TrabajoFila, causa: str | None) -> None:
+        """Lo que deja un trabajo que acaba `fallido`, por lo que sea.
+
+        `validacion` deja su requisito `pendiente_revision` (FR-30) y `valoracion`, su resultado `no_analizado` con la
+        causa (FR-14).
+        """
         if fila.etapa == Etapa.validacion.value:
             estado, motivo = estado_tras_validacion(None)
             escribir_validacion(sesion, fila.unidad_id, owner_id=fila.owner_id, estado=estado, motivo=motivo)
+        elif fila.etapa == Etapa.valoracion.value:
+            escribir_valoracion(
+                sesion,
+                ResultadoValoracion(
+                    tipo_propietario=TipoPropietario(fila.tipo_propietario),
+                    owner_id=OwnerId(fila.owner_id),
+                    ambito_id=fila.ambito_id,
+                    version_analisis=fila.version_ambito,
+                    requisito_id=fila.unidad_id,
+                    valoracion=valoracion_fallida(causa),
+                    origen=OrigenResultado.regla,
+                ),
+            )
 
     @staticmethod
-    def _documento_vigente(sesion: Session, resultado: ResultadoEtapa) -> bool:
+    def _documento_vigente(sesion: Session, resultado: ResultadoDeDocumento) -> bool:
         """El documento sigue en `documentos` con ese propietario; la fila queda bloqueada hasta el commit."""
         fila = sesion.execute(
             select(_DOCUMENTOS.c.id)
@@ -320,7 +340,7 @@ class AlmacenTrabajosSql:
                 if fila.intentos >= intentos_max:
                     fila.estado = EstadoTrabajo.fallido.value
                     fila.causa_fallo = "infraestructura:LatidoVencido"
-                    self._al_fallar(sesion, fila)
+                    self._al_fallar(sesion, fila, fila.causa_fallo)
                 else:
                     fila.estado = EstadoTrabajo.pendiente.value
             return len(filas)

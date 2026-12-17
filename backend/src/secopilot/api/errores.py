@@ -83,6 +83,18 @@ def postulacion_no_encontrada() -> ProblemaError:
     return ProblemaError(404, "postulacion-no-encontrada", "Postulación no encontrada", "No existe esa postulación.")
 
 
+def postulacion_enviada() -> ProblemaError:
+    return ProblemaError(
+        409, "postulacion-enviada", "Postulación enviada", "La postulación ya se confirmó y es de solo lectura."
+    )
+
+
+def evidencias_en_proceso() -> ProblemaError:
+    return ProblemaError(
+        409, "evidencias-en-proceso", "Evidencias en proceso", "Hay evidencias asociadas que no están procesadas."
+    )
+
+
 def documento_no_vinculable(estado: EstadoDocumento) -> ProblemaError:
     error = ProblemaError(
         409, "documento-no-vinculable", "Documento no vinculable", "El documento no está procesado e indexado."
