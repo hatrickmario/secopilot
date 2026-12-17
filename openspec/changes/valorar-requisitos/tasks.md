@@ -1,11 +1,12 @@
 ## 1. Tareas
 
-- [ ] 1.1 `estado_final` en `dominio` (100 % de ramas)
-- [ ] 1.2 `Reordenador`, `ReordenadorBge` (extra `modelos`) y `ReordenadorDeterminista`
-- [ ] 1.3 Recuperación híbrida limitada a los documentos vinculados y fragmentos del proceso
-- [ ] 1.4 Prompt y esquema en `prompts/valoracion/v1/`; `Valorador` con el modelo
-- [ ] 1.5 Detenerse y pedir `make grabar`; seguir con la grabación subida
-- [ ] 1.6 e2e (G3): la postulación de punta a punta con la API y el worker reales y `ClienteReproductor`
+- [x] 1.1 `estado_final` en `dominio` (100 % de ramas)
+- [x] 1.2 `Reordenador`, `ReordenadorBge` (extra `modelos`) y `ReordenadorDeterminista`
+- [x] 1.3 Recuperación híbrida limitada a los documentos vinculados y fragmentos del proceso
+- [x] 1.4 Prompt y esquema en `prompts/valoracion/v1/`; `Valorador` con el modelo
+- [x] 1.5 Detenerse y pedir `make grabar`; seguir con la grabación subida
+- [x] ~~1.6 e2e (G3): la postulación de punta a punta con la API y el worker reales y `ClienteReproductor`~~ Sale de
+  la historia: el e2e lo cubre `interfaz-empresa` (`design.md`, respuesta 6). Decisión del PR #76.
 - [ ] 1.7 PR con `## Evaluación local` (HITL-4): fila de S1-11b de `make comprobar-local`
 
 ## 2. Lista de pruebas

@@ -9,6 +9,9 @@ from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.requisitos import Requisito
 from secopilot.dominio.trabajos import TipoPropietario
 
+MOTIVO_COMPUESTO = "faltan subcondiciones por valorar"
+MOTIVO_CITA_NO_VERIFICADA = "cita no verificada"
+
 
 class EstadoCumplimiento(StrEnum):
     """Lo que se sabe de un requisito al terminar su valoración."""
@@ -109,3 +112,18 @@ def estado_sin_modelo(evidencias: int) -> EstadoCumplimiento | None:
 def valoracion_fallida(causa: str | None) -> Valoracion:
     """Un trabajo que no se pudo valorar deja el requisito «No analizado» con su causa, nunca otro estado (FR-14)."""
     return Valoracion(EstadoCumplimiento.no_analizado, motivo=causa)
+
+
+def estado_final(
+    propuesta: EstadoCumplimiento, citas_verificadas: bool, es_compuesto: bool
+) -> tuple[EstadoCumplimiento, str | None]:
+    """El estado que se guarda y su motivo, a partir del que propone el modelo (FR-14).
+
+    Un requisito compuesto queda `incierto` mientras no se valoren todas sus subcondiciones. Sin cita verificada, nada se
+    da por cumplido ni por incumplido.
+    """
+    if es_compuesto:
+        return EstadoCumplimiento.incierto, MOTIVO_COMPUESTO
+    if not citas_verificadas:
+        return EstadoCumplimiento.incierto, MOTIVO_CITA_NO_VERIFICADA
+    return propuesta, None

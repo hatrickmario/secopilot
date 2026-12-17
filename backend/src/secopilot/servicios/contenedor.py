@@ -20,8 +20,10 @@ from secopilot.dominio.trabajos import Etapa
 from secopilot.ia.embebedor import Embebedor, EmbebedorBgeM3, EmbebedorDeterminista
 from secopilot.ia.extraccion import VERSION_PROMPT as VERSION_EXTRACCION
 from secopilot.ia.modelo import ClienteModelo, ClienteSimulado, ClienteValidado, crear_cliente_modelo
+from secopilot.ia.reordenador import ReordenadorBge
 from secopilot.ia.umbrales import RUTA_UMBRALES, Umbrales, cargar_umbrales
 from secopilot.ia.validacion import VERSION_PROMPT as VERSION_VALIDACION
+from secopilot.ia.valoracion import VERSION_PROMPT as VERSION_VALORACION
 from secopilot.persistencia.base import crear_fabrica, crear_motor
 from secopilot.persistencia.bloques import BloqueRepositorio
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
@@ -65,6 +67,7 @@ from secopilot.servicios.puertos import (
 from secopilot.servicios.sesiones import Reloj, ServicioSesiones
 from secopilot.servicios.validacion import etapa_validacion
 from secopilot.servicios.valoracion import Valorador, ValoradorFijo, etapa_valoracion
+from secopilot.servicios.valorador import ValoradorModelo
 
 # Las grabaciones del repositorio (`backend/tests/grabaciones/secop`), resueltas desde este archivo: no dependen del
 # directorio actual. Son la fuente por defecto de `Contenedor.en_memoria()`.
@@ -120,6 +123,7 @@ class Contenedor:
         objetos: AlmacenObjetos | None = None,
         indice: IndiceFragmentos | None = None,
         cliente_modelo: ClienteModelo | None = None,
+        valorador: Valorador | None = None,
         tracer_provider: TracerProvider | None = None,
         commit: str = "desconocido",
         directorio_prompts: Path = RUTA_UMBRALES.parent,
@@ -135,7 +139,9 @@ class Contenedor:
         self.etapas.registrar(Etapa.lectura, etapa_lectura)  # la de S1-05; una prueba puede sustituirla
         self.etapas.registrar(Etapa.extraccion, etapa_extraccion, version_prompt=VERSION_EXTRACCION)
         self.etapas.registrar(Etapa.validacion, etapa_validacion, version_prompt=VERSION_VALIDACION)
-        self.etapas.registrar(Etapa.valoracion, etapa_valoracion)  # la de S1-11a; solo en el ámbito `postulacion`
+        self.etapas.registrar(
+            Etapa.valoracion, etapa_valoracion, version_prompt=VERSION_VALORACION
+        )  # solo en el ámbito `postulacion`
         self.etapas.registrar(Etapa.indexacion, etapa_indexacion)  # la de S1-09b; solo en el ámbito `repositorio`
         self.licitaciones = licitaciones
         self.catalogo = CatalogoPublicado(licitaciones)
@@ -166,8 +172,8 @@ class Contenedor:
             if isinstance(almacen_trabajos, AlmacenTrabajosMemoria)
             else postulaciones or PostulacionRepositorioMemoria(almacen_trabajos.encolar)
         )
-        # Asignable. Hasta S1-11b no hay valorador con modelo: un requisito con evidencias queda «No analizado».
-        self.valorador: Valorador = ValoradorFijo({})
+        # Asignable. Sin uno con modelo (en memoria), un requisito con evidencias queda «No analizado».
+        self.valorador: Valorador = valorador or ValoradorFijo({})
         self.objetos: AlmacenObjetos = objetos or AlmacenObjetosMemoria()
         # Sin índice real, uno en memoria con el embebedor determinista: ni modelo ni Qdrant.
         self.indice: IndiceFragmentos = indice or IndiceFragmentosMemoria(EmbebedorDeterminista())
@@ -265,6 +271,7 @@ class Contenedor:
             objetos=AlmacenObjetosS3.desde_config(),
             indice=IndiceFragmentosQdrant.desde_config(config, EmbebedorBgeM3()),  # carga el modelo al indexar
             cliente_modelo=crear_cliente_modelo(config),
+            valorador=ValoradorModelo(ReordenadorBge()),  # carga el modelo en la primera valoración
             tracer_provider=tracer_provider,
             commit=config.commit,
             directorio_prompts=directorio_de_prompts(config),
