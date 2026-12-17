@@ -1,11 +1,11 @@
 ## 1. Tareas
 
-- [ ] 1.1 Proyecto Vite con las versiones de P5 y `package-lock.json`; proxy de `/api` al backend
-- [ ] 1.2 Cliente de la API con la cookie y `X-Requested-With: secopilot-web`
-- [ ] 1.3 Pantallas de inicio de sesión, listado, nueva licitación y detalle del borrador
-- [ ] 1.4 Avance por sondeo, tabla de propuestas, filtro, confirmar todos, descartar con motivo y publicar
-- [ ] 1.5 `AvisoIA` en toda carga
-- [ ] 1.6 Playwright en `frontend/e2e/` para `make e2e-navegador` (fuera de la CI)
+- [x] 1.1 Proyecto Vite con las versiones de P5 y `package-lock.json`; proxy de `/api` al backend
+- [x] 1.2 Cliente de la API con la cookie y `X-Requested-With: secopilot-web`
+- [x] 1.3 Pantallas de inicio de sesión, listado, nueva licitación y detalle del borrador
+- [x] 1.4 Avance por sondeo, tabla de propuestas, filtro, confirmar todos, descartar con motivo y publicar
+- [x] 1.5 `AvisoIA` en toda carga
+- [x] 1.6 Playwright en `frontend/e2e/` para `make e2e-navegador` (fuera de la CI)
 
 ## 2. Lista de pruebas
 

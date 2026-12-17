@@ -1,0 +1,26 @@
+{
+  "fichas": [
+    {
+      "codigo": "SINT-PROC-001",
+      "nombre": "SINT Suministro de equipos de cómputo",
+      "descripcion": "SINT Adquisición de equipos de cómputo para la sede central",
+      "referencia": "SINT-REF-001",
+      "entidad": "SINT Entidad Pública A",
+      "fase": "Presentación de oferta",
+      "fecha_cierre": "2027-01-20T17:00:00-05:00",
+      "presupuesto_oficial": "150000000",
+      "url": "https://sint.invalid/proceso/SINT-PROC-001/a"
+    },
+    {
+      "codigo": "SINT-PROC-001",
+      "nombre": "SINT Suministro de equipos de cómputo (adenda)",
+      "descripcion": "SINT Adquisición de equipos de cómputo, segunda publicación",
+      "referencia": "SINT-REF-001-B",
+      "entidad": "SINT Entidad Pública B",
+      "fase": "Presentación de oferta",
+      "fecha_cierre": "2027-01-27T17:00:00-05:00",
+      "presupuesto_oficial": "160000000",
+      "url": "https://sint.invalid/proceso/SINT-PROC-001/b"
+    }
+  ]
+}

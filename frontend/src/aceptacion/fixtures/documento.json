@@ -1,0 +1,13 @@
+{
+  "id": "22222222-2222-4222-8222-222222222222",
+  "nombre": "SINT-pliego.pdf",
+  "huella_sha256": "5f1c0c2b8f3a4d6e7a9b0c1d2e3f405162738495a6b7c8d9e0f1a2b3c4d5e6f7",
+  "tamano_bytes": 8462,
+  "estado": "en_cola",
+  "causa_fallo": null,
+  "paginas": null,
+  "paginas_requieren_ocr": null,
+  "paginas_sin_extraer": null,
+  "requisitos_descartados": null,
+  "fragmentos": null
+}
