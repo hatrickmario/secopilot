@@ -38,7 +38,7 @@ no toca la del producto. No lee el gold set ni `.env`.
 
 ## Resultado con modelos deterministas (17-dic-2026)
 
-`docs/spikes/idf-compartido.md` tiene la tabla. En resumen:
+La tabla está en la versión anterior de `docs/spikes/idf-compartido.md` (commit `5413fb6`). En resumen:
 
 - Ninguna colección compartida pierde evidencias de forma sistemática. El recall@6 de lo que ve el modelo se mueve en
   un solo requisito de 14, el parafraseado `p-capacidad-juridica`, que está en el límite: con `SINT-A` pequeña la
@@ -51,6 +51,17 @@ no toca la del producto. No lee el gold set ni `.env`.
 Límites: texto de plantilla, 14 requisitos y una sola semilla. El IDF de Qdrant en memoria es el del servidor
 (`ln(1 + (N − n + 0,5) / (n + 0,5))` sobre toda la colección, comprobado con un caso de 10 puntos), pero la corrida con
 el servidor lo confirma.
+
+## Resultado con modelos reales (17-dic-2026)
+
+Corrida en el Mac con Qdrant del stack, bge-m3 y bge-reranker-v2-m3 (170 s). `docs/spikes/idf-compartido.md` tiene la
+tabla. **Cumple el criterio de salida**, con poco margen en iguales@6:
+
+- El recall@6 al modelo no baja en ningún escenario compartido: con `SINT-A` pequeña se queda en 1,00 y con `SINT-A`
+  grande sube de 0,90 a 0,98.
+- iguales@6 es 0,99 o más con `SINT-A` pequeña y 0,90 con `SINT-A` grande en los tres escenarios compartidos (mínimo
+  exigido: 0,9). Con la grande cambian tres requisitos: `liquidez`, `poliza` y `p-capacidad-juridica`.
+  El 0,90 son 76 de 84 fragmentos (0,905); con uno menos (75, 0,893) no cumpliría.
 
 ## Criterio de salida
 
