@@ -81,6 +81,10 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
 
   async function responder(metodo: string, ruta: string, consulta: URLSearchParams, init?: RequestInit) {
     const cabeceras = new Headers(init?.headers);
+    // Como la API real (ADR-008 §3.8): toda operación que no es GET exige la cabecera, también iniciar sesión.
+    if (metodo !== "GET" && cabeceras.get("X-Requested-With") !== "secopilot-web") {
+      return problema(403, "csrf", "Falta la cabecera `X-Requested-With: secopilot-web`.");
+    }
     if (ruta === "/api/v1/sesion") {
       if (metodo === "GET") return cuenta ? json(cuenta) : problema(401, "no-autenticado", "Sin sesión");
       if (metodo === "POST") {
@@ -98,9 +102,6 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
       }
     }
     if (!cuenta) return problema(401, "no-autenticado", "Sin sesión");
-    if (metodo !== "GET" && cabeceras.get("X-Requested-With") !== "secopilot-web") {
-      return problema(403, "csrf", "Falta la cabecera `X-Requested-With: secopilot-web`.");
-    }
 
     if (ruta === "/api/v1/secop/procesos" && metodo === "GET") {
       return consulta.get("codigo") === CODIGO ? json(copia(fichas)) : problema(404, "proceso-no-encontrado", "Sin fichas");
