@@ -167,3 +167,80 @@ def test_adjuntar_duplicado_sin_huella_en_el_listado_falla() -> None:
 
     with pytest.raises(ErrorHarness, match="duplicado"):
         _cliente(manejador).adjuntar(uuid4(), "p.pdf", b"x")
+
+
+def _cliente_con_documento(estado: str, causa: str | None) -> Any:
+    from types import SimpleNamespace
+
+    documento = SimpleNamespace(id=uuid4(), estado=SimpleNamespace(value=estado), causa_fallo=causa)
+    return SimpleNamespace(documentos=lambda _licitacion: [documento]), documento
+
+
+@pytest.mark.parametrize("estado", ["error_lectura", "sin_clasificar", "extraccion_fallida", "indexacion_fallida"])
+@pytest.mark.parametrize("causa", [None, "boom"])
+def test_un_estado_terminal_que_no_es_procesado_falla_con_o_sin_causa(estado: str, causa: str | None) -> None:
+    cliente, documento = _cliente_con_documento(estado, causa)
+    with pytest.raises(ErrorHarness, match=estado):
+        harness_eval._documento_procesado(cliente, uuid4(), documento.id)()
+
+
+@pytest.mark.parametrize("estado", ["en_cola", "en_procesamiento"])
+def test_un_estado_en_curso_sigue_esperando(estado: str) -> None:
+    cliente, documento = _cliente_con_documento(estado, None)
+    assert harness_eval._documento_procesado(cliente, uuid4(), documento.id)() is None
+
+
+def test_procesado_devuelve_el_documento() -> None:
+    cliente, documento = _cliente_con_documento("procesado", None)
+    assert harness_eval._documento_procesado(cliente, uuid4(), documento.id)() is documento
+
+
+def test_markdown_con_entorno_compartido_y_sin_coincidencia_explica_por_que() -> None:
+    texto = markdown(_datos(entorno_compartido=True, coincidencia=None))
+    assert "misma ejecución" in texto
+    assert "no se mide" in texto
+
+
+def test_en_modo_compartido_la_coincidencia_no_se_mide(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import json
+    from contextlib import contextmanager
+
+    from secopilot.harness.entorno import Api
+
+    @contextmanager
+    def abrir() -> Any:
+        yield Api(http=httpx.Client(), esperar=lambda: None)
+
+    monkeypatch.setattr(harness_eval, "_repetir", lambda *_a: _repeticion_falsa())
+    pliego = tmp_path / "p.pdf"
+    pliego.write_bytes(b"x")
+    for extra, compartido in (([], False), (["--api", "http://x"], True)):
+        salida = tmp_path / str(compartido)
+        ruta = harness_eval.ejecutar(
+            ["--proceso", "X", "--pliego", str(pliego), "--salida", str(salida), *extra],
+            abrir_api=abrir,
+            variables={"SECOPILOT_CLAVE_ADMIN": "x"},
+        )
+        datos = json.loads(ruta.with_suffix(".json").read_text(encoding="utf-8"))
+        assert datos["entorno_compartido"] is compartido
+        assert (datos["coincidencia"] is None) is compartido
+        assert len(datos["repeticiones"]) == 2
+
+
+def _repeticion_falsa() -> Any:
+    from secopilot.harness.emparejamiento import Elemento
+    from secopilot.harness.informe import Repeticion
+
+    class Ej:
+        commit = "c"
+        modelos: list[str] = []  # noqa: RUF012
+        prompts: dict[str, str] = {}  # noqa: RUF012
+        hash_prompts = "h"
+        parametros: dict[str, str] = {}  # noqa: RUF012
+        etapas: list[Any] = []  # noqa: RUF012
+        fin = inicio = duracion_s = None
+        tokens_entrada = tokens_salida = 0
+        coste_usd = None
+
+    elemento = Elemento(id="1", pagina=1, texto="t", orden=0, tipo="a", categoria="b")
+    return Repeticion(1, 0, None, [elemento], {}, Ej())  # type: ignore[arg-type]

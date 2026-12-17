@@ -141,7 +141,12 @@ def markdown(datos: Mapping[str, Any]) -> str:
         ]
     lineas += ["## Coincidencia entre ejecuciones", ""]
     c = datos["coincidencia"]
-    if c is None:
+    if c is None and datos["entorno_compartido"]:
+        lineas += [
+            "Coincidencia: no medida. Con `--api` las repeticiones leen la misma ejecución, por eso no se mide.",
+            "",
+        ]
+    elif c is None:
         lineas += ["Coincidencia: no medida (una sola repetición).", ""]
     else:
         lineas += [

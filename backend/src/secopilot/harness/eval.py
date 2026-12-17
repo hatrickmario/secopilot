@@ -33,6 +33,7 @@ from secopilot.harness.informe import (
 PROCESO_HUMO = "SINT-HUMO-001"
 REPETICIONES_POR_DEFECTO = 2
 ESPERA_MAXIMA_S = 3600.0
+EN_CURSO = frozenset({"en_cola", "en_procesamiento"})
 USUARIO = "admin"
 CLAVE_ADMIN = "SECOPILOT_CLAVE_ADMIN"
 
@@ -92,8 +93,9 @@ def _documento_procesado(
             raise ErrorHarness("el documento ya no está en la licitación")
         if documento.estado.value == "procesado":
             return documento
-        if documento.causa_fallo is not None:
-            raise ErrorHarness(f"el documento quedó {documento.estado.value}: {documento.causa_fallo}")
+        if documento.estado.value not in EN_CURSO:
+            causa = f": {documento.causa_fallo}" if documento.causa_fallo is not None else ""
+            raise ErrorHarness(f"el documento quedó {documento.estado.value}{causa}")
         return None
 
     return consulta
@@ -184,7 +186,8 @@ def ejecutar(
         },
         "repeticiones": [resumen_repeticion(r) for r in repeticiones],
         "gold": None if anotados is None else metricas_gold(primera, anotados, tramo),
-        "coincidencia": metricas_coincidencia(repeticiones),
+        # Con una API compartida las repeticiones releen la misma ejecución: la coincidencia sería siempre 1,0.
+        "coincidencia": None if args.api is not None else metricas_coincidencia(repeticiones),
     }
     args.salida.mkdir(parents=True, exist_ok=True)
     destino: Path = args.salida / f"{fecha.isoformat()}-{args.proceso}.md"
