@@ -60,6 +60,7 @@ COMMIT = "SINT-commit-eval"
 INVENTADA = "SINT esta exigencia no aparece en ninguna pagina del pliego"
 SIN_PROPUESTA_1 = "SINT requisito anotado que ninguna propuesta recoge en la primera pagina"
 SIN_PROPUESTA_2 = "SINT otro requisito anotado que ninguna propuesta recoge en la segunda pagina"
+SIN_PROPUESTA_3 = "SINT tercer anotado de la segunda pagina sin ninguna propuesta que lo recoja"
 # Diez caracteres distintos: un extraído que comparte un prefijo de n caracteres tiene solape n/10.
 ANOTADO = "0123456789"
 
@@ -182,11 +183,16 @@ def _veredicto(respalda: bool) -> dict[str, Any]:
     return {"respalda": respalda, "motivo": "SINT el fragmento respalda la exigencia" if respalda else "SINT dudoso"}
 
 
-def _respuestas(tipo_experiencia: str, categoria_mencion: str) -> list[dict[str, Any]]:
+VEREDICTOS = (True, False, True, True, True)
+
+
+def _respuestas(
+    tipo_experiencia: str, categoria_mencion: str, veredictos: tuple[bool, ...] = VEREDICTOS
+) -> list[dict[str, Any]]:
     """Tres extracciones (una por página) y cinco validaciones, en el orden de aparición de las propuestas.
 
     Se guardan cinco propuestas (existencia, párrafo, experiencia, mención, sembrado) y se descarta una inventada.
-    Validan existencia, párrafo y mención; quedan pendientes experiencia y sembrado.
+    Por defecto solo el párrafo (página 1) queda pendiente; el sembrado (página 3) valida y cae fuera del tramo 1-2.
     """
     return [
         {
@@ -207,13 +213,15 @@ def _respuestas(tipo_experiencia: str, categoria_mencion: str) -> list[dict[str,
                 _propuesta(INVENTADA, 3, "habilitante", "tecnica"),
             ]
         },
-        *[_veredicto(v) for v in (True, True, False, True, False)],
+        *[_veredicto(v) for v in veredictos],
     ]
 
 
 REPETICION_A = _respuestas("especificacion_tecnica", "documental")
 # Difiere de A en el tipo de la experiencia y en la categoría de la mención: de cinco emparejadas, coinciden tres.
 REPETICION_B = _respuestas("habilitante", "tecnica")
+# Segunda repetición de `test_con_gold`: con ella como fuente darían otras cifras (tipo de la experiencia ok, todo valida).
+REPETICION_C = _respuestas("criterio_ponderable", "documental", (True, True, True, True, True))
 
 
 class Entorno:
@@ -247,16 +255,16 @@ class Entorno:
 
 
 def _gold(ruta: Path) -> Path:
-    """Gold sintético de la guía §8. Tramo 1-2: cinco anotados, tres con propuesta; el de la página 3 queda fuera."""
+    """Gold sintético de la guía §8. Tramo 1-2: cinco anotados, dos con propuesta; el de la página 3 queda fuera."""
 
     def fila(id: str, pagina: int, texto: str, tipo: str, categoria: str) -> dict[str, Any]:
         return {"id": id, "pagina": pagina, "texto": texto, "tipo": tipo, "categoria": categoria, "subsanable": "si"}
 
     requisitos = [
-        fila("G01", 1, REQUISITO_EXISTENCIA_S1_11, "documento", "juridica"),
+        fila("G01", 1, REQUISITO_EXISTENCIA_S1_11.upper(), "documento", "financiera"),
         fila("G02", 1, SIN_PROPUESTA_1, "habilitante", "financiera"),
         fila("G03", 2, REQUISITO_EXPERIENCIA_S1_11, "ponderable", "equipo"),
-        fila("G04", 2, MENCION_NO_EXIGIDA.upper(), "especificacion", "tecnica"),
+        fila("G04", 2, SIN_PROPUESTA_3, "especificacion", "tecnica"),
         fila("G05", 2, SIN_PROPUESTA_2, "habilitante", "tecnica"),
         fila("G06", 3, REQUISITO_SEMBRADO_S1_07, "habilitante", "tecnica"),
     ]
@@ -290,27 +298,36 @@ def _correr(
 @pytest.mark.scenario("harness-v0:con-gold")
 def test_con_gold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     gold = _gold(tmp_path / "gold.json")
+    # La primera repetición es la fuente; la segunda daría otras cifras (tipo 2/2, 4 validadas, 0 pendientes).
     datos, markdown, entorno, _ = _correr(
-        tmp_path, monkeypatch, [REPETICION_A], "--gold", str(gold), "--tramo", "1-2", "--repeticiones", "1"
+        tmp_path,
+        monkeypatch,
+        [REPETICION_A, REPETICION_C],
+        "--gold",
+        str(gold),
+        "--tramo",
+        "1-2",
+        "--repeticiones",
+        "2",
     )
-    assert entorno.aperturas == 1
+    assert entorno.aperturas == 2
     metricas = datos["gold"]
     assert metricas is not None, "con `--gold` el informe lleva las métricas"
     assert metricas["tramo"] == [1, 2]
     assert metricas["anotados"] == 5, "solo los anotados de las páginas 1 y 2"
     assert metricas["propuestas"] == 4, "solo las propuestas de las páginas 1 y 2"
-    assert metricas["emparejados"] == 3
-    assert metricas["precision"] == pytest.approx(3 / 4)
-    assert metricas["recall"] == pytest.approx(3 / 5)
-    # Existencia: tipo bien (documento), categoría mal; experiencia: tipo mal, categoría bien (equipo); mención: tipo
-    # bien (especificacion) y categoría mal.
-    assert metricas["exactitud_tipo"] == pytest.approx(2 / 3)
-    assert metricas["exactitud_categoria"] == pytest.approx(1 / 3)
-    assert metricas["validadas"] == 3, "existencia, párrafo y mención validan; sembrado cae fuera del tramo"
-    assert metricas["pendientes"] == 1, "solo la experiencia queda pendiente dentro del tramo"
-    assert metricas["validadas_sin_anotado"] == 1, "el párrafo validó y ningún anotado lo recoge"
-    assert datos["coincidencia"] is None, "con una repetición no hay coincidencia"
-    assert "no medida" in markdown.lower()
+    assert metricas["emparejados"] == 2, "existencia y experiencia; el párrafo y la mención no tienen anotado"
+    assert metricas["precision"] == pytest.approx(2 / 4)
+    assert metricas["recall"] == pytest.approx(2 / 5)
+    # Existencia: tipo bien (documento) y categoría bien; experiencia: tipo mal (especificacion_tecnica) y categoría
+    # bien (equipo).
+    assert metricas["exactitud_tipo"] == pytest.approx(1 / 2)
+    assert metricas["exactitud_categoria"] == pytest.approx(2 / 2)
+    assert metricas["validadas"] == 3, "existencia, experiencia y mención; el sembrado valida pero está en la página 3"
+    assert metricas["pendientes"] == 1, "solo el párrafo queda pendiente dentro del tramo"
+    assert metricas["validadas_sin_anotado"] == 1, "la mención validó sin anotado; el párrafo sin anotado no validó"
+    assert datos["coincidencia"] is not None, "con dos repeticiones se mide la coincidencia"
+    assert "no medida" not in markdown.lower()
     assert "falta el gold" not in markdown.lower()
 
 
@@ -324,7 +341,7 @@ def test_sin_gold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "falta el gold" in markdown.lower()
     assert len(datos["repeticiones"]) == 2
     for repeticion in datos["repeticiones"]:
-        assert repeticion["por_estado"] == {"validado_automaticamente": 3, "pendiente_revision": 2}
+        assert repeticion["por_estado"] == {"validado_automaticamente": 4, "pendiente_revision": 1}
         assert repeticion["guardados"] == 5
     coincidencia = datos["coincidencia"]
     assert coincidencia is not None, "con dos repeticiones se mide la coincidencia"
@@ -385,3 +402,13 @@ def test_misma_grabacion_coincide_del_todo(tmp_path: Path, monkeypatch: pytest.M
     assert coincidencia["emparejadas"] == 5
     assert coincidencia["coinciden"] == 5
     assert coincidencia["proporcion"] == pytest.approx(1.0)
+
+
+@pytest.mark.fr("FR-26")
+@pytest.mark.fr("FR-27")
+@pytest.mark.scenario("harness-v0:coincidencia-entre-ejecuciones")
+def test_con_una_repeticion_la_coincidencia_no_se_mide(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    datos, markdown, entorno, _ = _correr(tmp_path, monkeypatch, [REPETICION_A], "--repeticiones", "1")
+    assert entorno.aperturas == 1
+    assert datos["coincidencia"] is None
+    assert "no medida" in markdown.lower()
