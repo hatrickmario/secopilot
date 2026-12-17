@@ -36,13 +36,43 @@ def test_el_openapi_versionado_es_el_generado() -> None:
     )
 
 
+BINARIO = {"type": "string", "format": "binary"}
+
+
+def _es_binaria(respuesta: dict[str, Any]) -> bool:
+    """Una descarga: su único contenido es `application/octet-stream` con un cuerpo binario."""
+    return respuesta.get("content") == {"application/octet-stream": {"schema": BINARIO}}
+
+
 def _respuesta_exitosa_incompleta(operacion: dict[str, Any]) -> bool:
-    """Toda operación tiene una respuesta 2xx; salvo la 204, con el esquema JSON del cuerpo."""
+    """Toda operación tiene una respuesta 2xx; salvo la 204 y las descargas binarias, con el esquema JSON del cuerpo."""
     exitosas = {codigo: r for codigo, r in operacion["responses"].items() if codigo.startswith("2")}
     return not exitosas or any(
-        codigo != "204" and not r.get("content", {}).get("application/json", {}).get("schema")
+        codigo != "204" and not _es_binaria(r) and not r.get("content", {}).get("application/json", {}).get("schema")
         for codigo, r in exitosas.items()
     )
+
+
+def test_ninguna_respuesta_declara_json_con_un_cuerpo_binario() -> None:
+    """Un cliente generado desde el OpenAPI no debe esperar JSON donde llegan bytes (análisis de #59)."""
+    falsas = [
+        f"{nombre} {codigo}"
+        for nombre, operacion in _operaciones()
+        for codigo, respuesta in operacion["responses"].items()
+        if respuesta.get("content", {}).get("application/json", {}).get("schema") == BINARIO
+    ]
+
+    assert falsas == []
+
+
+def test_las_descargas_del_original_son_solo_binarias() -> None:
+    rutas = _generado()["paths"]
+    descargas = [
+        "/api/v1/licitaciones/{licitacion_id}/documentos/{documento_id}/contenido",
+        "/api/v1/repositorio/documentos/{documento_id}/contenido",
+    ]
+
+    assert all(_es_binaria(rutas[ruta]["get"]["responses"]["200"]) for ruta in descargas)
 
 
 def test_cada_operacion_tiene_summary_y_esquema_de_su_respuesta_exitosa() -> None:
