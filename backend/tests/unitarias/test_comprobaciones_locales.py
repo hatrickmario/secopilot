@@ -295,9 +295,11 @@ def _propuesta(texto: str, tipo: str = "habilitante") -> dict[str, Any]:
     return {"texto_literal": texto, "pagina": 1, "tipo": tipo, "categoria": "juridica"}
 
 
-def _con_modelo(respuestas: list[str | dict[str, Any]]) -> Contenedor:
+def _con_modelo(
+    respuestas: list[str | dict[str, Any]], etapas: frozenset[str] = frozenset({"lectura", "extraccion"})
+) -> Contenedor:
     modelo = ClienteValidado(ClienteSimulado(respuestas), concurrencia_max=1, precios=RAIZ / "prompts" / "precios.yaml")
-    contenedor = Contenedor.en_memoria(etapas={"lectura", "extraccion"}, cliente_modelo=modelo)
+    contenedor = Contenedor.en_memoria(etapas=set(etapas), cliente_modelo=modelo)
     contenedor.crear_cuenta("admin", "SINT-clave-admin", "administracion")
     return contenedor
 
@@ -335,6 +337,49 @@ def test_la_rutina_de_extraccion_informa_de_los_recuentos_sin_texto(
     assert "comprobacion" not in resultado.detalle
     repetida = _comprobar_extraccion(contenedor, raiz)  # ya extraído: no vuelve a llamar al modelo
     assert (repetida.estado, "ya estaba adjunto" in repetida.detalle) == ("ok", True)
+
+
+CON_VALIDACION = frozenset({"lectura", "extraccion", "validacion"})
+
+
+def test_la_rutina_de_extraccion_espera_a_la_validacion_e_informa_de_sus_estados(
+    raiz: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tres = [_propuesta(x) for x in ("SINT comprobacion", "SINT", "comprobacion")]
+    contenedor = _con_modelo(
+        [
+            {"requisitos": tres},
+            {"requisitos": []},
+            {"respalda": True, "motivo": "SINT motivo"},
+            {"respalda": False, "motivo": "SINT motivo"},
+            "no es JSON",
+            "no es JSON",
+        ],
+        CON_VALIDACION,
+    )
+    # La primera espera deja el documento `procesado` con las validaciones en cola; la segunda las termina.
+    esperas = iter([{"lectura", "extraccion"}, CON_VALIDACION])
+    monkeypatch.setattr(time, "sleep", lambda _: drenar(contenedor, etapas=set(next(esperas))))
+
+    resultado = _comprobar_extraccion(contenedor, raiz)
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert "validación: 1 validados automáticamente y 2 pendientes de revisión (1 por fallo)" in resultado.detalle
+    assert "motivo" not in resultado.detalle
+
+
+def test_si_la_validacion_no_termina_la_espera_se_agota(raiz: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor = _con_modelo([{"requisitos": [_propuesta("SINT comprobacion")]}, {"requisitos": []}], CON_VALIDACION)
+
+    def solo_extrae(_: float) -> None:
+        drenar(contenedor, etapas={"lectura", "extraccion"})
+        monkeypatch.setattr(modulo, "ESPERA_PROCESAMIENTO_S", 0.0)
+
+    monkeypatch.setattr(time, "sleep", solo_extrae)
+
+    resultado = _comprobar_extraccion(contenedor, raiz)
+
+    assert (resultado.estado, resultado.detalle) == ("falla", "la ejecución no terminó al agotarse la espera")
 
 
 def test_sin_propuestas_la_rutina_de_extraccion_lo_dice(raiz: Path, worker: Callable[[Contenedor], None]) -> None:

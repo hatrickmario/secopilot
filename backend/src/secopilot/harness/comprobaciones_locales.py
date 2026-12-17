@@ -182,6 +182,28 @@ def rutina_sha(contexto: Contexto, fila: Fila) -> str:
     return detalle
 
 
+def _esperar_ejecucion(cliente: httpx.Client, ruta_licitacion: str) -> Ejecucion:
+    """La última ejecución cuando ya no le quedan trabajos. La validación sigue después de que el documento se procese."""
+    limite = time.monotonic() + ESPERA_PROCESAMIENTO_S
+    while (ejecucion := _ultima_ejecucion(cliente, ruta_licitacion)).fin is None:
+        if time.monotonic() >= limite:
+            raise ComprobacionFallida("la ejecución no terminó al agotarse la espera")
+        time.sleep(INTERVALO_CONSULTA_S)
+    return ejecucion
+
+
+def _recuento_validacion(ejecucion: Ejecucion) -> str:
+    """Los requisitos en cada estado de revisión, o que la validación no corrió."""
+    etapa = next((e for e in ejecucion.etapas if e.etapa == "validacion"), None)
+    if etapa is None or etapa.por_estado is None:
+        return "sin validación"
+    return (
+        f"validación: {etapa.por_estado.validado_automaticamente} validados automáticamente y "
+        f"{etapa.por_estado.pendiente_revision} pendientes de revisión ({etapa.fallidos} por fallo), "
+        f"{etapa.duracion_s:.0f} s"
+    )
+
+
 def _esperar_procesado(cliente: httpx.Client, adjunto: Adjunto) -> Documento:
     """El documento cuando deja de procesarse. Falla si termina en un estado de error o se agota la espera."""
     limite = time.monotonic() + ESPERA_PROCESAMIENTO_S
@@ -231,8 +253,9 @@ def _ultima_ejecucion(cliente: httpx.Client, ruta_licitacion: str) -> Ejecucion:
 
 
 def rutina_extraccion(contexto: Contexto, fila: Fila) -> str:
-    """S1-06-extraccion: espera a que termine la extracción e informa de los recuentos. No tiene valor esperado.
+    """S1-06-extraccion: espera a que terminen la extracción y la validación (S1-07) e informa de los recuentos.
 
+    No tiene valor esperado. El tiempo, los tokens y la validación son de toda la ejecución de la licitación.
     Los requisitos repetidos se guardan una vez, así que las propuestas son los guardados más los descartados.
     """
     adjunto = _adjuntar(contexto, fila)
@@ -240,7 +263,7 @@ def rutina_extraccion(contexto: Contexto, fila: Fila) -> str:
     documento = _esperar_procesado(cliente, adjunto)
     if documento.paginas is None or documento.requisitos_descartados is None:
         raise ComprobacionFallida("el documento está procesado, pero no tiene datos de la extracción")
-    ejecucion = _ultima_ejecucion(cliente, adjunto.ruta_licitacion)
+    ejecucion = _esperar_ejecucion(cliente, adjunto.ruta_licitacion)
     segundos = next((e.duracion_s for e in ejecucion.etapas if e.etapa == "extraccion"), None)
     if segundos is None:
         raise ComprobacionFallida("la última ejecución no tiene la etapa de extracción")
@@ -261,7 +284,8 @@ def rutina_extraccion(contexto: Contexto, fila: Fila) -> str:
         f"{guardados} con cita verificada ({verificadas}); {descartados} descartadas; "
         f"{sin_extraer}"
         f"{segundos / documento.paginas:.1f} s por página ({segundos:.0f} s en total); "
-        f"tokens {ejecucion.tokens_entrada} de entrada y {ejecucion.tokens_salida} de salida; "
+        f"{_recuento_validacion(ejecucion)}; "
+        f"tokens de toda la ejecución: {ejecucion.tokens_entrada} de entrada y {ejecucion.tokens_salida} de salida; "
         f"modelo {', '.join(ejecucion.modelos) or '-'}; {adjunto.previo}. Verificadas por página: {reparto}"
     )
 
