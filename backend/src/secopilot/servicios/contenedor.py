@@ -21,6 +21,7 @@ from secopilot.ia.embebedor import Embebedor, EmbebedorBgeM3, EmbebedorDetermini
 from secopilot.ia.extraccion import VERSION_PROMPT as VERSION_EXTRACCION
 from secopilot.ia.modelo import ClienteModelo, ClienteSimulado, ClienteValidado, crear_cliente_modelo
 from secopilot.ia.umbrales import RUTA_UMBRALES, Umbrales, cargar_umbrales
+from secopilot.ia.validacion import VERSION_PROMPT as VERSION_VALIDACION
 from secopilot.persistencia.base import crear_fabrica, crear_motor
 from secopilot.persistencia.bloques import BloqueRepositorio
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
@@ -59,6 +60,7 @@ from secopilot.servicios.puertos import (
     RepositorioRequisitos,
 )
 from secopilot.servicios.sesiones import Reloj, ServicioSesiones
+from secopilot.servicios.validacion import etapa_validacion
 
 # Las grabaciones del repositorio (`backend/tests/grabaciones/secop`), resueltas desde este archivo: no dependen del
 # directorio actual. Son la fuente por defecto de `Contenedor.en_memoria()`.
@@ -127,6 +129,7 @@ class Contenedor:
         self.etapas = RegistroEtapas(etapas)
         self.etapas.registrar(Etapa.lectura, etapa_lectura)  # la de S1-05; una prueba puede sustituirla
         self.etapas.registrar(Etapa.extraccion, etapa_extraccion, version_prompt=VERSION_EXTRACCION)
+        self.etapas.registrar(Etapa.validacion, etapa_validacion, version_prompt=VERSION_VALIDACION)
         self.etapas.registrar(Etapa.indexacion, etapa_indexacion)  # la de S1-09b; solo en el ámbito `repositorio`
         self.licitaciones = licitaciones
         self.catalogo = CatalogoPublicado(licitaciones)
@@ -142,6 +145,8 @@ class Contenedor:
                 almacen_trabajos.documentos = self.documentos
             if isinstance(self.documentos_empresa, DocumentoEmpresaRepositorioMemoria):
                 almacen_trabajos.documentos_empresa = self.documentos_empresa
+            if isinstance(self.documentos, DocumentoRepositorioMemoria):
+                almacen_trabajos.requisitos.documentos = self.documentos
         self.bloques: RepositorioBloques = self._bloques_de(almacen_trabajos, bloques)
         # Con la cola en memoria, los requisitos son los suyos: `cerrar` escribe en ellos.
         self.requisitos: RepositorioRequisitos = (

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.requisitos import ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
+from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -28,7 +29,7 @@ from secopilot.dominio.trabajos import (
 )
 from secopilot.persistencia.base import Base
 from secopilot.persistencia.bloques import escribir_resultado
-from secopilot.persistencia.requisitos import escribir_extraccion
+from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
 
 # Solo las columnas que `cerrar` consulta; `documentos.py` importa de este módulo, así que no se puede importar su modelo.
 _DOCUMENTOS = table(
@@ -255,11 +256,28 @@ class AlmacenTrabajosSql:
                 return False
             if isinstance(pendiente, ResultadoExtraccion):
                 escribir_extraccion(sesion, pendiente)
+            elif isinstance(pendiente, ResultadoValidacion):
+                escribir_validacion(
+                    sesion,
+                    pendiente.requisito_id,
+                    owner_id=pendiente.owner_id,
+                    estado=pendiente.estado,
+                    motivo=pendiente.motivo,
+                )
             elif pendiente is not None:
                 escribir_resultado(sesion, pendiente)
+            if estado is EstadoTrabajo.fallido:
+                self._al_fallar(sesion, sesion.get_one(TrabajoFila, trabajo_id))
             for nuevo in siguientes:
                 self._insertar(sesion, nuevo)
             return True
+
+    @staticmethod
+    def _al_fallar(sesion: Session, fila: TrabajoFila) -> None:
+        """Un trabajo `validacion` que acaba `fallido`, por lo que sea, deja su requisito `pendiente_revision` (FR-30)."""
+        if fila.etapa == Etapa.validacion.value:
+            estado, motivo = estado_tras_validacion(None)
+            escribir_validacion(sesion, fila.unidad_id, owner_id=fila.owner_id, estado=estado, motivo=motivo)
 
     @staticmethod
     def _documento_vigente(sesion: Session, resultado: ResultadoEtapa) -> bool:
@@ -305,6 +323,7 @@ class AlmacenTrabajosSql:
                 if fila.intentos >= intentos_max:
                     fila.estado = EstadoTrabajo.fallido.value
                     fila.causa_fallo = "infraestructura:LatidoVencido"
+                    self._al_fallar(sesion, fila)
                 else:
                     fila.estado = EstadoTrabajo.pendiente.value
             return len(filas)

@@ -73,6 +73,10 @@ def documento_no_encontrado() -> ProblemaError:
     return ProblemaError(404, "documento-no-encontrado", "Documento no encontrado", "No existe ese documento.")
 
 
+def requisito_no_encontrado() -> ProblemaError:
+    return ProblemaError(404, "requisito-no-encontrado", "Requisito no encontrado", "No existe ese requisito.")
+
+
 def peticion_demasiado_grande() -> ProblemaError:
     return ProblemaError(
         413,

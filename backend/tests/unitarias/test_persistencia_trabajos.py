@@ -202,6 +202,9 @@ def test_cerrar_con_una_indexacion_de_un_documento_retirado_falla_sin_escribir_l
             self.consultas.append(consulta)
             return type("_R", (), {"rowcount": 1, "first": lambda self: None})()  # el documento ya no está
 
+        def get_one(self, *_: Any) -> Any:  # `cerrar` mira la etapa del trabajo que falla
+            return type("_F", (), {"etapa": Etapa.indexacion.value})()
+
     escritas: list[Any] = []
     monkeypatch.setattr(modulo, "escribir_resultado", lambda sesion, resultado: escritas.append(resultado))
     sesion = _SesionSinDocumento()

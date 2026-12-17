@@ -251,6 +251,13 @@ def test_requisitos_tiene_texto_largo_huella_unica_y_se_borra_con_su_documento()
     assert "CONSTRAINT uq_requisitos_documento_huella UNIQUE (documento_id, huella)" in ddl
 
 
+def test_la_revision_de_requisitos_anade_columnas_sin_romper_las_filas_que_existan() -> None:
+    ddl = _ddl("0009:0010")
+
+    assert "ADD COLUMN fragmento_citado MEDIUMTEXT NOT NULL DEFAULT ''" in ddl
+    assert "ADD COLUMN motivo_revision MEDIUMTEXT" in ddl
+
+
 def test_fragmentos_es_una_columna_nula_de_lecturas_y_se_quita_al_bajar() -> None:
     subir = _ddl("0007:0008")
     bajar = _ddl("0008:0007", bajar=True)

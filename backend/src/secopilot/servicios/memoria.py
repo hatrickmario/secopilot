@@ -4,6 +4,7 @@ Reproducen las restricciones que da la base real (unicidad), para que lo que pas
 """
 
 import threading
+from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -16,8 +17,9 @@ from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoE
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente
-from secopilot.dominio.requisitos import Requisito, ResultadoExtraccion
+from secopilot.dominio.requisitos import EstadoRevision, Requisito, ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
+from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -135,6 +137,8 @@ class RequisitoRepositorioMemoria:
     def __init__(self) -> None:
         self._cerrojo = threading.RLock()
         self._extracciones: dict[UUID, ResultadoExtraccion] = {}  # por documento
+        # Lo asigna el `Contenedor`: al retirar un documento dejan de verse sus requisitos, como con el borrado en cascada.
+        self.documentos: DocumentoRepositorioMemoria | None = None
 
     def reemplazar(self, resultado: ResultadoExtraccion) -> None:
         """Sustituye la extracción del documento; lo llama `cerrar` con el cerrojo de la cola tomado."""
@@ -144,7 +148,35 @@ class RequisitoRepositorioMemoria:
     def _propias(self, ambito_id: UUID, owner_id: OwnerId) -> list[ResultadoExtraccion]:
         with self._cerrojo:
             propias = [x for x in self._extracciones.values() if (x.ambito_id, x.owner_id) == (ambito_id, owner_id)]
-        return sorted(propias, key=lambda x: x.documento_id)
+        vigentes = [x for x in propias if self.documentos is None or self.documentos.existe(x.documento_id, x.owner_id)]
+        return sorted(vigentes, key=lambda x: x.documento_id)
+
+    def escribir_validacion(self, requisito_id: UUID, *, estado: EstadoRevision, motivo: str) -> None:
+        """Guarda lo que decidió la validación."""
+        with self._cerrojo:
+            for documento_id, x in self._extracciones.items():
+                requisitos = tuple(
+                    replace(r, estado_revision=estado, motivo_revision=motivo) if r.id == requisito_id else r
+                    for r in x.requisitos
+                )
+                self._extracciones[documento_id] = replace(x, requisitos=requisitos)
+
+    def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None:
+        propios = (r for x in self._propias(ambito_id, owner_id) for r in x.requisitos)
+        return next((r for r in propios if r.id == requisito_id), None)
+
+    def recuento_validacion(
+        self, requisito_ids: Collection[UUID], *, ambito_id: UUID, owner_id: OwnerId
+    ) -> dict[EstadoRevision, int]:
+        pedidos = set(requisito_ids)
+        return dict(
+            Counter(
+                r.estado_revision
+                for x in self._propias(ambito_id, owner_id)
+                for r in x.requisitos
+                if r.id in pedidos and r.estado_revision is not None
+            )
+        )
 
     def listar(
         self,
@@ -152,6 +184,7 @@ class RequisitoRepositorioMemoria:
         *,
         owner_id: OwnerId,
         documento_id: UUID | None = None,
+        estado_revision: EstadoRevision | None = None,
         limite: int,
         desplazamiento: int = 0,
     ) -> tuple[list[Requisito], int]:
@@ -160,6 +193,7 @@ class RequisitoRepositorioMemoria:
             for x in self._propias(ambito_id, owner_id)
             if documento_id is None or x.documento_id == documento_id
             for r in x.requisitos
+            if estado_revision is None or r.estado_revision is estado_revision
         ]
         return coinciden[desplazamiento : desplazamiento + limite], len(coinciden)
 
@@ -289,15 +323,7 @@ class AlmacenTrabajosMemoria:
             ):
                 return False
             if resultado is not None and estado is EstadoTrabajo.hecho and self._retirado(resultado):
-                self._trabajos[trabajo_id] = replace(
-                    trabajo,
-                    estado=EstadoTrabajo.fallido,
-                    causa_fallo=resultado.causa_retirado,
-                    token_reclamo=None,
-                    latido=None,
-                    actualizado_en=self._ahora(),
-                )
-                return True
+                estado, causa, siguientes, resultado = EstadoTrabajo.fallido, resultado.causa_retirado, (), None
             self._trabajos[trabajo_id] = replace(
                 trabajo, estado=estado, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=self._ahora()
             )
@@ -306,9 +332,21 @@ class AlmacenTrabajosMemoria:
             if resultado is not None and estado is EstadoTrabajo.hecho:
                 if isinstance(resultado, ResultadoExtraccion):
                     self.requisitos.reemplazar(resultado)
+                elif isinstance(resultado, ResultadoValidacion):
+                    self.requisitos.escribir_validacion(
+                        resultado.requisito_id, estado=resultado.estado, motivo=resultado.motivo
+                    )
                 else:
                     self.bloques.escribir(resultado)
+            if estado is EstadoTrabajo.fallido:
+                self._al_fallar(trabajo)
             return True
+
+    def _al_fallar(self, trabajo: Trabajo) -> None:
+        """Un trabajo `validacion` que acaba `fallido`, por lo que sea, deja su requisito `pendiente_revision` (FR-30)."""
+        if trabajo.etapa is Etapa.validacion:
+            estado, motivo = estado_tras_validacion(None)
+            self.requisitos.escribir_validacion(trabajo.unidad_id, estado=estado, motivo=motivo)
 
     def _retirado(self, resultado: ResultadoEtapa) -> bool:
         """El documento ya no está en el repositorio de su tipo de propietario; sin ese repositorio, no se comprueba."""
@@ -328,6 +366,8 @@ class AlmacenTrabajosMemoria:
             ]
             for trabajo in vencidos:
                 agotado = trabajo.intentos >= intentos_max
+                if agotado:
+                    self._al_fallar(trabajo)
                 self._trabajos[trabajo.id] = replace(
                     trabajo,
                     estado=EstadoTrabajo.fallido if agotado else EstadoTrabajo.pendiente,

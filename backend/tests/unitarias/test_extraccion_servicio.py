@@ -65,7 +65,7 @@ def _documento(contenedor: Contenedor, licitacion_id: UUID) -> DocumentoConEstad
 def _requisitos(contenedor: Contenedor, licitacion_id: UUID, **extra: Any) -> tuple[list[Requisito], int]:
     encontrados = listar_requisitos(contenedor, Perfil.ADMINISTRACION, licitacion_id, limite=200, **extra)
     assert encontrados is not None
-    return encontrados
+    return [x.requisito for x in encontrados[0]], encontrados[1]
 
 
 def _trabajo(contenedor: Contenedor, licitacion_id: UUID, etapa: Etapa) -> Trabajo:
@@ -235,6 +235,9 @@ def test_una_empresa_solo_ve_los_requisitos_de_licitaciones_publicadas_y_se_filt
     assert listar_requisitos(contenedor, Perfil.ADMINISTRACION, uuid4(), limite=50) is None
     visibles = listar_requisitos(contenedor, Perfil.EMPRESA, publicada, limite=1, desplazamiento=1)
     assert visibles is not None
-    assert ([r.texto_literal for r in visibles[0]], visibles[1]) == ([otra], 2)
+    assert ([(x.requisito.texto_literal, x.documento_nombre) for x in visibles[0]], visibles[1]) == (
+        [(otra, "SINT-a.pdf")],
+        2,
+    )
     assert _requisitos(contenedor, publicada, documento_id=documento_id)[1] == 2
     assert _requisitos(contenedor, publicada, documento_id=uuid4()) == ([], 0)

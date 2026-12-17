@@ -13,7 +13,7 @@ from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
-from secopilot.dominio.requisitos import Requisito
+from secopilot.dominio.requisitos import EstadoRevision, Requisito
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
@@ -114,8 +114,8 @@ class AlmacenTrabajos(Protocol):
 
         Libera el token y el latido. `False` (sin escribir nada, tampoco el resultado) si el trabajo ya no está
         `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El `resultado` se escribe según
-        su tipo: el de una lectura o una extracción reemplaza lo que el documento tuviera de esa etapa y el de una
-        indexación guarda su recuento.
+        su tipo: el de una lectura o una extracción reemplaza lo que el documento tuviera de esa etapa, el de una
+        indexación guarda su recuento y el de una validación, el estado de su requisito.
         """
         ...
 
@@ -298,10 +298,19 @@ class RepositorioRequisitos(Protocol):
         *,
         owner_id: OwnerId,
         documento_id: UUID | None = None,
+        estado_revision: EstadoRevision | None = None,
         limite: int,
         desplazamiento: int = 0,
     ) -> tuple[list[Requisito], int]:
-        """Los requisitos de la licitación (de ese documento, si se pide) por documento y orden, y el total sin paginar."""
+        """Los de la licitación (de ese documento o en ese estado, si se pide) por documento y orden, y el total sin paginar."""
+        ...
+
+    def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None: ...
+
+    def recuento_validacion(
+        self, requisito_ids: Collection[UUID], *, ambito_id: UUID, owner_id: OwnerId
+    ) -> dict[EstadoRevision, int]:
+        """Cuántos de esos requisitos dejó la validación por agente en cada estado; los demás estados no aparecen."""
         ...
 
     def descartados(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, int]:

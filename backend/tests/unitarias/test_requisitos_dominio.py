@@ -13,6 +13,7 @@ from secopilot.dominio.requisitos import (
     Requisito,
     TipoRequisito,
     bloque_de_cita,
+    fragmento_de_cita,
     huella_requisito,
     normalizar,
     verificar_propuesta,
@@ -81,6 +82,7 @@ def test_una_propuesta_valida_da_el_requisito_con_su_huella() -> None:
     )
     assert requisito.bloque_id == bloques[1].id
     assert requisito.estado_revision is None
+    assert requisito.fragmento_citado == "SINT titulo\nEl proponente debe\naportar el RUT."
     esperado = f"{DOCUMENTO}|1|el proponente debe aportar el rut."
     assert requisito.huella == hashlib.sha256(esperado.encode()).hexdigest()
 
@@ -102,6 +104,13 @@ def test_la_huella_no_cambia_con_mayusculas_ni_espacios_y_si_con_la_pagina() -> 
 )
 def test_una_propuesta_invalida_se_descarta_con_su_causa(cambios: dict[str, str], causa: CausaDescarte) -> None:
     assert _verificar(_bloques("El proponente debe aportar el RUT."), **cambios) is causa
+
+
+@pytest.mark.parametrize(("posicion", "esperado"), [(0, "a\nb"), (1, "a\nb\nc"), (3, "c\nd")])
+def test_el_fragmento_son_el_bloque_y_sus_vecinos_que_existan(posicion: int, esperado: str) -> None:
+    bloques = _bloques("a", "b", "c", "d")
+
+    assert fragmento_de_cita(bloques[posicion].id, bloques) == esperado
 
 
 def test_las_celdas_vacias_de_una_fila_de_tabla_no_cambian_el_texto_normalizado() -> None:
