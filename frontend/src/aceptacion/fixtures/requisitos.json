@@ -1,0 +1,56 @@
+{
+  "elementos": [
+    {
+      "id": "33333333-3333-4333-8333-333333333331",
+      "documento_id": "22222222-2222-4222-8222-222222222222",
+      "documento_nombre": "SINT-pliego.pdf",
+      "texto_literal": "SINT El proponente debe aportar el certificado de existencia y representación legal.",
+      "pagina": 1,
+      "bloque_id": "44444444-4444-4444-8444-444444444441",
+      "tipo": "habilitante",
+      "categoria": "juridica",
+      "fragmento_citado": "SINT El proponente debe aportar el certificado de existencia y representación legal.",
+      "huella": "1111111111111111111111111111111111111111111111111111111111111111",
+      "estado_revision": "validado_automaticamente",
+      "motivo_revision": "SINT el fragmento respalda la exigencia",
+      "decidido_por": null,
+      "decidido_en": null,
+      "motivo_descarte": null
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333332",
+      "documento_id": "22222222-2222-4222-8222-222222222222",
+      "documento_nombre": "SINT-pliego.pdf",
+      "texto_literal": "SINT El proponente debe acreditar experiencia en dos contratos de suministro.",
+      "pagina": 2,
+      "bloque_id": "44444444-4444-4444-8444-444444444442",
+      "tipo": "habilitante",
+      "categoria": "experiencia",
+      "fragmento_citado": "SINT El proponente debe acreditar experiencia en dos contratos de suministro.",
+      "huella": "2222222222222222222222222222222222222222222222222222222222222222",
+      "estado_revision": "pendiente_revision",
+      "motivo_revision": "SINT el fragmento no respalda la exigencia",
+      "decidido_por": null,
+      "decidido_en": null,
+      "motivo_descarte": null
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "documento_id": "22222222-2222-4222-8222-222222222222",
+      "documento_nombre": "SINT-pliego.pdf",
+      "texto_literal": "SINT El proponente debe asistir a la visita técnica del 10 de enero.",
+      "pagina": 3,
+      "bloque_id": "44444444-4444-4444-8444-444444444443",
+      "tipo": "documento_obligatorio",
+      "categoria": "documental",
+      "fragmento_citado": "SINT El proponente debe asistir a la visita técnica del 10 de enero.",
+      "huella": "3333333333333333333333333333333333333333333333333333333333333333",
+      "estado_revision": "pendiente_revision",
+      "motivo_revision": "SINT dudoso",
+      "decidido_por": null,
+      "decidido_en": null,
+      "motivo_descarte": null
+    }
+  ],
+  "total": 3
+}
