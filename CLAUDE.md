@@ -101,7 +101,8 @@ los lanza el ingeniero o la CI, nunca un agente (el sandbox deja Docker fuera a 
   (minúsculas y guiones). Otro nombre hace fallar `pr-metadata`.
 - Trailers en cada commit: `Linear: <ID>` y `Role:`. En una historia, `Role: tester` o `Role: dev` y además
   `OpenSpec-Change: <change-id>`. En planning, close y factory, `Role: main`.
-- `backend/tests/aceptacion/**` solo cambia en commits `Role: tester`, y esos commits solo tocan esa carpeta.
+- `backend/tests/aceptacion/**` y, en la interfaz, `frontend/src/aceptacion/**` solo cambian en commits `Role: tester`,
+  y esos commits solo tocan esas carpetas.
 - Mensaje en español: `<tipo>(<alcance>): …`, con tipo `feat`, `fix`, `docs`, `test` o `chore` y alcance el área o el
   issue (`feat(api): …`, `docs(S0-11): …`).
 - Actualiza en el mismo PR los documentos vivos que cambien (ADR, PRD, `dor-dod.md`, READMEs).
