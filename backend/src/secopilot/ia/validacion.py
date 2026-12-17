@@ -12,7 +12,7 @@ VERSION_PROMPT = "v1"
 # Cambiarlos, como cambiar el prompt o el esquema, invalida las grabaciones (ADR-008 §3.11).
 PARAMETROS = {"max_tokens": 4000, "esfuerzo": "medium"}
 # Las etiquetas que separan los datos en la petición, como podrían venir escritas en un documento.
-_ETIQUETA = re.compile(r"<(\s*/?\s*(?:propuesta|fragmento)\s*)>", re.IGNORECASE)
+_ETIQUETA = re.compile(r"<(\s*/?\s*(?:propuesta|fragmento)\b[^<>]*)>", re.IGNORECASE)
 
 
 class SalidaValidacion(BaseModel):
