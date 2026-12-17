@@ -1,8 +1,8 @@
 ## 1. Tareas
 
-- [ ] 1.1 `emparejamiento` y `metricas` puros, con unitarias al 100 % de ramas
-- [ ] 1.2 Cliente HTTP del harness sobre `secopilot.contrato`
-- [ ] 1.3 `secopilot.harness.eval` con informe Markdown y JSON
+- [x] 1.1 `emparejamiento` y `metricas` puros, con unitarias al 100 % de ramas
+- [x] 1.2 Cliente HTTP del harness sobre `secopilot.contrato`
+- [x] 1.3 `secopilot.harness.eval` con informe Markdown y JSON
 - [ ] 1.4 Corrida `SINT-` del harness en `make humo` (el objetivo lo deja el PR de planning)
 
 ## 2. Lista de pruebas
