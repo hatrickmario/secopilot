@@ -571,7 +571,7 @@
                 "type": "null"
               }
             ],
-            "description": "Solo en `validacion`: lo que decidió el agente. No cambia con la revisión posterior de una persona."
+            "description": "Solo en `validacion`: en qué estado dejó la etapa cada requisito. Una validación fallida cuenta como `pendiente_revision`. No cambia con la revisión posterior de una persona."
           },
           "reintentos": {
             "description": "Ejecuciones de más que tuvieron los trabajos de la etapa.",
@@ -1117,7 +1117,7 @@
         "type": "object"
       },
       "RequisitosPorEstado": {
-        "description": "Cuántos requisitos dejó la validación por agente en cada estado de revisión.",
+        "description": "Cuántos requisitos dejó la etapa `validacion` en cada estado de revisión.",
         "properties": {
           "pendiente_revision": {
             "title": "Pendiente Revision",

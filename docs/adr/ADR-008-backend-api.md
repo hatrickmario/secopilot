@@ -225,7 +225,7 @@ Mientras quede un trabajo `fallido` en una postulación, el resumen y la recomen
 | Elemento | Estado (API) | Etiqueta |
 |---|---|---|
 | Trabajo | `pendiente` · `en_curso` · `hecho` · `fallido` | En cola · En procesamiento · Hecho · Fallido |
-| Documento (derivado de sus trabajos) | `en_cola` (algún trabajo `pendiente` y ninguno `en_curso`) · `en_procesamiento` (alguno `en_curso`) · `procesado` (todos `hecho`) · `error_lectura` · `sin_clasificar` · `extraccion_fallida` · `indexacion_fallida` | En cola · En procesamiento · Procesado · Lectura fallida · Sin clasificar · Extracción fallida · Indexación fallida |
+| Documento (derivado de los trabajos cuya unidad es el documento; los de `validacion`, por requisito, no cuentan) | `en_cola` (algún trabajo `pendiente` y ninguno `en_curso`) · `en_procesamiento` (alguno `en_curso`) · `procesado` (todos `hecho`) · `error_lectura` · `sin_clasificar` · `extraccion_fallida` · `indexacion_fallida` | En cola · En procesamiento · Procesado · Lectura fallida · Sin clasificar · Extracción fallida · Indexación fallida |
 | Requisito de una licitación (revisión) | `validado_automaticamente` · `pendiente_revision` · `confirmado` · `descartado` | Validado automáticamente · Pendiente de revisión · Confirmado · Descartado |
 | Licitación | `borrador` · `publicada` | Borrador · Publicada |
 | Postulación | `borrador` · `enviada` | Borrador · Enviada |

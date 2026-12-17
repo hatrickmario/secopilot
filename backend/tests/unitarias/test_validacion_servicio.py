@@ -9,7 +9,7 @@ import pytest
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, Perfil
 from secopilot.dominio.licitaciones import EstadoLicitacion
 from secopilot.dominio.requisitos import EstadoRevision, Requisito
-from secopilot.dominio.trabajos import EstadoDocumento, EstadoTrabajo, Etapa
+from secopilot.dominio.trabajos import Ambito, EstadoDocumento, EstadoTrabajo, Etapa
 from secopilot.ia.modelo import ClienteSimulado, ClienteValidado
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import LicitacionInexistente
@@ -77,6 +77,37 @@ def test_cada_requisito_tiene_su_trabajo_y_queda_con_su_estado_y_motivo() -> Non
         EstadoRevision.validado_automaticamente: 1,
         EstadoRevision.pendiente_revision: 1,
     }
+
+
+@pytest.mark.parametrize(
+    ("respuesta", "validados", "pendientes"), [(SI, 1, 0), (NO, 0, 1)], ids=["todos-validados", "todos-pendientes"]
+)
+def test_un_estado_sin_requisitos_cuenta_cero(respuesta: dict[str, Any], validados: int, pendientes: int) -> None:
+    contenedor = _contenedor(_salida(_propuesta()), respuesta)
+    licitacion_id, _ = _preparar(contenedor)
+
+    drenar(contenedor)
+
+    assert _por_estado(contenedor, licitacion_id) == {
+        EstadoRevision.validado_automaticamente: validados,
+        EstadoRevision.pendiente_revision: pendientes,
+    }
+
+
+def test_las_llamadas_de_la_validacion_quedan_en_el_registro_de_la_ejecucion() -> None:
+    contenedor = _contenedor(_salida(_propuesta(), _propuesta(OTRA)), SI, NO)
+    licitacion_id, _ = _preparar(contenedor)
+
+    drenar(contenedor)
+
+    dueno: Any = {
+        "tipo_propietario": _trabajo(contenedor, licitacion_id, Etapa.validacion).tipo_propietario,
+        "owner_id": OWNER_ADMINISTRACION,
+    }
+    ejecucion = contenedor.ejecuciones.ultima(Ambito.licitacion, licitacion_id, **dueno)
+    assert ejecucion is not None
+    llamadas = contenedor.ejecuciones.listar_llamadas(ejecucion.id, **dueno)
+    assert [x.prompt_id for x in llamadas] == ["extraccion", "validacion", "validacion"]
 
 
 def test_un_fallo_del_modelo_deja_el_requisito_pendiente_y_el_documento_procesado() -> None:
@@ -164,4 +195,6 @@ def test_sin_validacion_activa_no_se_encola_nada() -> None:
     licitacion_id, _ = _preparar(contenedor)
 
     assert drenar(contenedor) == 2
+    trabajos = contenedor.trabajos.listar_ambito_global(Ambito.licitacion, licitacion_id)
+    assert {t.etapa for t in trabajos} == {Etapa.lectura, Etapa.extraccion}
     assert _unico(contenedor, licitacion_id).estado_revision is None
