@@ -1,16 +1,22 @@
 // e2e de navegador del flujo de empresa (interfaz-empresa, tarea 1.5). Como el de administración, lo lanza un
 // ingeniero con `make e2e-navegador`; necesita la licitación de CO1.NTC.10633812 publicada, que deja
-// flujo-administracion.spec.ts (Playwright los ejecuta en orden, con un solo worker). Como evidencia sube el PDF
-// SINT- de SINT_PLIEGO, el único que prepara el objetivo: la prueba comprueba el recorrido, no la valoración.
+// flujo-administracion.spec.ts (Playwright los ejecuta en orden, con un solo worker). Como en G3, sube los
+// certificados de existencia y de experiencia de SINT-A, que el objetivo deja en SINT_EXISTENCIA y SINT_EXPERIENCIA.
 import { expect, test } from "@playwright/test";
 
 const CODIGO = "CO1.NTC.10633812";
 const CLAVE = process.env.SECOPILOT_CLAVE_SINT_A ?? "";
-const PLIEGO = process.env.SINT_PLIEGO ?? "";
+const EVIDENCIAS = [
+  // Cada certificado va al requisito que respalda; la fila se reconoce por su texto literal.
+  { requisito: /certificado de existencia y representación legal/, archivo: process.env.SINT_EXISTENCIA ?? "" },
+  { requisito: /experiencia con máximo tres \(3\) contratos/, archivo: process.env.SINT_EXPERIENCIA ?? "" },
+];
 
 test("la empresa aplica, carga evidencias, confirma y ve el resultado", async ({ page }) => {
   expect(CLAVE, "falta SECOPILOT_CLAVE_SINT_A (lo pone el Makefile desde .env)").not.toBe("");
-  expect(PLIEGO, "falta SINT_PLIEGO (lo pone `make e2e-navegador`)").not.toBe("");
+  for (const { archivo } of EVIDENCIAS) {
+    expect(archivo, "faltan SINT_EXISTENCIA y SINT_EXPERIENCIA (los pone `make e2e-navegador`)").not.toBe("");
+  }
 
   await page.goto("/catalogo");
   await page.getByLabel("Usuario").fill("SINT-A");
@@ -27,12 +33,12 @@ test("la empresa aplica, carga evidencias, confirma y ve el resultado", async ({
 
   const confirmar = page.getByRole("button", { name: "Confirmar e iniciar análisis" });
   if (await confirmar.count()) {
-    for (const indice of [0, 1]) {
-      await requisitos.getByRole("button", { name: "Cargar documentos" }).nth(indice).click();
+    for (const { requisito, archivo } of EVIDENCIAS) {
+      await requisitos.getByRole("row", { name: requisito }).getByRole("button", { name: "Cargar documentos" }).click();
       await expect(page.getByRole("form", { name: "Cargar documentos" })).toContainText(
         "El contenido que cargas se envía a servicios externos de IA.",
       );
-      await page.getByLabel("Documentos PDF").setInputFiles(PLIEGO);
+      await page.getByLabel("Documentos PDF").setInputFiles(archivo);
       await page.getByRole("button", { name: "Subir" }).click();
       await expect(page.getByRole("form", { name: "Cargar documentos" })).toHaveCount(0);
     }
