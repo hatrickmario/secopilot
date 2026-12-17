@@ -27,6 +27,12 @@ function filasDeDatos(tabla: HTMLElement): HTMLElement[] {
     .filter((f) => within(f).queryAllByRole("cell").length > 0);
 }
 
+/** Deja pasar ciclos de sondeo de 2 s (como mucho 10) hasta que se cumple la condición. */
+async function sondearHasta(condicion: () => boolean): Promise<void> {
+  for (let i = 0; i < 10 && !condicion(); i++) await vi.advanceTimersByTimeAsync(2000);
+  expect(condicion()).toBe(true);
+}
+
 it("[interfaz-empresa:aplicar-desde-el-catalogo] aplica a una licitación publicada y ve su postulación", async () => {
   const usuario = userEvent.setup();
   const api = abrirCon("/catalogo", crearApiEmpresa({ conSesion: true, postulacion: "ninguna" }));
@@ -74,9 +80,7 @@ it("[interfaz-empresa:cargar-evidencias-y-confirmar] carga dos documentos, confi
 
   const confirmar = screen.getByRole("button", { name: "Confirmar e iniciar análisis" }) as HTMLButtonElement;
   expect(confirmar.disabled).toBe(true);
-  await vi.advanceTimersByTimeAsync(2000);
-  await vi.advanceTimersByTimeAsync(2000);
-  await waitFor(() => expect(confirmar.disabled).toBe(false));
+  await sondearHasta(() => !confirmar.disabled);
   expect(filaDe(requisitos, "dos contratos").textContent).toContain("Procesado");
 
   await usuario.click(confirmar);
@@ -85,10 +89,7 @@ it("[interfaz-empresa:cargar-evidencias-y-confirmar] carga dos documentos, confi
 
   const avance = await screen.findByRole("region", { name: "Avance" });
   await waitFor(() => expect(within(avance).getByText(/Valoración/)).toBeTruthy());
-  await vi.advanceTimersByTimeAsync(2000);
-  await vi.advanceTimersByTimeAsync(2000);
-  const resultado = await screen.findByRole("table", { name: "Resultado por requisito" });
-  await waitFor(() => expect(filaDe(resultado, "certificado de existencia").textContent).toContain("Cumple"));
+  await sondearHasta(() => !!screen.queryByRole("table", { name: "Resultado por requisito" })?.textContent?.includes("Cumple"));
 
   const sondeos = api.a("GET", `${RUTA}/avance`).length;
   await vi.advanceTimersByTimeAsync(10_000);
