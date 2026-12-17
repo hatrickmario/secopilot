@@ -87,7 +87,7 @@ def listar(
         {
             200: {
                 "description": "Los bytes del original, tal cual se subieron",
-                "content": {"application/octet-stream": BINARIO, "application/json": BINARIO},
+                "content": {"application/octet-stream": BINARIO},
             },
             404: respuesta_problema("El documento no existe o es de otra empresa (`documento-no-encontrado`)"),
         }

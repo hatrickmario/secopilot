@@ -1,8 +1,8 @@
 """Check protected-diff (ADR-007 §9.1 y §5.3).
 
 - Un PR que toca `protected_paths` necesita la etiqueta `hitl-approved` puesta por alguien distinto del autor.
-- En un PR de historia, los cambios en `backend/tests/aceptacion/**` solo vienen de commits `Role: tester`, y esos
-  commits solo tocan esa carpeta.
+- En un PR de historia, los cambios en las carpetas de aceptación (`backend/tests/aceptacion/**` y, en la interfaz,
+  `frontend/src/aceptacion/**`) solo vienen de commits `Role: tester`, y esos commits solo tocan esas carpetas.
 
 Uso (en GitHub Actions): python tools/protected_diff.py --repo <checkout del PR>
 """
@@ -26,7 +26,9 @@ from comun import (
     tipo_de_pr,
 )
 
-ACEPTACION = ["backend/tests/aceptacion/**"]
+# Las pruebas de aceptación de la interfaz son de Vitest y viven junto al código que prueban (S1-13a): su carpeta es la
+# del tester, igual que la del backend.
+ACEPTACION = ["backend/tests/aceptacion/**", "frontend/src/aceptacion/**"]
 
 
 def revisar_roles(lista: list[Commit]) -> list[str]:
