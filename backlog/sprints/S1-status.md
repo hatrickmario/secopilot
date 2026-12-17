@@ -2,10 +2,12 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-17, 18:30 UTC, por la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-17, 19:15 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: el lote 1 está cerrado (#54 a #89 fusionados, sin PR abiertos). Pueden empezar el lote 2 (S1-13a y
-después S1-13b) y el lote 3 (S1-14), en paralelo. El close (S1-15, EBI-115) es el 22-dic.
+Próxima acción: un ingeniero distinto del autor (o MJ con la excepción en solitario) pone `hitl-approved` en #93
+(`tools/protected_diff.py`) y lo fusiona; después se relanzan los checks de #94 (S1-13a) y #96 (S1-13b), que solo
+tienen `protected-diff` en rojo por eso, y se revisan y fusionan en ese orden. El lote 3 (S1-14) va en su hilo. El
+close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
 
@@ -28,8 +30,8 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | merged | #73 | Revisión de sus puntos en #73 |
 | 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | merged | #74 | Revisión de sus puntos en #74; sigue en EBI-142 (Sprint 2) |
 | 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | merged | #76, #89 | «Evaluación local» y spike del IDF con modelos reales en #89 |
-| 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | todo | — | Puede empezar: S1-08 fusionada |
-| 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | todo | — | Después de S1-13a, en el mismo lote. S1-11b ya está fusionada |
+| 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | in-review | #94 | Fusionar antes #93 (HITL-3); revisión de MJ o Fabián. `make e2e-navegador` lo lanza un ingeniero |
+| 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | in-review | #96 (base: rama de #94) | Tras #94; cambiar la base a `master` cuando se fusione |
 | 3 | 1 | S1-14 · EBI-114 · Harness v0 | todo | — | Puede empezar: S1-04, S1-07 y S1-12b fusionadas |
 
 Otros PR del sprint:
@@ -41,6 +43,7 @@ Otros PR del sprint:
 | #75 | `factory/estado-s1-lote-1-pr-encadenados`: estado tras la cadena #69 a #74 | merged |
 | #85 | EBI-138: una página rechazada por el modelo no descarta las demás (corrige S1-06). Pasó al Sprint 1 con 2 puntos | merged (evaluación local de MJ; `hitl-approved` lo puso MJ, autor del PR: confirmar en el close que fue la excepción en solitario de ADR-007 §5.3.1) |
 | #89 | `factory/spike-idf-modelos-reales`: evaluación local de S1-11b y spike del IDF con modelos reales | merged |
+| #93 | `factory/aceptacion-frontend`: `protected-diff` trata `frontend/src/aceptacion/**` como carpeta del tester (toca `tools/`, HITL-3) | open, necesita `hitl-approved` |
 
 ## PR encadenados
 
@@ -119,6 +122,19 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
      `config.py`.
 
 ## Pendiente para el close
+
+- **Lote 2 (#94 y #96), a la vista del close:**
+  - `design.md` de `interfaz-administracion` (respuesta 4): las respuestas fijas están en
+    `frontend/src/aceptacion/fixtures/`, no en `frontend/src/api/fixtures/`. `design.md` de `interfaz-empresa`
+    (respuesta 2): la ruta es `POST /postulaciones/{p}/requisitos/{r}/evidencias`.
+  - `Makefile`: `frontend-test` no ejecuta `tsc --noEmit`; `e2e-navegador` solo prepara el pliego (el e2e de empresa
+    lo usa como evidencia en vez de los certificados de SINT-A).
+  - `.claude/agents/tester.md` no deja al tester ejecutar Vitest: las pruebas de la interfaz las escribió la sesión del
+    hilo, con commits `Role: tester` separados.
+  - G3 de empresa admite `no_analizado` con causa de grabación faltante en los requisitos valorados: la grabación de
+    la valoración de S1-11b se hizo con la extracción simulada (existencia `documental`) y la real da `juridica`.
+    Grabarla es HITL-4 y `make grabar` solo graba la aceptación. G3 de administración no ejercita el descarte porque
+    las grabaciones no dejan pendientes (mismo caso dudoso de S1-07).
 
 - **`design.md` de #76 y #85 (MJ, 17-dic; comentarios en EBI-115):** en `valorar-requisitos`, los alias `E1` a `E6`, el
   desempate por documento, página y texto, y los estados sin cita. En `extraer-requisitos`, la respuesta 6 (la
