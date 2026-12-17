@@ -23,7 +23,7 @@ from secopilot.harness.comprobaciones_locales import (
     leer_filas,
     main,
 )
-from secopilot.ia.modelo import ClienteSimulado, ClienteValidado
+from secopilot.ia.modelo import ClienteSimulado, ClienteValidado, FalloModelo, PeticionModelo, RespuestaModelo
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pliego_sint
@@ -334,6 +334,7 @@ def test_la_rutina_de_extraccion_informa_de_los_recuentos_sin_texto(
     )
     assert "s por página" in resultado.detalle
     assert resultado.detalle.endswith("Verificadas por página: p. 1: 1")
+    assert "; páginas sin extraer: ninguna; " in resultado.detalle
     assert "comprobacion" not in resultado.detalle
     repetida = _comprobar_extraccion(contenedor, raiz)  # ya extraído: no vuelve a llamar al modelo
     assert (repetida.estado, "ya estaba adjunto" in repetida.detalle) == ("ok", True)
@@ -391,6 +392,27 @@ def test_sin_propuestas_la_rutina_de_extraccion_lo_dice(raiz: Path, worker: Call
     assert resultado.estado == "ok"
     assert "0 propuestas" in resultado.detalle
     assert resultado.detalle.endswith("Verificadas por página: ninguno")
+
+
+def test_la_rutina_de_extraccion_nombra_las_paginas_rechazadas(
+    raiz: Path, worker: Callable[[Contenedor], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contenedor = _con_modelo([{"requisitos": [_propuesta("SINT comprobacion")]}])
+    completar = contenedor.cliente_modelo.completar_json
+
+    def rechaza_la_segunda(peticion: PeticionModelo) -> RespuestaModelo:
+        try:
+            return completar(peticion)
+        except FalloModelo as fallo:  # el simulado solo tiene una respuesta
+            raise FalloModelo("rechazo", prompt_id=fallo.prompt_id, huella=fallo.huella) from fallo
+
+    monkeypatch.setattr(contenedor.cliente_modelo, "completar_json", rechaza_la_segunda)
+    worker(contenedor)
+
+    resultado = _comprobar_extraccion(contenedor, raiz)
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert "1 páginas sin extraer (rechazadas por el modelo): 2" in resultado.detalle
 
 
 def test_una_extraccion_fallida_es_un_fallo_con_su_causa(raiz: Path, worker: Callable[[Contenedor], None]) -> None:
@@ -658,3 +680,15 @@ def _sin_espera(original: Callable[..., Any], monkeypatch: pytest.MonkeyPatch) -
         return original(*argumentos)
 
     return envuelta
+
+
+@pytest.mark.parametrize(
+    ("paginas", "texto"),
+    [
+        (None, "páginas sin extraer: sin dato"),
+        ([], "páginas sin extraer: ninguna"),
+        ([2, 5], "2 páginas sin extraer (rechazadas por el modelo): 2, 5"),
+    ],
+)
+def test_las_paginas_sin_extraer_se_informan_siempre(paginas: list[int] | None, texto: str) -> None:
+    assert modulo._paginas_sin_extraer(paginas) == texto

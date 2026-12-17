@@ -354,6 +354,21 @@
             "description": "Números de página (desde 1) sin texto, que necesitan OCR y no tienen bloques; `null` sin leer.",
             "title": "Paginas Requieren Ocr"
           },
+          "paginas_sin_extraer": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
+            "title": "Paginas Sin Extraer"
+          },
           "requisitos_descartados": {
             "anyOf": [
               {
@@ -484,6 +499,21 @@
             ],
             "description": "Números de página (desde 1) sin texto, que necesitan OCR y no tienen bloques; `null` sin leer.",
             "title": "Paginas Requieren Ocr"
+          },
+          "paginas_sin_extraer": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
+            "title": "Paginas Sin Extraer"
           },
           "requisitos_descartados": {
             "anyOf": [

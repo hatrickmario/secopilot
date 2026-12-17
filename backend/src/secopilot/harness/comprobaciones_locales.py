@@ -292,6 +292,15 @@ def _ultima_ejecucion(cliente: httpx.Client, ruta_licitacion: str) -> Ejecucion:
     return Ejecucion.model_validate(registro.json())
 
 
+def _paginas_sin_extraer(paginas: Sequence[int] | None) -> str:
+    """Las páginas que el modelo rechazó (EBI-138), también cuando no hay ninguna o la API no da el dato."""
+    if paginas is None:
+        return "páginas sin extraer: sin dato"
+    if not paginas:
+        return "páginas sin extraer: ninguna"
+    return f"{len(paginas)} páginas sin extraer (rechazadas por el modelo): {', '.join(map(str, paginas))}"
+
+
 def rutina_extraccion(contexto: Contexto, fila: Fila) -> str:
     """S1-06-extraccion: espera a que terminen la extracción y la validación (S1-07) e informa de los recuentos.
 
@@ -316,6 +325,7 @@ def rutina_extraccion(contexto: Contexto, fila: Fila) -> str:
     return (
         f"{documento.paginas} páginas; {propuestas} propuestas ({propuestas / documento.paginas:.2f} por página); "
         f"{guardados} con cita verificada ({verificadas}); {descartados} descartadas; "
+        f"{_paginas_sin_extraer(documento.paginas_sin_extraer)}; "
         f"{segundos / documento.paginas:.1f} s por página ({segundos:.0f} s en total); "
         f"{_recuento_validacion(ejecucion)}; "
         f"tokens de toda la ejecución: {ejecucion.tokens_entrada} de entrada y {ejecucion.tokens_salida} de salida; "

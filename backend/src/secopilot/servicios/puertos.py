@@ -16,7 +16,7 @@ from secopilot.dominio.documentos import Documento, DocumentoEmpresa
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
 from secopilot.dominio.postulaciones import Postulacion, Vinculo
-from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito
+from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito, ResumenExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
@@ -397,8 +397,8 @@ class RepositorioRequisitos(Protocol):
         """Cuántos de esos requisitos dejó la validación por agente en cada estado, sin mirar las decisiones posteriores."""
         ...
 
-    def descartados(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, int]:
-        """Cuántas propuestas se descartaron en cada documento ya extraído de la licitación, por `documento_id`."""
+    def resumenes(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenExtraccion]:
+        """El resumen de cada documento ya extraído de la licitación, por `documento_id`."""
         ...
 
 

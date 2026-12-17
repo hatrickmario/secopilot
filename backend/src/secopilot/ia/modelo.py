@@ -69,6 +69,9 @@ class Cruda(BaseModel):
     reintentos_http: int = 0
 
 
+CAUSA_RECHAZO = "rechazo"  # el modelo se negó a responder: repetir la misma petición no sirve
+
+
 class FalloModelo(Exception):
     """La llamada no produjo una respuesta válida. Nunca hay respuesta por defecto."""
 
@@ -275,7 +278,7 @@ def _rechazar_recursion(defs: dict[str, Any]) -> None:
                 pendientes.extend(grafo.get(nombre, ()))
 
 
-_PARADAS_SIN_ESQUEMA = {"refusal": "rechazo", "max_tokens": "max_tokens"}
+_PARADAS_SIN_ESQUEMA = {"refusal": CAUSA_RECHAZO, "max_tokens": "max_tokens"}
 
 
 class ClienteAnthropic:

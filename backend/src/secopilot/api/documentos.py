@@ -168,7 +168,9 @@ def listar(
     except LicitacionInexistente:
         raise licitacion_no_encontrada() from None
     elementos = [
-        Documento.desde_dominio(x.documento, x.estado, x.lectura, x.causa_fallo, x.requisitos_descartados)
+        Documento.desde_dominio(
+            x.documento, x.estado, x.lectura, x.causa_fallo, x.requisitos_descartados, x.paginas_sin_extraer
+        )
         for x in documentos
     ]
     return ListaDocumentos(elementos=elementos, total=len(elementos))

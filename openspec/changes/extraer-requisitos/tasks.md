@@ -8,6 +8,9 @@
 - [x] 1.6 Detenerse y pedir `make grabar` a un ingeniero; seguir con la grabación subida
 - [ ] 1.7 PR con `## Evaluación local` (HITL-4): `make eval` aún no existe, así que la evaluación es la extracción
   del pliego de la demo lanzada por un ingeniero, con recuentos agregados
+- [x] 1.8 Páginas rechazadas (EBI-138, hallazgo 10 del Sprint 1): se guardan las páginas que respondieron y las que el
+  modelo rechaza quedan en `Documento.paginas_sin_extraer`. Cambia la respuesta 6 del design, que hacía fallar el
+  documento entero; los demás fallos siguen siendo atómicos
 
 ## 2. Lista de pruebas
 
@@ -41,3 +44,4 @@ Integración (G2, del dev): la etapa `extraccion` en la cola real con `ClienteRe
 
 - GET /api/v1/licitaciones/{licitacion_id}/requisitos
 - `Documento`: campo opcional `requisitos_descartados`; `causa_fallo` también se rellena con `extraccion_fallida`
+- `Documento`: campo opcional `paginas_sin_extraer` (EBI-138)

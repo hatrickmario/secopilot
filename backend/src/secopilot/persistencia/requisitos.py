@@ -9,6 +9,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    JSON,
     ColumnElement,
     ForeignKey,
     Index,
@@ -34,6 +35,7 @@ from secopilot.dominio.requisitos import (
     EstadoRevision,
     Requisito,
     ResultadoExtraccion,
+    ResumenExtraccion,
     TipoRequisito,
     con_decision,
 )
@@ -55,6 +57,7 @@ class ExtraccionFila(Base):
     owner_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
     ambito_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
     requisitos_descartados: Mapped[int] = mapped_column(Integer)
+    paginas_sin_extraer: Mapped[list[int]] = mapped_column(JSON, server_default="[]")
 
 
 class RequisitoFila(Base):
@@ -203,6 +206,7 @@ def escribir_extraccion(sesion: Session, resultado: ResultadoExtraccion) -> None
             owner_id=resultado.owner_id,
             ambito_id=resultado.ambito_id,
             requisitos_descartados=resultado.descartados,
+            paginas_sin_extraer=list(resultado.paginas_sin_extraer),
         )
     )
     filas = valores_de_requisitos(resultado)
@@ -323,10 +327,13 @@ class RequisitoRepositorio:
         with self._fabrica() as sesion:
             return {EstadoRevision(estado): int(n) for estado, n in sesion.execute(consulta) if estado is not None}
 
-    def descartados(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, int]:
-        """Cuántas propuestas se descartaron en cada documento ya extraído de la licitación, por `documento_id`."""
+    def resumenes(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenExtraccion]:
+        """El resumen de cada documento ya extraído de la licitación, por `documento_id`."""
         consulta = select(ExtraccionFila).where(
             ExtraccionFila.ambito_id == ambito_id, ExtraccionFila.owner_id == owner_id
         )
         with self._fabrica() as sesion:
-            return {x.documento_id: x.requisitos_descartados for x in sesion.execute(consulta).scalars()}
+            return {
+                x.documento_id: ResumenExtraccion(x.requisitos_descartados, tuple(x.paginas_sin_extraer))
+                for x in sesion.execute(consulta).scalars()
+            }

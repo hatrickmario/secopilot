@@ -1,13 +1,15 @@
 """Etapa `extraccion` (FR-07, FR-08): de los bloques de un documento a sus requisitos con cita verificada.
 
-Se pide al modelo página a página, en orden, y la extracción es atómica por documento: si una página falla tras el
-reintento del cliente, falla el trabajo y no se guarda nada. Como la lectura, la etapa no escribe: devuelve el
+Se pide al modelo página a página, en orden. Una página que el modelo se niega a responder queda «sin extraer» y se
+guardan las demás. Con cualquier otro fallo tras el reintento del cliente, o si rechaza todas las páginas, falla el
+trabajo y no se guarda nada. Como la lectura, la etapa no escribe: devuelve el
 `ResultadoExtraccion` y `cerrar` lo guarda con el token de reclamo (ADR-008 §3.7).
 """
 
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
+from opentelemetry import trace
 from opentelemetry.trace import Tracer
 
 from secopilot.dominio.bloques import Bloque
@@ -15,7 +17,7 @@ from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.requisitos import CausaDescarte, Requisito, ResultadoExtraccion, verificar_propuesta
 from secopilot.dominio.trabajos import Trabajo
 from secopilot.ia.extraccion import SalidaExtraccion, cargar_sistema, peticion_de_pagina
-from secopilot.ia.modelo import ClienteModelo
+from secopilot.ia.modelo import CAUSA_RECHAZO, ClienteModelo, FalloModelo
 from secopilot.servicios.etapas import EtapaFallida
 
 if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría un ciclo
@@ -71,12 +73,25 @@ def _verificar(
     return requisitos, descartados
 
 
+def _avisar_sin_extraer(documento_id: UUID, pagina: int) -> None:
+    """Deja en el span del trabajo un evento con la página rechazada, sin texto."""
+    trace.get_current_span().add_event(
+        "secopilot.pagina_sin_extraer",
+        {
+            "secopilot.documento.id": str(documento_id),
+            "secopilot.pagina": pagina,
+            "secopilot.causa": f"modelo:{CAUSA_RECHAZO}",
+        },
+    )
+
+
 def extraer_requisitos(
     contenedor: "Contenedor", trabajo: Trabajo, modelo: ClienteModelo, tracer: Tracer
 ) -> ResultadoExtraccion:
     """Extrae los requisitos del documento del trabajo. Una página sin texto no se pide.
 
-    `EtapaFallida` si el documento se retiró; `FalloModelo` si el modelo no da una salida válida para alguna página.
+    `EtapaFallida` si el documento se retiró; `FalloModelo` si el modelo no da una salida válida para alguna
+    página o las rechaza todas.
     """
     ambito_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
     if contenedor.documentos.obtener(documento_id, licitacion_id=ambito_id, owner_id=propietario) is None:
@@ -85,8 +100,18 @@ def extraer_requisitos(
     sistema = cargar_sistema(contenedor.directorio_prompts)
     por_huella: dict[str, Requisito] = {}  # el modelo puede repetir un requisito: se guarda una vez
     descartados = 0
+    sin_extraer: list[int] = []
     for pagina, bloques in paginas.items():
-        respuesta = modelo.completar_json(peticion_de_pagina(sistema, pagina, [b.texto for b in bloques]))
+        try:
+            respuesta = modelo.completar_json(peticion_de_pagina(sistema, pagina, [b.texto for b in bloques]))
+        except FalloModelo as fallo:
+            if fallo.causa != CAUSA_RECHAZO:
+                raise
+            sin_extraer.append(pagina)
+            if len(sin_extraer) == len(paginas):
+                raise  # no respondió a ninguna: no hay nada que guardar
+            _avisar_sin_extraer(documento_id, pagina)
+            continue
         salida = SalidaExtraccion.model_validate(respuesta.datos)
         requisitos, fuera = _verificar(salida, documento_id, pagina, bloques, tracer)
         descartados += fuera
@@ -99,6 +124,7 @@ def extraer_requisitos(
         documento_id=documento_id,
         requisitos=tuple(por_huella.values()),
         descartados=descartados,
+        paginas_sin_extraer=tuple(sin_extraer),
     )
 
 

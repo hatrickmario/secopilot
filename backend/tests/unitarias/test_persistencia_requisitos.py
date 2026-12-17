@@ -36,15 +36,23 @@ def _resultado(cuantos: int, estado: EstadoRevision | None = None) -> ResultadoE
         for i in range(cuantos)
     )
     return ResultadoExtraccion(
-        TipoPropietario.administracion, OWNER_ADMINISTRACION, uuid4(), documento, requisitos, descartados=2
+        TipoPropietario.administracion,
+        OWNER_ADMINISTRACION,
+        uuid4(),
+        documento,
+        requisitos,
+        descartados=2,
+        paginas_sin_extraer=(3, 7),
     )
 
 
 class _Sesion:
     def __init__(self) -> None:
         self.consultas: list[tuple[str, Any]] = []
+        self.sentencias: list[Any] = []
 
     def execute(self, consulta: Any, valores: Any = None) -> None:
+        self.sentencias.append(consulta)
         self.consultas.append((str(consulta), valores))
 
 
@@ -76,4 +84,6 @@ def test_escribir_sustituye_lo_anterior_y_sin_requisitos_solo_guarda_el_resumen(
         "INSERT INTO requisitos",
     ]
     assert len(con.consultas[-1][1]) == 2
+    resumen = con.sentencias[2].compile().params
+    assert (resumen["requisitos_descartados"], resumen["paginas_sin_extraer"]) == (2, [3, 7])
     assert len(sin.consultas) == 3
