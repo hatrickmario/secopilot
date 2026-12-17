@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import httpx
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 
 from secopilot.harness.cliente import RUTA, ErrorHarness
 
@@ -32,6 +32,8 @@ ESPERA_PARADA_S = 10.0
 NOMBRE_SEGURO = re.compile(r"^[A-Za-z0-9_.-]+$")
 QDRANT_POR_DEFECTO = "http://127.0.0.1:6333"
 S3_POR_DEFECTO = ("http://127.0.0.1:7070", "secopilot_dev", "secopilot_dev_secreto")
+# El mismo valor por defecto que `Config.base_datos_url`: el `.env` puede no traer la variable.
+BASE_DATOS_POR_DEFECTO = "mariadb+pymysql://secopilot:secopilot_dev@127.0.0.1:3306/secopilot"
 
 
 @dataclass(frozen=True)
@@ -75,29 +77,36 @@ def _lanzar(orden: Sequence[str], entorno: Mapping[str, str]) -> Proceso:
     return subprocess.Popen(list(orden), env=dict(entorno))  # noqa: S603
 
 
+def _url_base(variables: Mapping[str, str]) -> URL:
+    return make_url(variables.get("SECOPILOT_BASE_DATOS_URL") or BASE_DATOS_POR_DEFECTO)
+
+
 def _conexion_root(variables: Mapping[str, str]) -> Any:
+    clave = variables.get("MARIADB_ROOT_PASSWORD")
+    if not clave:
+        raise ErrorHarness("falta MARIADB_ROOT_PASSWORD: el entorno propio crea la base como root")
     pymysql = importlib.import_module("pymysql")  # sin stubs; solo el entorno propio lo usa
 
-    url = make_url(variables["SECOPILOT_BASE_DATOS_URL"])
-    return pymysql.connect(
-        host=url.host or HOST,
-        port=url.port or 3306,
-        user="root",
-        password=variables["MARIADB_ROOT_PASSWORD"],
-        autocommit=True,
-    )
+    url = _url_base(variables)
+    return pymysql.connect(host=url.host or HOST, port=url.port or 3306, user="root", password=clave, autocommit=True)
 
 
 def _crear_base(variables: Mapping[str, str], base: str) -> None:
     """Crea la base y da permisos al usuario de `SECOPILOT_BASE_DATOS_URL`."""
-    usuario = make_url(variables["SECOPILOT_BASE_DATOS_URL"]).username or ""
+    usuario = _url_base(variables).username or ""
     with _conexion_root(variables) as conexion, conexion.cursor() as cursor:
         cursor.execute(f"CREATE DATABASE `{_nombre_seguro(base)}`")
         cursor.execute(f"GRANT ALL ON `{base}`.* TO %s@'%%'", (usuario,))
 
 
 def _borrar_base(variables: Mapping[str, str], base: str) -> None:
+    """Retira el permiso que dio `_crear_base` (`DROP DATABASE` no lo borra) y borra la base."""
+    usuario = _url_base(variables).username or ""
     with _conexion_root(variables) as conexion, conexion.cursor() as cursor:
+        try:
+            cursor.execute(f"REVOKE ALL ON `{_nombre_seguro(base)}`.* FROM %s@'%%'", (usuario,))
+        except Exception as error:  # el permiso puede no existir si falló al crear; la base se borra igual
+            sys.stderr.write(f"No se pudo retirar el permiso sobre {base}: {type(error).__name__}\n")
         cursor.execute(f"DROP DATABASE IF EXISTS `{_nombre_seguro(base)}`")
 
 
@@ -189,7 +198,7 @@ class Operaciones:
 
 def variables_del_entorno(variables: Mapping[str, str], sufijo: str, commit: str | None = None) -> dict[str, str]:
     """Las variables de los subprocesos: la base, la colección y el bucket propios, el modelo real y SECOP grabado."""
-    url = make_url(variables["SECOPILOT_BASE_DATOS_URL"]).set(database=f"secopilot_eval_{sufijo}")
+    url = _url_base(variables).set(database=f"secopilot_eval_{sufijo}")
     fijado = {} if commit is None or "SECOPILOT_COMMIT" in variables else {"SECOPILOT_COMMIT": commit}
     return {
         **variables,

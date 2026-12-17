@@ -249,3 +249,76 @@ def test_commit_de_git_real_o_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(subprocess, "run", falla)
     with pytest.raises(ErrorHarness):
         modulo._commit_git()
+
+
+def test_sin_url_de_base_usa_el_valor_por_defecto_de_la_aplicacion() -> None:
+    sin_url = {k: v for k, v in VARIABLES.items() if k != "SECOPILOT_BASE_DATOS_URL"}
+    entorno = variables_del_entorno(sin_url, "abc123")
+    assert entorno["SECOPILOT_BASE_DATOS_URL"] == (
+        "mariadb+pymysql://secopilot:secopilot_dev@127.0.0.1:3306/secopilot_eval_abc123"
+    )
+
+
+class CursorFalso:
+    def __init__(self, sentencias: list[tuple[str, Any]], falla_en: str | None) -> None:
+        self.sentencias = sentencias
+        self.falla_en = falla_en
+
+    def __enter__(self) -> "CursorFalso":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def execute(self, sql: str, parametros: Any = None) -> None:
+        self.sentencias.append((sql, parametros))
+        if self.falla_en is not None and sql.startswith(self.falla_en):
+            raise RuntimeError("SINT fallo de MariaDB")
+
+
+class ConexionFalsa:
+    def __init__(self, falla_en: str | None = None) -> None:
+        self.sentencias: list[tuple[str, Any]] = []
+        self.falla_en = falla_en
+
+    def __enter__(self) -> "ConexionFalsa":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def cursor(self) -> CursorFalso:
+        return CursorFalso(self.sentencias, self.falla_en)
+
+
+@pytest.mark.parametrize("falla_en", [None, "REVOKE"])
+def test_borrar_la_base_retira_el_permiso_y_la_borra(monkeypatch: pytest.MonkeyPatch, falla_en: str | None) -> None:
+    from secopilot.harness import entorno
+
+    conexion = ConexionFalsa(falla_en)
+    monkeypatch.setattr(entorno, "_conexion_root", lambda _: conexion)
+    entorno._borrar_base(VARIABLES, "secopilot_eval_abc123")
+    assert conexion.sentencias == [
+        ("REVOKE ALL ON `secopilot_eval_abc123`.* FROM %s@'%%'", ("secopilot",)),
+        ("DROP DATABASE IF EXISTS `secopilot_eval_abc123`", None),
+    ]
+
+
+def test_crear_la_base_da_permiso_al_usuario_de_la_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    from secopilot.harness import entorno
+
+    conexion = ConexionFalsa()
+    monkeypatch.setattr(entorno, "_conexion_root", lambda _: conexion)
+    entorno._crear_base(VARIABLES, "secopilot_eval_abc123")
+    assert conexion.sentencias == [
+        ("CREATE DATABASE `secopilot_eval_abc123`", None),
+        ("GRANT ALL ON `secopilot_eval_abc123`.* TO %s@'%%'", ("secopilot",)),
+    ]
+
+
+def test_sin_clave_de_root_el_error_es_claro() -> None:
+    from secopilot.harness import entorno
+
+    sin_clave = {k: v for k, v in VARIABLES.items() if k != "MARIADB_ROOT_PASSWORD"}
+    with pytest.raises(ErrorHarness, match="MARIADB_ROOT_PASSWORD"):
+        entorno._conexion_root(sin_clave)
