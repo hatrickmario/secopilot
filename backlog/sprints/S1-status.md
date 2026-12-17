@@ -2,11 +2,10 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-17, 22:50 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-17, 23:45 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: lote 2 fusionado (#94 y #96). Quedan #99 y #100 (`Makefile`, HITL-3), que necesitan
-`hitl-approved`: #99 hace que `make frontend-test` compruebe tipos y build; #100 prepara los certificados de SINT-A
-para `make e2e-navegador`, del que ya depende el e2e de empresa. El lote 3 (S1-14) va en su hilo. El
+Próxima acción: lote 2 cerrado: #94, #96, #99 y #100 fusionados. Pendiente de MJ: decidir si se abre el arreglo
+del deadlock de la cola (G2, ver «Pendiente para el close»). El lote 3 (S1-14) va en su hilo. El
 close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
@@ -44,8 +43,8 @@ Otros PR del sprint:
 | #85 | EBI-138: una página rechazada por el modelo no descarta las demás (corrige S1-06). Pasó al Sprint 1 con 2 puntos | merged (evaluación local de MJ; `hitl-approved` lo puso MJ, autor del PR: confirmar en el close que fue la excepción en solitario de ADR-007 §5.3.1) |
 | #89 | `factory/spike-idf-modelos-reales`: evaluación local de S1-11b y spike del IDF con modelos reales | merged |
 | #93 | `factory/aceptacion-frontend`: `protected-diff` trata `frontend/src/aceptacion/**` como carpeta del tester (toca `tools/`, HITL-3) | merged (aprobación en solitario de MJ) |
-| #100 | `factory/e2e-navegador-certificados`: `make e2e-navegador` prepara los certificados de SINT-A (punto 3 de la revisión de #96, aprobado por MJ) | open, necesita `hitl-approved` |
-| #99 | `factory/frontend-tipos`: `make frontend-test` ejecuta `tsc --noEmit` y `vite build` (punto 3 de la revisión de #94, aprobado por MJ) | open, necesita `hitl-approved` |
+| #100 | `factory/e2e-navegador-certificados`: `make e2e-navegador` prepara los certificados de SINT-A (punto 3 de la revisión de #96, aprobado por MJ) | merged (aprobación en solitario de MJ) |
+| #99 | `factory/frontend-tipos`: `make frontend-test` ejecuta `tsc --noEmit` y `vite build` (punto 3 de la revisión de #94, aprobado por MJ) | merged (aprobación en solitario de MJ) |
 
 ## PR encadenados
 
@@ -142,8 +141,8 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
     grabe lo que pide G3; después se graba en HITL-4 y se quita el `TODO(HITL-4)` de `test_flujo_empresa.py`.
   - G3 usa `tests/e2e/worker_determinista.py` (embebedor y reordenador deterministas) porque la CI no instala el
     extra `modelos`; se queda así (MJ, 17-dic).
-  - G2: `test_dos_workers_no_reclaman_el_mismo_trabajo` falló una vez con `1213 Deadlock found` en #96 y pasó al
-    relanzarlo. Hallazgo: la reclamación concurrente de la cola debería reintentar ante un deadlock de InnoDB. G3 de administración no ejercita el descarte porque
+  - G2: `test_dos_workers_no_reclaman_el_mismo_trabajo` falló con `1213 Deadlock found` en #96 y en #99 (17-dic) y
+    pasó al relanzarlo. Hallazgo: la reclamación concurrente de la cola debería reintentar ante un deadlock de InnoDB. G3 de administración no ejercita el descarte porque
     las grabaciones no dejan pendientes (mismo caso dudoso de S1-07).
 
 - **`design.md` de #76 y #85 (MJ, 17-dic; comentarios en EBI-115):** en `valorar-requisitos`, los alias `E1` a `E6`, el
