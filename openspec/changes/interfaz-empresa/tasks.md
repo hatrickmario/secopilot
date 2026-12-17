@@ -1,10 +1,10 @@
 ## 1. Tareas
 
-- [ ] 1.1 Pantalla de catálogo y acción «Aplicar»
-- [ ] 1.2 Pantalla de postulación: carga de documentos con `AvisoIA`, vínculo a requisitos, confirmar e iniciar
-- [ ] 1.3 Avance por sondeo y pantalla de resultado con explicación y página citada
-- [ ] 1.4 `backend/tests/e2e/test_flujo_empresa.py` (G3)
-- [ ] 1.5 Flujo de empresa en `frontend/e2e/` para `make e2e-navegador` (fuera de la CI)
+- [x] 1.1 Pantalla de catálogo y acción «Aplicar»
+- [x] 1.2 Pantalla de postulación: carga de documentos con `AvisoIA`, vínculo a requisitos, confirmar e iniciar
+- [x] 1.3 Avance por sondeo y pantalla de resultado con explicación y página citada
+- [x] 1.4 `backend/tests/e2e/test_flujo_empresa.py` (G3)
+- [x] 1.5 Flujo de empresa en `frontend/e2e/` para `make e2e-navegador` (fuera de la CI)
 
 ## 2. Lista de pruebas
 

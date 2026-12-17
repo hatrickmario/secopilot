@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { etiqueta } from "./etiquetas";
+import { etiqueta, etiquetaCumplimiento } from "./etiquetas";
 
 describe("etiqueta", () => {
   it("traduce los valores de la API a la etiqueta del PRD", () => {
@@ -14,5 +14,21 @@ describe("etiqueta", () => {
     expect(etiqueta("estado_nuevo")).toBe("estado_nuevo");
     expect(etiqueta(null)).toBe("—");
     expect(etiqueta(undefined)).toBe("—");
+  });
+});
+
+describe("etiquetaCumplimiento", () => {
+  it("usa la etiqueta del PRD y «En análisis» sin valoración", () => {
+    const esperadas = {
+      cumple: "Cumple",
+      no_cumple: "No cumple",
+      insuficiente: "Insuficiente",
+      sin_evidencia: "Sin evidencia",
+      incierto: "Incierto",
+      no_analizado: "No analizado",
+    };
+    for (const [valor, texto] of Object.entries(esperadas)) expect(etiquetaCumplimiento(valor)).toBe(texto);
+    expect(etiquetaCumplimiento(null)).toBe("En análisis");
+    expect(etiqueta("enviada")).toBe("Enviada");
   });
 });

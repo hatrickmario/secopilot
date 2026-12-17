@@ -9,6 +9,8 @@ export type Ruta =
   | { pantalla: "nueva-licitacion" }
   | { pantalla: "licitacion"; id: string }
   | { pantalla: "catalogo" }
+  | { pantalla: "postulacion"; id: string }
+  | { pantalla: "resultado"; id: string }
   | { pantalla: "desconocida" };
 
 /** Traduce una ruta del navegador a la pantalla que le toca. */
@@ -18,6 +20,10 @@ export function resolver(ruta: string): Ruta {
   if (limpia === "/licitaciones") return { pantalla: "licitaciones" };
   if (limpia === "/licitaciones/nueva") return { pantalla: "nueva-licitacion" };
   if (limpia === "/catalogo") return { pantalla: "catalogo" };
+  const resultado = /^\/postulaciones\/([^/]+)\/resultado$/.exec(limpia);
+  if (resultado) return { pantalla: "resultado", id: decodeURIComponent(resultado[1]) };
+  const postulacion = /^\/postulaciones\/([^/]+)$/.exec(limpia);
+  if (postulacion) return { pantalla: "postulacion", id: decodeURIComponent(postulacion[1]) };
   const detalle = /^\/licitaciones\/([^/]+)$/.exec(limpia);
   if (detalle) return { pantalla: "licitacion", id: decodeURIComponent(detalle[1]) };
   return { pantalla: "desconocida" };

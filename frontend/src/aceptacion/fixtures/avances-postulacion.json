@@ -1,0 +1,59 @@
+[
+  {
+    "ambito": "postulacion",
+    "ambito_id": "55555555-5555-4555-8555-555555555555",
+    "version_ambito": 1,
+    "actualizado_en": "2026-12-17T17:01:00Z",
+    "etapa_en_curso": "valoracion",
+    "etapas": [
+      {
+        "etapa": "valoracion",
+        "pendiente": 3,
+        "en_curso": 0,
+        "hecho": 0,
+        "fallido": 0,
+        "total": 3,
+        "fallidos": []
+      }
+    ],
+    "documentos": []
+  },
+  {
+    "ambito": "postulacion",
+    "ambito_id": "55555555-5555-4555-8555-555555555555",
+    "version_ambito": 1,
+    "actualizado_en": "2026-12-17T17:02:00Z",
+    "etapa_en_curso": "valoracion",
+    "etapas": [
+      {
+        "etapa": "valoracion",
+        "pendiente": 0,
+        "en_curso": 1,
+        "hecho": 2,
+        "fallido": 0,
+        "total": 3,
+        "fallidos": []
+      }
+    ],
+    "documentos": []
+  },
+  {
+    "ambito": "postulacion",
+    "ambito_id": "55555555-5555-4555-8555-555555555555",
+    "version_ambito": 1,
+    "actualizado_en": "2026-12-17T17:03:00Z",
+    "etapa_en_curso": null,
+    "etapas": [
+      {
+        "etapa": "valoracion",
+        "pendiente": 0,
+        "en_curso": 0,
+        "hecho": 3,
+        "fallido": 0,
+        "total": 3,
+        "fallidos": []
+      }
+    ],
+    "documentos": []
+  }
+]

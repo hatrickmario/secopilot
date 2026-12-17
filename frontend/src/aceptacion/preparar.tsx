@@ -13,7 +13,11 @@ afterEach(() => {
 });
 
 export function abrir(ruta: string, opciones: OpcionesApi = {}) {
-  const api = crearApiFalsa(opciones);
+  return abrirCon(ruta, crearApiFalsa(opciones));
+}
+
+/** Como `abrir`, con otra API simulada (la de empresa). */
+export function abrirCon<T extends { fetch: typeof fetch }>(ruta: string, api: T): T {
   vi.stubGlobal("fetch", api.fetch);
   window.history.pushState(null, "", ruta);
   render(<Aplicacion />);

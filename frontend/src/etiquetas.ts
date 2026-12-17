@@ -34,6 +34,15 @@ const ETIQUETAS: Record<string, string> = {
   pendiente_revision: "Pendiente de revisión",
   confirmado: "Confirmado",
   descartado: "Descartado",
+  // Cumplimiento de un requisito en una postulación (PRD §5.2)
+  cumple: "Cumple",
+  no_cumple: "No cumple",
+  insuficiente: "Insuficiente",
+  sin_evidencia: "Sin evidencia",
+  incierto: "Incierto",
+  no_analizado: "No analizado",
+  // Postulación (ADR-008 §3.7)
+  enviada: "Enviada",
   // Licitación (ADR-008 §3.7)
   borrador: "Borrador",
   publicada: "Publicada",
@@ -52,4 +61,9 @@ const ETIQUETAS: Record<string, string> = {
 export function etiqueta(valor: string | null | undefined): string {
   if (valor === null || valor === undefined) return "—";
   return ETIQUETAS[valor] ?? valor;
+}
+
+/** Estado de cumplimiento: sin valoración todavía, «En análisis» (design.md de interfaz-empresa, respuesta 3). */
+export function etiquetaCumplimiento(valor: string | null | undefined): string {
+  return valor === null || valor === undefined ? "En análisis" : etiqueta(valor);
 }

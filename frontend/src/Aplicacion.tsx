@@ -5,16 +5,19 @@ import { useEffect, useState } from "react";
 
 import { alPerderSesion, cerrarSesion, sesionActual, type Cuenta, type Perfil } from "./api/cliente";
 import { navegar, resolver, useRuta, type Ruta } from "./rutas";
+import { Catalogo } from "./pantallas/Catalogo";
 import { DetalleLicitacion } from "./pantallas/DetalleLicitacion";
 import { Entrar } from "./pantallas/Entrar";
 import { Licitaciones } from "./pantallas/Licitaciones";
 import { NuevaLicitacion } from "./pantallas/NuevaLicitacion";
+import { Postulacion } from "./pantallas/Postulacion";
+import { ResultadoPostulacion } from "./pantallas/ResultadoPostulacion";
 
 const INICIO: Record<Perfil, string> = { administracion: "/licitaciones", empresa: "/catalogo" };
 
 const PANTALLAS_DE: Record<Perfil, Ruta["pantalla"][]> = {
   administracion: ["licitaciones", "nueva-licitacion", "licitacion"],
-  empresa: ["catalogo"],
+  empresa: ["catalogo", "postulacion", "resultado"],
 };
 
 type EstadoSesion = { tipo: "comprobando" } | { tipo: "sin-sesion" } | { tipo: "con-sesion"; cuenta: Cuenta };
@@ -84,12 +87,9 @@ export function Aplicacion() {
       {ruta.pantalla === "licitaciones" && <Licitaciones />}
       {ruta.pantalla === "nueva-licitacion" && <NuevaLicitacion />}
       {ruta.pantalla === "licitacion" && <DetalleLicitacion key={ruta.id} id={ruta.id} />}
-      {ruta.pantalla === "catalogo" && (
-        <main>
-          <h1>Catálogo de licitaciones</h1>
-          <p>Las pantallas de empresa llegan con S1-13b.</p>
-        </main>
-      )}
+      {ruta.pantalla === "catalogo" && <Catalogo />}
+      {ruta.pantalla === "postulacion" && <Postulacion key={ruta.id} id={ruta.id} />}
+      {ruta.pantalla === "resultado" && <ResultadoPostulacion key={ruta.id} id={ruta.id} />}
     </>
   );
 }

@@ -18,21 +18,10 @@ import {
 } from "../api/cliente";
 import { etiqueta } from "../etiquetas";
 import { fecha } from "../fechas";
-import { AvisoIA } from "./AvisoIA";
 import { Enlace } from "./Enlace";
+import { FormularioCarga, textoError } from "./FormularioCarga";
+import { hayTrabajo, PanelAvance, SONDEO_MS } from "./PanelAvance";
 
-/** Intervalo del sondeo del avance mientras haya trabajos pendientes o en curso (ADR-008 §3.9). */
-export const SONDEO_MS = 2000;
-
-const hayTrabajo = (avance: Avance | null) =>
-  avance?.etapas.some((e) => e.pendiente > 0 || e.en_curso > 0) ?? false;
-
-function textoError(error: unknown, porDefecto: string): string {
-  if (error instanceof ErrorApi && error.problema?.condiciones_incumplidas?.length) {
-    return `No se puede publicar: ${error.problema.condiciones_incumplidas.map(etiqueta).join("; ")}.`;
-  }
-  return error instanceof ErrorApi && error.problema ? error.problema.detail : porDefecto;
-}
 
 export function DetalleLicitacion({ id }: { id: string }) {
   const [licitacion, setLicitacion] = useState<Licitacion | null>(null);
@@ -187,7 +176,7 @@ export function DetalleLicitacion({ id }: { id: string }) {
 
       <section aria-label="Documentos del proceso">
         <h2>Documentos</h2>
-        {editable && <Adjuntar alSubir={alSubir} />}
+        {editable && <FormularioCarga titulo="Adjuntar documentos" alSubir={alSubir} />}
         <TablaDocumentos documentos={documentos} />
       </section>
 
@@ -212,68 +201,6 @@ export function DetalleLicitacion({ id }: { id: string }) {
         <TablaPropuestas requisitos={requisitos} editable={editable} alDescartar={descartar} />
       </section>
     </main>
-  );
-}
-
-function Adjuntar({ alSubir }: { alSubir: (archivos: File[]) => Promise<Rechazado[]> }) {
-  const [abierto, setAbierto] = useState(false);
-  const [archivos, setArchivos] = useState<File[]>([]);
-  const [rechazados, setRechazados] = useState<Rechazado[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [subiendo, setSubiendo] = useState(false);
-
-  if (!abierto) {
-    return (
-      <button type="button" onClick={() => setAbierto(true)}>
-        Adjuntar documentos
-      </button>
-    );
-  }
-
-  async function enviar(evento: FormEvent) {
-    evento.preventDefault();
-    if (archivos.length === 0) return;
-    setSubiendo(true);
-    setError(null);
-    try {
-      const rechazos = await alSubir(archivos);
-      setRechazados(rechazos);
-      setArchivos([]);
-      if (rechazos.length === 0) setAbierto(false);
-    } catch (e) {
-      setError(textoError(e, "No se pudieron adjuntar los documentos."));
-    } finally {
-      setSubiendo(false);
-    }
-  }
-
-  return (
-    <form aria-label="Adjuntar documentos" onSubmit={enviar}>
-      <AvisoIA />
-      <label>
-        Documentos PDF
-        <input
-          type="file"
-          accept="application/pdf,.pdf"
-          multiple
-          onChange={(e) => setArchivos(Array.from(e.target.files ?? []))}
-        />
-      </label>
-      <button type="submit" disabled={subiendo || archivos.length === 0}>
-        Subir
-      </button>
-      <button type="button" onClick={() => setAbierto(false)}>
-        Cancelar
-      </button>
-      {error && <p role="alert">{error}</p>}
-      {rechazados.length > 0 && (
-        <ul aria-label="Archivos rechazados">
-          {rechazados.map((r) => (
-            <li key={r.nombre}>{`${r.nombre}: ${etiqueta(r.causa)}`}</li>
-          ))}
-        </ul>
-      )}
-    </form>
   );
 }
 
@@ -310,31 +237,6 @@ function TablaDocumentos({ documentos }: { documentos: Documento[] }) {
         ))}
       </tbody>
     </table>
-  );
-}
-
-function PanelAvance({ avance }: { avance: Avance | null }) {
-  const etapas = avance?.etapas ?? [];
-  return (
-    <section aria-label="Avance">
-      <h2>Avance</h2>
-      {etapas.length === 0 ? (
-        <p>Sin trabajos en cola.</p>
-      ) : (
-        <>
-          <p>{hayTrabajo(avance) ? "Procesando…" : "Procesamiento terminado."}</p>
-          <ul>
-            {etapas.map((e) => {
-              const partes = [`${etiqueta(e.etapa)}: ${e.hecho} de ${e.total} hechos`];
-              if (e.en_curso) partes.push(`${e.en_curso} en procesamiento`);
-              if (e.pendiente) partes.push(`${e.pendiente} en cola`);
-              if (e.fallido) partes.push(`${e.fallido} fallidos (${e.fallidos.map((f) => f.causa).join(", ")})`);
-              return <li key={e.etapa}>{partes.join(", ")}</li>;
-            })}
-          </ul>
-        </>
-      )}
-    </section>
   );
 }
 
