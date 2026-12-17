@@ -16,19 +16,23 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 import httpx
 
 from secopilot.contrato.documentos import Documento, ListaDocumentos, ResultadoSubida
 from secopilot.contrato.ejecuciones import Ejecucion
 from secopilot.contrato.licitaciones import FichasProceso, Licitacion
-from secopilot.contrato.requisitos import ListaRequisitos
+from secopilot.contrato.postulaciones import ListaResultados, Postulacion
+from secopilot.contrato.postulaciones import Resultado as ResultadoValoracion
+from secopilot.contrato.requisitos import ListaRequisitos, Requisito
 
 CABECERA_CSRF = {"X-Requested-With": "secopilot-web"}
 URL_POR_DEFECTO = "http://127.0.0.1:8000"
@@ -40,7 +44,13 @@ TIEMPO_MAXIMO_S = 300.0
 ESPERA_PROCESAMIENTO_S = 3600.0
 INTERVALO_CONSULTA_S = 5.0
 LIMITE_PAGINA = 200
+RUTA_REPOSITORIO = f"{RUTA}/repositorio"
 MISMO_ARCHIVO = re.compile(r"El mismo pliego de (\S+)")
+DOCUMENTOS_DE = re.compile(r"Los documentos de ([\w.-]+)")
+POR_COMPLETAR = "<por completar>"
+PAGINAS_ESPERADAS = re.compile(r"(\d+) páginas leídas, (\d+) marcadas")
+# La licitación de S1-11b es la del pliego que extrae S1-06 (decisión de MJ en el PR #76).
+FILA_DEL_PLIEGO = "S1-06-extraccion"
 
 Estado = Literal["ok", "falla", "sin rutina"]
 
@@ -76,6 +86,8 @@ class Contexto:
         self._entorno = entorno
         self._crear_cliente = crear_cliente
         self._clientes: dict[str, httpx.Client] = {}
+        # Toda la tabla, para las rutinas que usan el archivo de otra fila; la pone `comprobar`.
+        self.filas: Sequence[Fila] = ()
 
     def cliente(self, usuario: str) -> httpx.Client:
         """El cliente con la sesión iniciada de `usuario` (`admin` o `SINT-A`), con la clave de `make cuentas`."""
@@ -90,15 +102,33 @@ class Contexto:
             self._clientes[usuario] = cliente
         return self._clientes[usuario]
 
-    def archivo(self, relativo: str) -> Path:
-        """La ruta de `relativo` bajo la carpeta local; no puede salir de ella."""
+    def _ruta(self, relativo: str) -> Path:
+        if POR_COMPLETAR in relativo:
+            raise ComprobacionFallida("la columna «Archivo» de la fila está por completar")
         raiz = self.raiz.resolve()
         ruta = (raiz / relativo).resolve()
         if not ruta.is_relative_to(raiz):
             raise ComprobacionFallida("el archivo de la fila sale de la carpeta indicada")
+        return ruta
+
+    def archivo(self, relativo: str) -> Path:
+        """La ruta de `relativo` bajo la carpeta local; no puede salir de ella."""
+        ruta = self._ruta(relativo)
         if not ruta.is_file():
             raise ComprobacionFallida("el archivo de la fila no existe bajo la carpeta indicada")
         return ruta
+
+    def archivos(self, relativo: str) -> list[Path]:
+        """Los PDF de `relativo`: el archivo, o los `.pdf` de la carpeta (sin subcarpetas) por orden de nombre."""
+        ruta = self._ruta(relativo)
+        if ruta.is_file():
+            return [ruta]
+        if not ruta.is_dir():
+            raise ComprobacionFallida("el archivo de la fila no existe bajo la carpeta indicada")
+        pdfs = sorted(p for p in ruta.iterdir() if p.is_file() and p.suffix.lower() == ".pdf")
+        if not pdfs:
+            raise ComprobacionFallida("la carpeta de la fila no tiene ningún PDF")
+        return pdfs
 
     def cerrar(self) -> None:
         for cliente in self._clientes.values():
@@ -142,7 +172,13 @@ def _adjuntar(contexto: Contexto, fila: Fila) -> Adjunto:
         raise ComprobacionFallida("SECOP II no devolvió fichas del proceso")
     creada = cliente.post(f"{RUTA}/licitaciones", json={"codigo": codigo, "url_proceso": fichas[0].url})
     _exigir(creada, (200, 201), "crear el borrador")
-    ruta_licitacion = f"{RUTA}/licitaciones/{Licitacion.model_validate(creada.json()).id}"
+    licitacion = Licitacion.model_validate(creada.json())
+    ruta_licitacion = f"{RUTA}/licitaciones/{licitacion.id}"
+    if licitacion.estado.value == "publicada":  # S1-11b la publica; ya no admite documentos
+        documento = _por_huella(_documentos(cliente, ruta_licitacion), _sha256(original))
+        if documento is None:
+            raise ComprobacionFallida("la licitación está publicada y no tiene el archivo")
+        return Adjunto(ruta_licitacion, documento, original, "ya estaba adjunto (licitación publicada)")
 
     subida = cliente.post(
         f"{ruta_licitacion}/documentos", files=[("archivos", (ruta.name, original, "application/pdf"))]
@@ -152,16 +188,20 @@ def _adjuntar(contexto: Contexto, fila: Fila) -> Adjunto:
     if resultado.guardados:
         return Adjunto(ruta_licitacion, resultado.guardados[0], original, "adjuntado ahora")
     if [r.causa.value for r in resultado.rechazados] == ["duplicado"]:
-        huella = _sha256(original)
-        iguales = [d for d in _documentos(cliente, ruta_licitacion) if d.huella_sha256 == huella]
-        if not iguales:
+        documento = _por_huella(_documentos(cliente, ruta_licitacion), _sha256(original))
+        if documento is None:
             raise ComprobacionFallida("la API dice duplicado, pero el listado no tiene esa huella")
-        return Adjunto(ruta_licitacion, iguales[0], original, "ya estaba adjunto")
+        return Adjunto(ruta_licitacion, documento, original, "ya estaba adjunto")
     causas = ", ".join(r.causa.value for r in resultado.rechazados)
     raise ComprobacionFallida(f"el archivo se rechazó: {causas}")
 
 
+def _por_huella(documentos: Sequence[Documento], huella: str) -> Documento | None:
+    return next((d for d in documentos if d.huella_sha256 == huella), None)
+
+
 def _documentos(cliente: httpx.Client, ruta_licitacion: str) -> list[Documento]:
+    """Los documentos de una licitación, o los del repositorio de la empresa con `ruta_licitacion=RUTA_REPOSITORIO`."""
     listado = cliente.get(f"{ruta_licitacion}/documentos")
     _exigir(listado, 200, "listar los documentos")
     return ListaDocumentos.model_validate(listado.json()).elementos
@@ -290,8 +330,217 @@ def rutina_extraccion(contexto: Contexto, fila: Fila) -> str:
     )
 
 
+def _cargar_repositorio(contexto: Contexto, fila: Fila) -> tuple[list[Documento], int]:
+    """Sube cada PDF de la fila al repositorio de `SINT-A`. Devuelve sus documentos, en orden, y cuántos ya estaban."""
+    cliente = contexto.cliente("SINT-A")
+    documentos: list[Documento] = []
+    previos = 0
+    for ruta in contexto.archivos(fila.archivo):
+        original = ruta.read_bytes()
+        subida = cliente.post(
+            f"{RUTA_REPOSITORIO}/documentos", files=[("archivos", (ruta.name, original, "application/pdf"))]
+        )
+        _exigir(subida, 201, "cargar un documento en el repositorio")
+        resultado = ResultadoSubida.model_validate(subida.json())
+        if resultado.guardados:
+            documentos.append(resultado.guardados[0])
+            continue
+        if [r.causa.value for r in resultado.rechazados] != ["duplicado"]:
+            causas = ", ".join(r.causa.value for r in resultado.rechazados)
+            raise ComprobacionFallida(f"un documento se rechazó: {causas}")
+        documento = _por_huella(_documentos(cliente, RUTA_REPOSITORIO), _sha256(original))
+        if documento is None:
+            raise ComprobacionFallida("la API dice duplicado, pero el repositorio no tiene esa huella")
+        documentos.append(documento)
+        previos += 1
+    return documentos, previos
+
+
+def _esperar_indexados(cliente: httpx.Client, documentos: Sequence[Documento]) -> list[Documento]:
+    """Los documentos del repositorio cuando están procesados e indexados (con `fragmentos`), en el mismo orden."""
+    limite = time.monotonic() + ESPERA_PROCESAMIENTO_S
+    while True:
+        por_id = {d.id: d for d in _documentos(cliente, RUTA_REPOSITORIO)}
+        actuales = [por_id.get(d.id) for d in documentos]
+        if any(d is None for d in actuales):
+            raise ComprobacionFallida("un documento ya no está en el repositorio")
+        listos = [d for d in actuales if d is not None]
+        fallido = next((d for d in listos if d.causa_fallo is not None), None)
+        if fallido is not None:
+            raise ComprobacionFallida(f"un documento quedó {fallido.estado.value}: {fallido.causa_fallo}")
+        if all(d.estado.value == "procesado" and d.fragmentos is not None for d in listos):
+            return listos
+        if time.monotonic() >= limite:
+            raise ComprobacionFallida("los documentos no quedaron indexados al agotarse la espera")
+        time.sleep(INTERVALO_CONSULTA_S)
+
+
+def rutina_repositorio(contexto: Contexto, fila: Fila) -> str:
+    """S1-09a-repositorio: `SINT-A` carga los PDF de la fila y espera a que queden procesados e indexados.
+
+    Compara las páginas leídas y las marcadas «requiere OCR» con el valor esperado, si la fila lo da en cifras.
+    """
+    cargados, previos = _cargar_repositorio(contexto, fila)
+    documentos = _esperar_indexados(contexto.cliente("SINT-A"), cargados)
+    paginas = sum(d.paginas or 0 for d in documentos)
+    ocr = sum(len(d.paginas_requieren_ocr or []) for d in documentos)
+    fragmentos = sum(d.fragmentos or 0 for d in documentos)
+    detalle = (
+        f"{len(documentos)} documentos; {paginas} páginas leídas, {ocr} marcadas «requiere OCR»; "
+        f"{fragmentos} fragmentos; {previos} ya estaban en el repositorio"
+    )
+    esperado = PAGINAS_ESPERADAS.search(fila.esperado)
+    if esperado is not None and (paginas, ocr) != (int(esperado[1]), int(esperado[2])):
+        raise ComprobacionFallida(f"se esperaban {esperado[0]}: {detalle}")
+    return detalle
+
+
+def _sin_tildes(texto: str) -> str:
+    descompuesto = unicodedata.normalize("NFKD", texto.lower())
+    return " ".join("".join(c for c in descompuesto if not unicodedata.combining(c)).split())
+
+
+def _publicar(cliente: httpx.Client, ruta_licitacion: str) -> str:
+    """Confirma los requisitos pendientes y publica la licitación, si sigue en borrador."""
+    consulta = cliente.get(ruta_licitacion)
+    _exigir(consulta, 200, "consultar la licitación")
+    if Licitacion.model_validate(consulta.json()).estado.value == "publicada":
+        return "ya estaba publicada"
+    _exigir(cliente.post(f"{ruta_licitacion}/requisitos/confirmar-pendientes"), 200, "confirmar los pendientes")
+    _exigir(cliente.post(f"{ruta_licitacion}/publicar"), 200, "publicar la licitación")
+    return "publicada ahora"
+
+
+def _requisitos(cliente: httpx.Client, ruta_licitacion: str) -> list[Requisito]:
+    """Todos los requisitos que la cuenta ve en la licitación, por documento y orden de aparición."""
+    requisitos: list[Requisito] = []
+    while True:
+        respuesta = cliente.get(
+            f"{ruta_licitacion}/requisitos", params={"limite": LIMITE_PAGINA, "desplazamiento": len(requisitos)}
+        )
+        _exigir(respuesta, 200, "listar los requisitos")
+        lote = ListaRequisitos.model_validate(respuesta.json())
+        requisitos += lote.elementos
+        if not lote.elementos or len(requisitos) >= lote.total:
+            return requisitos
+
+
+def _elegir_requisitos(requisitos: Sequence[Requisito]) -> list[tuple[str, Requisito]]:
+    """El primer requisito de existencia y representación legal y el primero de experiencia, por página."""
+    por_pagina = sorted(requisitos, key=lambda r: r.pagina)  # estable: dentro de la página, el orden de la API
+    existencia = next(
+        (
+            r
+            for r in por_pagina
+            if "existencia" in _sin_tildes(r.texto_literal) and "representacion legal" in _sin_tildes(r.texto_literal)
+        ),
+        None,
+    )
+    if existencia is None:
+        raise ComprobacionFallida("la licitación no tiene un requisito de existencia y representación legal")
+    experiencia = next((r for r in por_pagina if r.categoria.value == "experiencia" and r.id != existencia.id), None)
+    if experiencia is None:
+        raise ComprobacionFallida("la licitación no tiene un requisito de la categoría experiencia")
+    return [("existencia", existencia), ("experiencia", experiencia)]
+
+
+def _esperar_resultados(
+    cliente: httpx.Client, ruta_postulacion: str, requisito_ids: Sequence[UUID]
+) -> dict[UUID, ResultadoValoracion]:
+    """Los resultados de esos requisitos cuando todos tienen estado."""
+    limite = time.monotonic() + ESPERA_PROCESAMIENTO_S
+    while True:
+        encontrados: list[ResultadoValoracion] = []
+        while True:
+            respuesta = cliente.get(
+                f"{ruta_postulacion}/resultados",
+                params={"limite": LIMITE_PAGINA, "desplazamiento": len(encontrados)},
+            )
+            _exigir(respuesta, 200, "consultar los resultados")
+            lote = ListaResultados.model_validate(respuesta.json())
+            encontrados += lote.elementos
+            if not lote.elementos or len(encontrados) >= lote.total:
+                break
+        por_requisito = {r.requisito_id: r for r in encontrados}
+        if all(i in por_requisito and por_requisito[i].estado is not None for i in requisito_ids):
+            return {i: por_requisito[i] for i in requisito_ids}
+        if time.monotonic() >= limite:
+            raise ComprobacionFallida("el análisis no terminó al agotarse la espera")
+        time.sleep(INTERVALO_CONSULTA_S)
+
+
+def _postular(
+    cliente: httpx.Client, licitacion_id: UUID, elegidos: Sequence[Requisito], documentos: Sequence[Documento]
+) -> tuple[str, str]:
+    """Abre la postulación de `SINT-A`, vincula los documentos a los requisitos elegidos y confirma.
+
+    Si ya estaba enviada no cambia nada. Devuelve la ruta de la postulación y qué se hizo.
+    """
+    abierta = cliente.post(f"{RUTA}/postulaciones", json={"licitacion_id": str(licitacion_id)})
+    _exigir(abierta, (200, 201), "abrir la postulación")
+    postulacion = Postulacion.model_validate(abierta.json())
+    ruta_postulacion = f"{RUTA}/postulaciones/{postulacion.id}"
+    if postulacion.estado.value == "enviada":
+        return ruta_postulacion, "la postulación ya estaba enviada"
+    vinculadas = {r.requisito_id: r.evidencias for r in postulacion.requisitos}
+    for requisito in elegidos:
+        previas = vinculadas.get(requisito.id, [])
+        pedidas = [*previas, *(d.id for d in documentos if d.id not in previas)]  # quitar no está disponible
+        vinculo = cliente.put(
+            f"{ruta_postulacion}/requisitos/{requisito.id}/evidencias",
+            json={"documento_ids": [str(i) for i in pedidas]},
+        )
+        _exigir(vinculo, 200, "vincular los documentos")
+    _exigir(cliente.post(f"{ruta_postulacion}/confirmar"), 202, "confirmar la postulación")
+    return ruta_postulacion, "postulación confirmada ahora"
+
+
+def _describir(nombre: str, requisito: Requisito, resultado: ResultadoValoracion) -> str:
+    """Un requisito sin texto: categoría, página, estado, origen, si la cita se verificó, motivo y confianza."""
+    confianza = "-" if resultado.confianza is None else f"{resultado.confianza:.2f}"
+    origen = "-" if resultado.origen is None else resultado.origen.value
+    estado = "-" if resultado.estado is None else resultado.estado.value
+    return (
+        f"{nombre} ({requisito.categoria.value}, p. {requisito.pagina}): {estado}, origen {origen}, "
+        f"cita de la evidencia verificada: {'sí' if resultado.cita_evidencia is not None else 'no'}, "
+        f"motivo {resultado.motivo or '-'}, confianza {confianza}"
+    )
+
+
+def rutina_valoracion(contexto: Contexto, fila: Fila) -> str:
+    """S1-11b-valoracion: publica la licitación del pliego de S1-06, postula con `SINT-A` y espera la valoración.
+
+    Elige el primer requisito de existencia y representación legal y el primero de experiencia, les vincula todos los
+    documentos de la fila (los de S1-09a), confirma y espera sus resultados. No tiene valor esperado.
+    Publicar confirma los requisitos pendientes del pliego en la base de datos local.
+    """
+    del_pliego = next((f for f in contexto.filas if f.id == FILA_DEL_PLIEGO), None)
+    if del_pliego is None:
+        raise ComprobacionFallida(f"la tabla no tiene la fila {FILA_DEL_PLIEGO}")
+    admin = contexto.cliente("admin")
+    adjunto = _adjuntar(contexto, _con_archivo(del_pliego, contexto.filas))
+    _esperar_procesado(admin, adjunto)
+    _esperar_ejecucion(admin, adjunto.ruta_licitacion)
+    publicacion = _publicar(admin, adjunto.ruta_licitacion)
+
+    cargados, _ = _cargar_repositorio(contexto, fila)
+    empresa = contexto.cliente("SINT-A")
+    documentos = _esperar_indexados(empresa, cargados)
+    elegidos = _elegir_requisitos(_requisitos(empresa, adjunto.ruta_licitacion))
+    licitacion_id = UUID(adjunto.ruta_licitacion.rsplit("/", 1)[1])
+    ruta_postulacion, postulacion = _postular(empresa, licitacion_id, [r for _, r in elegidos], documentos)
+    resultados = _esperar_resultados(empresa, ruta_postulacion, [r.id for _, r in elegidos])
+    por_requisito = "; ".join(_describir(nombre, r, resultados[r.id]) for nombre, r in elegidos)
+    return f"{por_requisito}. {len(documentos)} documentos vinculados; licitación {publicacion}; {postulacion}"
+
+
 # Del `Id` de la fila a su rutina. Cada historia añade la suya; una fila sin rutina se salta.
-RUTINAS: dict[str, Rutina] = {"S1-04-sha": rutina_sha, "S1-06-extraccion": rutina_extraccion}
+RUTINAS: dict[str, Rutina] = {
+    "S1-04-sha": rutina_sha,
+    "S1-06-extraccion": rutina_extraccion,
+    "S1-09a-repositorio": rutina_repositorio,
+    "S1-11b-valoracion": rutina_valoracion,
+}
 
 
 def leer_filas(texto: str) -> list[Fila]:
@@ -308,18 +557,19 @@ def leer_filas(texto: str) -> list[Fila]:
 
 
 def _con_archivo(fila: Fila, filas: Sequence[Fila]) -> Fila:
-    """La fila con su ruta: «El mismo pliego de <Id>» es el archivo de esa otra fila."""
-    referencia = MISMO_ARCHIVO.fullmatch(fila.archivo)
+    """La fila con su ruta: «El mismo pliego de <Id>» y «Los documentos de <Id>» son el archivo de esa otra fila."""
+    referencia = MISMO_ARCHIVO.fullmatch(fila.archivo) or DOCUMENTOS_DE.match(fila.archivo)
     if referencia is None:
         return fila
-    archivo = next((f.archivo for f in filas if f.id == referencia[1]), None)
-    if archivo is None:
+    otra = next((f for f in filas if f.id == referencia[1]), None)
+    if otra is None:
         raise ComprobacionFallida(f"la tabla no tiene la fila {referencia[1]}")
-    return replace(fila, archivo=archivo)
+    return replace(fila, archivo=_con_archivo(otra, filas).archivo)
 
 
 def comprobar(filas: Sequence[Fila], contexto: Contexto, rutinas: Mapping[str, Rutina] = RUTINAS) -> list[Resultado]:
     """Ejecuta cada fila con su rutina. Un fallo de una fila no detiene a las demás."""
+    contexto.filas = filas
     resultados: list[Resultado] = []
     for fila in filas:
         rutina = rutinas.get(fila.id)
