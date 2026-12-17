@@ -6,6 +6,7 @@ respuesta 1 del design).
   `.env`.
 - `SECOPILOT_CLIENTE_MODELO=reproducir` y `SECOPILOT_CLIENTE_SECOP=reproducir`: el modelo y SECOP II salen de
   `tests/grabaciones`, sin red. Las cuentas son las de `crear_cuenta --desarrollo` con claves fijas de prueba.
+- El worker es `tests.e2e.worker_determinista`: el real con el embebedor y el reordenador deterministas (S1-13b).
 
 Lo lanza un ingeniero o la CI con `make e2e` (que levanta los servicios); nunca corre en G1.
 """
@@ -107,12 +108,15 @@ def aplicacion() -> Iterator[Aplicacion]:
     url = f"http://{HOST}:{puerto}"
     orden_api = ["-m", "uvicorn", "--factory", "secopilot.api.app:crear_app", "--host", HOST, "--port", str(puerto)]
     api = subprocess.Popen([sys.executable, *orden_api], cwd=BACKEND, env=entorno)  # noqa: S603
-    worker = subprocess.Popen([sys.executable, "-m", "secopilot.trabajos.worker"], cwd=BACKEND, env=entorno)
+    orden_worker = ["-m", "tests.e2e.worker_determinista"]  # bge-m3 y el reranker no están en G3
+    worker = subprocess.Popen([sys.executable, *orden_worker], cwd=BACKEND, env=entorno)  # noqa: S603
     try:
         _esperar_salud(url, api)
         if worker.poll() is not None:
             pytest.fail(f"el worker terminó al arrancar (código {worker.returncode})")
-        yield Aplicacion(url=url, claves={"admin": CLAVES["SECOPILOT_CLAVE_ADMIN"]})
+        yield Aplicacion(
+            url=url, claves={"admin": CLAVES["SECOPILOT_CLAVE_ADMIN"], "SINT-A": CLAVES["SECOPILOT_CLAVE_SINT_A"]}
+        )
     finally:
         for proceso in (worker, api):
             proceso.terminate()
