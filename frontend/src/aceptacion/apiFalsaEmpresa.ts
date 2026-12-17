@@ -18,6 +18,8 @@ export interface OpcionesEmpresa {
   conSesion?: boolean;
   /** `ninguna`: aún no se ha aplicado; `borrador`: aplicada y sin evidencias; `analizada`: enviada y valorada. */
   postulacion?: "ninguna" | "borrador" | "analizada";
+  /** La valoración del segundo requisito falló: `no_analizado` con su causa y sin explicación. */
+  conFallo?: boolean;
 }
 
 const copia = <T>(valor: T): T => JSON.parse(JSON.stringify(valor)) as T;
@@ -131,7 +133,20 @@ export function crearApiEmpresa(opciones: OpcionesEmpresa = {}) {
       return json(avance);
     }
     if (resto === "/resultados" && metodo === "GET") {
-      if (analizada()) return json(copia(resultadosFijos));
+      if (analizada()) {
+        const resultados = copia(resultadosFijos);
+        if (opciones.conFallo) {
+          Object.assign(resultados.elementos[1], {
+            estado: "no_analizado",
+            origen: null,
+            motivo: "modelo:grabacion_faltante",
+            explicacion: null,
+            cita_evidencia: null,
+            confianza: null,
+          });
+        }
+        return json(resultados);
+      }
       const elementos = resultadosFijos.elementos.map((r) => ({
         ...r,
         estado: null,

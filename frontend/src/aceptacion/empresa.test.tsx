@@ -119,6 +119,34 @@ it("[interfaz-empresa:resultado-citado] cada requisito valorado trae estado, exp
   expect(within(visita).queryByRole("cell", { name: /^Página/ })).toBeNull();
 });
 
+it("[interfaz-empresa:aplicar-desde-el-catalogo] con la postulación ya abierta, el catálogo lleva a ella", async () => {
+  const usuario = userEvent.setup();
+  const api = abrirCon("/catalogo", crearApiEmpresa({ conSesion: true, postulacion: "borrador" }));
+
+  const catalogo = await screen.findByRole("table", { name: "Licitaciones publicadas" });
+  const fila = filaDe(catalogo, "SINT-PROC-001");
+  expect(within(fila).queryByRole("button", { name: "Aplicar" })).toBeNull();
+  await usuario.click(within(fila).getByRole("link", { name: "Ver postulación" }));
+
+  expect(await screen.findByRole("table", { name: "Requisitos de la postulación" })).toBeTruthy();
+  expect(window.location.pathname).toBe(`/postulaciones/${POSTULACION_ID}`);
+  expect(api.a("POST", "/api/v1/postulaciones")).toHaveLength(0);
+});
+
+it("[interfaz-empresa:resultado-citado] un requisito cuya valoración falló se muestra con su causa", async () => {
+  abrirCon(
+    `/postulaciones/${POSTULACION_ID}/resultado`,
+    crearApiEmpresa({ conSesion: true, postulacion: "analizada", conFallo: true }),
+  );
+
+  const tabla = await screen.findByRole("table", { name: "Resultado por requisito" });
+  await waitFor(() => expect(filasDeDatos(tabla)).toHaveLength(3));
+  const experiencia = filaDe(tabla, "dos contratos");
+  expect(experiencia.textContent).toContain("No analizado");
+  expect(experiencia.textContent).toContain("modelo:grabacion_faltante");
+  expect(within(experiencia).queryByRole("cell", { name: /^Página/ })).toBeNull();
+});
+
 it("[interfaz-empresa:aviso-al-cargar-evidencias] el formulario de carga de la postulación muestra el aviso de IA", async () => {
   const usuario = userEvent.setup();
   abrirCon(`/postulaciones/${POSTULACION_ID}`, crearApiEmpresa({ conSesion: true, postulacion: "borrador" }));
