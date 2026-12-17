@@ -226,8 +226,11 @@ export function adjuntarDocumentos(id: string, archivos: File[]): Promise<Result
 const etiquetasAvance = new Map<string, { etag: string; avance: Avance }>();
 
 /** Avance de la licitación (§3.9). Con el mismo `ETag`, la API responde 304 y se reutiliza el último. */
-export async function leerAvance(id: string): Promise<Avance> {
-  const clave = `${ruta(id)}/avance`;
+export function leerAvance(id: string): Promise<Avance> {
+  return leerAvanceDe(`${ruta(id)}/avance`);
+}
+
+async function leerAvanceDe(clave: string): Promise<Avance> {
   const previo = etiquetasAvance.get(clave);
   const respuesta = await pedir(clave, previo ? { headers: { "If-None-Match": previo.etag } } : {});
   if (respuesta.status === 304 && previo) return previo.avance;
@@ -253,3 +256,75 @@ export const confirmarPendientes = (id: string) =>
   json<{ confirmados: number }>(`${ruta(id)}/requisitos/confirmar-pendientes`, { method: "POST" });
 
 export const publicarLicitacion = (id: string) => json<Licitacion>(`${ruta(id)}/publicar`, { method: "POST" });
+
+// --- Empresa: postulaciones (abrir-postulacion, confirmar-analisis, valorar-requisitos) ---------------------------
+
+export type EstadoPostulacion = "borrador" | "enviada";
+export type EstadoCumplimiento = "cumple" | "no_cumple" | "insuficiente" | "sin_evidencia" | "incierto" | "no_analizado";
+
+export interface RequisitoPostulacion {
+  requisito_id: string;
+  texto_literal: string;
+  tipo: string;
+  categoria: string;
+  evidencias: string[];
+}
+
+export interface Postulacion {
+  id: string;
+  licitacion_id: string;
+  estado: EstadoPostulacion;
+  requisitos: RequisitoPostulacion[];
+  sin_evidencia: number;
+}
+
+export interface Cita {
+  documento_id: string;
+  pagina: number;
+  texto: string;
+}
+
+export interface Resultado {
+  requisito_id: string;
+  texto_literal: string;
+  tipo: string;
+  categoria: string;
+  estado: EstadoCumplimiento | null;
+  origen: "ia" | "regla" | null;
+  motivo: string | null;
+  explicacion: string | null;
+  cita_requisito: Cita;
+  cita_evidencia: Cita | null;
+  confianza: number | null;
+}
+
+const rutaPostulacion = (id: string) => `/postulaciones/${encodeURIComponent(id)}`;
+
+export const listarPostulaciones = () => json<Lista<Postulacion>>("/postulaciones");
+
+export const aplicar = (licitacionId: string) =>
+  json<Postulacion>("/postulaciones", conCuerpo("POST", { licitacion_id: licitacionId }));
+
+export const leerPostulacion = (id: string) => json<Postulacion>(rutaPostulacion(id));
+
+export function cargarEvidencias(id: string, requisitoId: string, archivos: File[]): Promise<ResultadoSubida> {
+  const formulario = new FormData();
+  for (const archivo of archivos) formulario.append("archivos", archivo);
+  return json<ResultadoSubida>(`${rutaPostulacion(id)}/requisitos/${encodeURIComponent(requisitoId)}/evidencias`, {
+    method: "POST",
+    body: formulario,
+  });
+}
+
+export const listarRepositorio = () => json<Lista<Documento>>("/repositorio/documentos");
+
+export const confirmarPostulacion = (id: string) =>
+  json<{ ejecucion_id: string }>(`${rutaPostulacion(id)}/confirmar`, { method: "POST" });
+
+/** Avance del análisis de la postulación (§3.9), con el mismo `ETag` que el de la licitación. */
+export async function leerAvancePostulacion(id: string): Promise<Avance> {
+  return leerAvanceDe(`${rutaPostulacion(id)}/avance`);
+}
+
+export const listarResultados = (id: string) =>
+  json<Lista<Resultado>>(`${rutaPostulacion(id)}/resultados?${new URLSearchParams({ limite: "200" })}`);

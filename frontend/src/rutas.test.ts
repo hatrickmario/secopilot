@@ -10,6 +10,8 @@ describe("resolver", () => {
     expect(resolver("/licitaciones/nueva")).toEqual({ pantalla: "nueva-licitacion" });
     expect(resolver("/licitaciones/abc-1")).toEqual({ pantalla: "licitacion", id: "abc-1" });
     expect(resolver("/catalogo")).toEqual({ pantalla: "catalogo" });
+    expect(resolver("/postulaciones/p-1")).toEqual({ pantalla: "postulacion", id: "p-1" });
+    expect(resolver("/postulaciones/p-1/resultado")).toEqual({ pantalla: "resultado", id: "p-1" });
   });
 
   it("marca como desconocida cualquier otra ruta", () => {

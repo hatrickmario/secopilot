@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { etiqueta } from "./etiquetas";
+import { etiqueta, etiquetaCumplimiento } from "./etiquetas";
 
 describe("etiqueta", () => {
   it("traduce los valores de la API a la etiqueta del PRD", () => {
@@ -14,5 +14,13 @@ describe("etiqueta", () => {
     expect(etiqueta("estado_nuevo")).toBe("estado_nuevo");
     expect(etiqueta(null)).toBe("—");
     expect(etiqueta(undefined)).toBe("—");
+  });
+});
+
+describe("etiquetaCumplimiento", () => {
+  it("usa la etiqueta del PRD y «En análisis» sin valoración", () => {
+    expect(etiquetaCumplimiento("sin_evidencia")).toBe("Sin evidencia");
+    expect(etiquetaCumplimiento("no_cumple")).toBe("No cumple");
+    expect(etiquetaCumplimiento(null)).toBe("En análisis");
   });
 });
