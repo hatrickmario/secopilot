@@ -164,12 +164,17 @@ frontend-test:
 
 # e2e de navegador con Playwright (S1-13a y S1-13b) contra la API y el worker en local. Fuera de la CI (P5).
 # Necesita `make up`, la API y el worker con SECOPILOT_CLIENTE_MODELO=reproducir y SECOPILOT_CLIENTE_SECOP=reproducir,
-# y `make cuentas`. El PDF SINT- sale de la fábrica a un directorio temporal (SINT_PLIEGO).
+# y `make cuentas`. Los PDF SINT- salen de la fábrica a un directorio temporal: el pliego (SINT_PLIEGO) y, como en
+# G3, los certificados de existencia y de experiencia de SINT-A (SINT_EXISTENCIA y SINT_EXPERIENCIA).
+E2E_PDF_SINT = "import sys; from tests.fabricas import pdf; \
+	[open(sys.argv[1] + '/' + n, 'wb').write(f()) for n, f in [('SINT-pliego.pdf', pdf.pliego_sint_s1), \
+	('SINT-A-existencia.pdf', pdf.certificado_existencia_sint_a), \
+	('SINT-A-experiencia.pdf', pdf.certificado_experiencia_sint_a)]]"
 e2e-navegador:
 	@test -f frontend/package-lock.json || { echo "ERROR: frontend/ aún no tiene proyecto; llega con S1-13a"; exit 1; }
-	tmp=$$(mktemp -d) && cd $(BACKEND) && $(UV) python -c \
-		"import sys; from tests.fabricas.pdf import pliego_sint_s1; open(sys.argv[1], 'wb').write(pliego_sint_s1())" \
-		"$$tmp/SINT-pliego.pdf" && cd ../frontend && npm ci --no-audit --no-fund && SINT_PLIEGO="$$tmp/SINT-pliego.pdf" npx playwright test
+	tmp=$$(mktemp -d) && cd $(BACKEND) && $(UV) python -c $(E2E_PDF_SINT) "$$tmp" \
+		&& cd ../frontend && npm ci --no-audit --no-fund && SINT_PLIEGO="$$tmp/SINT-pliego.pdf" \
+		SINT_EXISTENCIA="$$tmp/SINT-A-existencia.pdf" SINT_EXPERIENCIA="$$tmp/SINT-A-experiencia.pdf" npx playwright test
 
 # Spike S0-06: Claude Haiku 5.5 sobre las páginas 10-19 del pliego de CO1.NTC.10633812 (SECOPILOT_GOLD_DIR).
 # Necesita ANTHROPIC_API_KEY en .env y lo lanza un ingeniero. pdfplumber (ADR-005) solo para el spike.
