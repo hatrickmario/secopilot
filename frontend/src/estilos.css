@@ -1,0 +1,60 @@
+:root {
+  font-family: system-ui, sans-serif;
+  line-height: 1.4;
+  color: #1d2733;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1rem 1.5rem 3rem;
+}
+.cabecera {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.6rem 1.5rem;
+  background: #1d3557;
+  color: #fff;
+}
+.cabecera span {
+  margin-left: auto;
+}
+label {
+  display: block;
+  margin: 0.5rem 0;
+}
+input:not([type="radio"]):not([type="checkbox"]),
+textarea {
+  display: block;
+  min-width: 20rem;
+  padding: 0.3rem;
+}
+button {
+  margin: 0.25rem 0.5rem 0.25rem 0;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.5rem 0 1rem;
+}
+th,
+td {
+  border-bottom: 1px solid #d0d7de;
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+.aviso-ia {
+  background: #fff4ce;
+  border-left: 4px solid #c99a00;
+  padding: 0.5rem 0.75rem;
+}
+[role="alert"] {
+  color: #a4161a;
+}
+.ficha dt {
+  font-weight: 600;
+}
