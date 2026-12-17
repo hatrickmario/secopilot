@@ -39,7 +39,7 @@ Otros PR del sprint:
 | #60 | `factory/humo-import-pliego`: `tools/humo.py` importa la fábrica de PDF sin `type: ignore` | merged (devolvió G0 a verde en #59) |
 | #62 | `factory/estado-sprint-en-repo`: estado del sprint versionado en el repo | merged |
 | #75 | `factory/estado-s1-lote-1-pr-encadenados`: estado tras la cadena #69 a #74 | merged |
-| #85 | EBI-138: una página rechazada por el modelo no descarta las demás (corrige S1-06). Pasó al Sprint 1 con 2 puntos | merged (evaluación local de MJ, `hitl-approved` de Fabián) |
+| #85 | EBI-138: una página rechazada por el modelo no descarta las demás (corrige S1-06). Pasó al Sprint 1 con 2 puntos | merged (evaluación local de MJ; `hitl-approved` lo puso MJ, autor del PR: confirmar en el close que fue la excepción en solitario de ADR-007 §5.3.1) |
 | #89 | `factory/spike-idf-modelos-reales`: evaluación local de S1-11b y spike del IDF con modelos reales | merged |
 
 ## PR encadenados
