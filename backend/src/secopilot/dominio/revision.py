@@ -1,4 +1,4 @@
-"""Estado de revisión de un requisito tras la validación por agente (FR-30, ADR-008 §3.9). Reglas puras, sin E/S."""
+"""Estado de revisión de un requisito tras la validación por agente (FR-30, ADR-008 §3.7). Reglas puras, sin E/S."""
 
 from dataclasses import dataclass
 from typing import ClassVar
@@ -9,6 +9,7 @@ from secopilot.dominio.requisitos import EstadoRevision
 from secopilot.dominio.trabajos import TipoPropietario
 
 MOTIVO_VALIDACION_FALLIDA = "validación fallida"
+MOTIVO_AUSENTE = "el agente no dio un motivo"
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ def estado_tras_validacion(respuesta: RespuestaValidacion | None) -> tuple[Estad
     """El estado y su motivo. Solo un «respalda» del agente valida; cualquier duda, o `None` por un fallo, no."""
     if respuesta is None:
         return EstadoRevision.pendiente_revision, MOTIVO_VALIDACION_FALLIDA
+    motivo = respuesta.motivo if respuesta.motivo.strip() else MOTIVO_AUSENTE
     if respuesta.respalda:
-        return EstadoRevision.validado_automaticamente, respuesta.motivo
-    return EstadoRevision.pendiente_revision, respuesta.motivo
+        return EstadoRevision.validado_automaticamente, motivo
+    return EstadoRevision.pendiente_revision, motivo
