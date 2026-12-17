@@ -2,11 +2,11 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-17, 19:15 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-17, 22:35 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: un ingeniero distinto del autor (o MJ con la excepción en solitario) pone `hitl-approved` en #93
-(`tools/protected_diff.py`) y lo fusiona; después se relanzan los checks de #94 (S1-13a) y #96 (S1-13b), que solo
-tienen `protected-diff` en rojo por eso, y se revisan y fusionan en ese orden. El lote 3 (S1-14) va en su hilo. El
+Próxima acción: revisar y fusionar #94 (S1-13a) y #96 (S1-13b), en ese orden, los dos en verde. #99 (`Makefile`,
+HITL-3: `make frontend-test` comprueba tipos y build) necesita `hitl-approved`; si entra antes, se actualizan #94 y
+#96 con master para que su CI lo ejecute. El lote 3 (S1-14) va en su hilo. El
 close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
@@ -30,7 +30,7 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 13 | S1-10 · EBI-96 · Postulación y evidencias | merged | #73 | Revisión de sus puntos en #73 |
 | 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | merged | #74 | Revisión de sus puntos en #74; sigue en EBI-142 (Sprint 2) |
 | 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | merged | #76, #89 | «Evaluación local» y spike del IDF con modelos reales en #89 |
-| 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | in-review | #94 | Fusionar antes #93 (HITL-3); revisión de MJ o Fabián. `make e2e-navegador` lo lanza un ingeniero |
+| 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | in-review | #94 | En verde; revisión de MJ o Fabián. Análisis de sus puntos en #94 (17-dic). `make e2e-navegador` lo lanza un ingeniero |
 | 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | in-review | #96 (base: rama de #94) | Tras #94; cambiar la base a `master` cuando se fusione |
 | 3 | 1 | S1-14 · EBI-114 · Harness v0 | todo | — | Puede empezar: S1-04, S1-07 y S1-12b fusionadas |
 
@@ -43,7 +43,8 @@ Otros PR del sprint:
 | #75 | `factory/estado-s1-lote-1-pr-encadenados`: estado tras la cadena #69 a #74 | merged |
 | #85 | EBI-138: una página rechazada por el modelo no descarta las demás (corrige S1-06). Pasó al Sprint 1 con 2 puntos | merged (evaluación local de MJ; `hitl-approved` lo puso MJ, autor del PR: confirmar en el close que fue la excepción en solitario de ADR-007 §5.3.1) |
 | #89 | `factory/spike-idf-modelos-reales`: evaluación local de S1-11b y spike del IDF con modelos reales | merged |
-| #93 | `factory/aceptacion-frontend`: `protected-diff` trata `frontend/src/aceptacion/**` como carpeta del tester (toca `tools/`, HITL-3) | open, necesita `hitl-approved` |
+| #93 | `factory/aceptacion-frontend`: `protected-diff` trata `frontend/src/aceptacion/**` como carpeta del tester (toca `tools/`, HITL-3) | merged (aprobación en solitario de MJ) |
+| #99 | `factory/frontend-tipos`: `make frontend-test` ejecuta `tsc --noEmit` y `vite build` (punto 3 de la revisión de #94, aprobado por MJ) | open, necesita `hitl-approved` |
 
 ## PR encadenados
 
@@ -127,10 +128,13 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
   - `design.md` de `interfaz-administracion` (respuesta 4): las respuestas fijas están en
     `frontend/src/aceptacion/fixtures/`, no en `frontend/src/api/fixtures/`. `design.md` de `interfaz-empresa`
     (respuesta 2): la ruta es `POST /postulaciones/{p}/requisitos/{r}/evidencias`.
-  - `Makefile`: `frontend-test` no ejecuta `tsc --noEmit`; `e2e-navegador` solo prepara el pliego (el e2e de empresa
+  - `Makefile`: `frontend-test` sin `tsc` ni build lo resuelve #99; `e2e-navegador` solo prepara el pliego (el e2e de empresa
     lo usa como evidencia en vez de los certificados de SINT-A).
   - `.claude/agents/tester.md` no deja al tester ejecutar Vitest: las pruebas de la interfaz las escribió la sesión del
-    hilo, con commits `Role: tester` separados.
+    hilo, con commits `Role: tester` separados. Propuesta aprobada por MJ (17-dic): añadir a sus herramientas
+    `Bash(npx vitest run src/aceptacion:*)` y la variante con `npm --prefix frontend` (HITL-3).
+  - `@testing-library/dom` 10.4.2 queda como dependencia transitiva (peer de `@testing-library/react`, fijada en el
+    lockfile); no se declara en `package.json` (MJ, 17-dic).
   - G3 de empresa admite `no_analizado` con causa de grabación faltante en los requisitos valorados: la grabación de
     la valoración de S1-11b se hizo con la extracción simulada (existencia `documental`) y la real da `juridica`.
     Grabarla es HITL-4 y `make grabar` solo graba la aceptación. G3 de administración no ejercita el descarte porque
