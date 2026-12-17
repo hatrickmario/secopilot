@@ -65,3 +65,19 @@ que se le envió, y un requisito podía guardarse con una página equivocada. Es
 | 22 | S1-06 | `S1-06-extraccion` divide el tiempo y los tokens de toda la licitación entre las páginas de un solo documento | Revisión de código | Con más de un documento, rotular esas cifras como totales. La medida del 16-dic debe leerse con esta salvedad si el borrador tenía más de uno |
 | 23 | S1-06, S1-07 | `registrar_etapa` no deja indicar la versión del prompt | Revisión de diseño | Añadir el parámetro, como tarde cuando otra etapa con modelo se registre por ahí |
 | 24 | S1-06 | Ninguna prueba distingue, en el evento de descarte, la página enviada de la que dijo el modelo. La prueba de aceptación tampoco cubre la cita de otra página, que sí está en las unitarias | Revisión de pruebas | Añadir los dos casos y decir en ADR-009 que el evento lleva la página enviada. El de aceptación es del rol tester |
+
+## Gate 2 del PR 71 (16-dic)
+
+Las revisiones encontraron tres fallos, ya corregidos en el mismo PR: el texto del pliego podía cerrar las etiquetas del prompt de
+validación, un motivo vacío del agente se guardaba tal cual y la comprobación local no esperaba a la validación. También faltaba
+una prueba del recuento con un estado a cero. Estas mejoras no bloquean.
+
+| # | Origen | Hallazgo | Evidencia | Propuesta |
+|---|---|---|---|---|
+| 25 | S1-07 | El fragmento citado son tres bloques, así que una cita larga queda cortada. El agente juzga el final solo por el texto literal | `design.md`, respuesta 2; revisión de diseño | Decidir con la evaluación local si el fragmento llega hasta el bloque siguiente al final de la cita. Cambia `design.md` y quizá las grabaciones. Conviene antes de S1-11b, que usa la misma regla |
+| 26 | S1-06 | La petición de extracción tiene el mismo hueco: un `</pagina>` escrito en el documento cierra su bloque de datos | Revisión de código | Aplicarle el mismo arreglo. El riesgo es menor, porque la cita se verifica contra la página |
+| 27 | S1-07 | Los requisitos extraídos antes de S1-07 quedan sin estado y no salen al filtrar por `pendiente_revision` | Revisión de código | En local, retirar el documento y volver a adjuntarlo, como en el hallazgo 18 |
+| 28 | S1-07, S2-08 | El recuento por estado se lee de los requisitos actuales. Si se retira o se reextrae un documento, la ejecución anterior pierde su recuento | Revisiones de código y de diseño | Guardar el recuento, o contarlo por trabajo, en la historia que añada la reextracción ([EBI-84](https://linear.app/ebis-lab/issue/EBI-84)) |
+| 29 | S1-07 | Si un documento se retira entre dos lecturas, la lista sale más corta que su `total` | Revisión de código | Traer el nombre del documento en la misma consulta |
+| 30 | S1-07 | Si una ejecución dejara de terminar, una prueba de la comprobación local tardaría hasta una hora en fallar | Revisión de pruebas | Acortar la espera en esa prueba |
+| 31 | ADR-008 | §3.5 no recoge la ruta `GET …/ejecuciones/{e}` | Revisión de diseño | Añadirla en el close |
