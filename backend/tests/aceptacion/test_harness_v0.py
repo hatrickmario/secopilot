@@ -354,7 +354,7 @@ def test_procedencia_y_registro(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         assert repeticion["propuestas"] == 6, "guardados más descartados del pliego completo"
         etapas = {e["etapa"]: e for e in repeticion["etapas"]}
         assert {"lectura", "extraccion", "validacion"} <= set(etapas), sorted(etapas)
-        assert etapas["extraccion"]["elementos"] == 3, "una unidad de extracción por página"
+        assert etapas["extraccion"]["elementos"] == 1, "un trabajo de extracción por documento (cola.py)"
         assert etapas["validacion"]["elementos"] == 5, "una validación por requisito guardado"
         assert all(isinstance(e["duracion_s"], float) and e["duracion_s"] >= 0 for e in repeticion["etapas"])
         assert repeticion["duracion_s"] is not None
