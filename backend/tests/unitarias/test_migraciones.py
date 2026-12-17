@@ -274,3 +274,16 @@ def test_fragmentos_es_una_columna_nula_de_lecturas_y_se_quita_al_bajar() -> Non
     assert re.search(r"ALTER TABLE lecturas ADD COLUMN fragmentos INTEGER", subir)
     assert "NOT NULL" not in subir.split("fragmentos")[1].split(";")[0]
     assert "ALTER TABLE lecturas DROP COLUMN fragmentos" in bajar
+
+
+def test_postulaciones_una_por_empresa_y_licitacion_y_vinculos_sin_repetir() -> None:
+    ddl = _ddl("0011:0012")
+
+    assert "CONSTRAINT uq_postulaciones_empresa_licitacion UNIQUE (owner_id, licitacion_id)" in ddl
+    assert "FOREIGN KEY(postulacion_id) REFERENCES postulaciones (id) ON DELETE CASCADE" in ddl
+    assert (
+        "CONSTRAINT uq_vinculos_postulacion_requisito_documento UNIQUE (postulacion_id, requisito_id, documento_id)"
+        in ddl
+    )
+    bajar = _ddl("0012:0011", bajar=True)
+    assert bajar.index("DROP TABLE vinculos") < bajar.index("DROP TABLE postulaciones")

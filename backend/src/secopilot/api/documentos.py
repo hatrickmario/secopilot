@@ -5,6 +5,8 @@ anónimo podría subir 500 MB antes del 401. La ruta comprueba sesión, CSRF y p
 multipart, con el límite por petición aplicado por `Content-Length` y mientras llega.
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
@@ -87,6 +89,28 @@ def con_limite(request: Request, limite: int) -> Request:
     return Request(request.scope, recibir)
 
 
+@asynccontextmanager
+async def archivos_subidos(request: Request, contenedor: Contenedor) -> AsyncIterator[list[ArchivoSubido]]:
+    """Los archivos del campo `archivos`, con el límite por petición aplicado por cabecera y mientras llegan.
+
+    413 si la petición pasa del límite y 422 si no trae ninguno. Los archivos se cierran al salir.
+    """
+    limite = contenedor.umbrales.subida_max_peticion_mb * MB
+    declarado = request.headers.get("content-length", "")
+    if declarado.isdigit() and int(declarado) > limite:
+        raise peticion_demasiado_grande()
+    formulario = await con_limite(request, limite).form()
+    try:
+        archivos = [
+            ArchivoSubido(x.filename or "", x.file) for x in formulario.getlist(CAMPO) if isinstance(x, UploadFile)
+        ]
+        if not archivos:
+            raise archivos_ausentes()
+        yield archivos
+    finally:
+        await formulario.close()
+
+
 @router.post(
     "/licitaciones/{licitacion_id}/documentos",
     summary="Adjuntar documentos a un borrador",
@@ -113,26 +137,14 @@ async def adjuntar_documentos(
     `tamano_excedido`) no afecta a los demás archivos ni a los ya adjuntados; si se rechazan todos, la respuesta sigue
     siendo 201 con `guardados` vacío. Los límites son los de `prompts/umbrales.yaml`.
     """
-    limite = contenedor.umbrales.subida_max_peticion_mb * MB
-    declarado = request.headers.get("content-length", "")
-    if declarado.isdigit() and int(declarado) > limite:
-        raise peticion_demasiado_grande()
-    formulario = await con_limite(request, limite).form()
     try:
-        archivos = [
-            ArchivoSubido(x.filename or "", x.file) for x in formulario.getlist(CAMPO) if isinstance(x, UploadFile)
-        ]
-        if not archivos:
-            raise archivos_ausentes()
-        try:
+        async with archivos_subidos(request, contenedor) as archivos:
             # SHA-256, S3 y MariaDB son síncronos y pueden tardar: fuera del bucle de eventos.
             resultado = await run_in_threadpool(adjuntar, contenedor, licitacion_id, archivos, owner_id=owner_id)
-        except LicitacionInexistente:
-            raise licitacion_no_encontrada() from None
-        except LicitacionPublicada:
-            raise licitacion_publicada() from None
-    finally:
-        await formulario.close()
+    except LicitacionInexistente:
+        raise licitacion_no_encontrada() from None
+    except LicitacionPublicada:
+        raise licitacion_publicada() from None
     return ResultadoSubida(
         guardados=[Documento.desde_dominio(x.documento, x.estado) for x in resultado.guardados],
         rechazados=[Rechazado(nombre=x.nombre, causa=x.causa) for x in resultado.rechazados],

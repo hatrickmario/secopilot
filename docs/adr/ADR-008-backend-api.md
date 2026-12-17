@@ -144,9 +144,9 @@ Todas las rutas cuelgan de `/api/v1`. La columna **Perfil** dice qué sesión pu
 | `/licitaciones/{l}/avance` · `/licitaciones/{l}/trabajos/{t}/reintentar` | `GET` · `POST` → 202 | administracion | §3.9 y §3.7 |
 | `/repositorio/documentos` | `POST` (multipart), `GET`; `PATCH /{d}` (tipo, titular, categorías); `PUT /{d}` (reemplazar); `DELETE /{d}`; `GET /{d}/contenido` | empresa | Repositorio de la empresa de la sesión (FR-03). Hoy (S1-09a): `POST`, `GET` y `GET /{d}/contenido`, con las mismas comprobaciones y causas de rechazo que la subida de una licitación; el duplicado es por empresa. Un documento de otra empresa da 404 `documento-no-encontrado` y administración, 403 `perfil-no-autorizado` (también al descargar) |
 | `/repositorio/trabajos/{t}/reintentar` | `POST` → 202 | empresa | |
-| `/postulaciones` | `POST` (`{"licitacion_id": …}`: abre o recupera; 201 si es nueva, 200 si ya existía); `GET` | empresa | Una por empresa y licitación publicada |
-| `/postulaciones/{p}` | `GET` | empresa | Estado, requisitos activos y cuántos quedan sin evidencia |
-| `/postulaciones/{p}/requisitos/{r}/evidencias` | `PUT` (lista de `documento_id` del repositorio); `POST` (multipart: sube al repositorio y vincula) | empresa | Solo en borrador (FR-31) |
+| `/postulaciones` | `POST` (`{"licitacion_id": …}`: abre o recupera; 201 si es nueva, 200 si ya existía); `GET` | empresa | Una por empresa y licitación publicada. Una licitación en borrador, 404 `licitacion-no-encontrada` |
+| `/postulaciones/{p}` | `GET` | empresa | Estado, requisitos activos y cuántos quedan sin evidencia. De otra empresa, 404 `postulacion-no-encontrada` |
+| `/postulaciones/{p}/requisitos/{r}/evidencias` | `PUT` (lista de `documento_id` del repositorio); `POST` (multipart: sube al repositorio y vincula) | empresa | Solo en borrador (FR-31). `PUT` exige documentos procesados e indexados (409 `documento-no-vinculable`) y hoy (S1-10) solo añade (409 `quitar-no-disponible`); `POST` asocia al momento y, si el archivo ya estaba en el repositorio, asocia el existente |
 | `/postulaciones/{p}/confirmar` | `POST` → 202 | empresa | Fija requisitos y vínculos y encola la valoración (FR-32) |
 | `/postulaciones/{p}/ejecuciones` | `POST` → 202 | empresa | Reanálisis. Cuerpo: `{"tipo": "completa" \| "por_categorias" \| "pendientes", "categorias": [...]}`. Sube la `version_analisis` y encola |
 | `/postulaciones/{p}/avance` · `/postulaciones/{p}/trabajos/{t}/reintentar` | `GET` · `POST` → 202 | empresa | §3.9 y §3.7 |
