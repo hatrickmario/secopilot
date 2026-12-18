@@ -7,7 +7,7 @@
 - [x] 1.5 Detenerse y pedir `make grabar`; seguir con la grabación subida
 - [x] ~~1.6 e2e (G3): la postulación de punta a punta con la API y el worker reales y `ClienteReproductor`~~ Sale de
   la historia: el e2e lo cubre `interfaz-empresa` (`design.md`, respuesta 6). Decisión del PR #76.
-- [ ] 1.7 PR con `## Evaluación local` (HITL-4): fila de S1-11b de `make comprobar-local`
+- [x] 1.7 PR con `## Evaluación local` (HITL-4): fila de S1-11b de `make comprobar-local` (close de S1: «Evaluación local» de #76 y #89)
 
 ## 2. Lista de pruebas
 

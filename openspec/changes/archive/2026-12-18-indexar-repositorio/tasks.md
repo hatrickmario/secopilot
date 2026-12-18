@@ -4,7 +4,7 @@
 - [x] 1.2 `Embebedor`, `EmbebedorBgeM3` y `EmbebedorDeterminista`
 - [x] 1.3 Troceado parent-child y `IndiceFragmentos` (Qdrant y memoria) con `owner_id` de palabra clave
 - [x] 1.4 Etapa `indexacion` tras `lectura` en el ámbito `repositorio`
-- [ ] 1.5 PR con `## Evaluación local` (HITL-4): indexar los certificados de la comprobación local con bge-m3
+- [x] 1.5 PR con `## Evaluación local` (HITL-4): indexar los certificados de la comprobación local con bge-m3 (close de S1: «Evaluación local» de #70)
 - [x] 1.6 Versión de la ejecución del ámbito `repositorio` por carga (`siguiente_version`; las etapas encadenadas la heredan)
 - [x] 1.7 Reindexar escribe primero los puntos nuevos y después borra los que sobran (`borrar_salvo`)
 - [x] 1.8 El worker borra del índice los puntos de un documento retirado al cerrar la indexación

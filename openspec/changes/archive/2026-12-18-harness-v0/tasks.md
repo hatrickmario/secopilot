@@ -3,7 +3,7 @@
 - [x] 1.1 `emparejamiento` y `metricas` puros, con unitarias al 100 % de ramas
 - [x] 1.2 Cliente HTTP del harness sobre `secopilot.contrato`
 - [x] 1.3 `secopilot.harness.eval` con informe Markdown y JSON
-- [ ] 1.4 Corrida `SINT-` del harness en `make humo` (el objetivo lo deja el PR de planning)
+- [x] 1.4 Corrida `SINT-` del harness en `make humo` (el objetivo lo deja el PR de planning) (close de S1: `make humo` pasó con #95 en el Mac de MJ, 17-dic)
 
 ## 2. Lista de pruebas
 

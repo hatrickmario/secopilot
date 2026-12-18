@@ -59,7 +59,10 @@ decisión P2). Diseño común en `backlog/sprints/S1-plan.md` §4.
 6. **Configuración.**
    - `SECOPILOT_CLIENTE_SECOP` ∈ {`real`, `reproducir`} (por defecto `real`), y `SECOPILOT_GRABACIONES_SECOP_DIR`
      (por defecto `tests/grabaciones/secop`). `Contenedor.en_memoria()` usa el reproductor sobre ese directorio.
-   - El cliente real usa un timeout total de 30 s; si lo pasa, cuenta como «fuente caída».
+   - El cliente real usa un timeout total de 30 s; si lo pasa, cuenta como «fuente caída». El plazo cubre hasta que
+     llega la respuesta (#107, EBI-137). Si la fuente se queda a mitad del cuerpo, la lectura del cuerpo tiene su propio
+     plazo, y en el peor caso la petición del borrador tarda unos 60 s. Se acepta así (close de S1, revisión de
+     Fabián en #107).
    - `.env.example` entra en el Contact set.
    - `SECOPILOT_SECOP_API_KEY_ID` y `SECOPILOT_SECOP_API_KEY_SECRET` (opcionales, solo en el `.env` local): si las
      dos tienen valor, el cliente real se autentica en SODA con HTTP Basic (id como usuario, secreto como contraseña)

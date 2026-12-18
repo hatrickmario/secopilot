@@ -5,7 +5,7 @@
 - [x] 1.3 Etapa `validacion` encolada por requisito al terminar la `extraccion`
 - [x] 1.4 Campos de revisión, filtro y detalle; recuento en el registro; regenerar `backend/openapi.json`
 - [x] 1.5 Detenerse y pedir `make grabar`; seguir con la grabación subida
-- [ ] 1.6 PR con `## Evaluación local` (HITL-4)
+- [x] 1.6 PR con `## Evaluación local` (HITL-4) (close de S1: «Evaluación local» de #71, 16-dic)
 
 ## 2. Lista de pruebas
 

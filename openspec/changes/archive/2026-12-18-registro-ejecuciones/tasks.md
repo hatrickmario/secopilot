@@ -5,7 +5,7 @@
 - [x] 1.3 Apertura de la ejecución desde la cola; etapas, término y duración derivados de `trabajos` al leer
 - [x] 1.4 Trazas del worker (`traceparent`, span raíz, atributos `secopilot.*`; `TracerProvider` con exportador OTLP y filtro de ADR-009 §3.3.3 en `main`)
 - [x] 1.5 Ruta de la ejecución y `ultima_ejecucion_id`; regenerar `backend/openapi.json`
-- [ ] 1.6 Dejar en el PR los comandos `make humo` y `make humo-observabilidad` para el ingeniero (G6, lectura en frío resp. 7)
+- [x] 1.6 Dejar en el PR los comandos `make humo` y `make humo-observabilidad` para el ingeniero (G6, lectura en frío resp. 7) (close de S1: comandos en #58; G6 en verde en el Mac de MJ el 17-dic sobre `713032e`)
 
 ## 2. Lista de pruebas
 

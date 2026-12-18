@@ -5,7 +5,7 @@
 - [x] 1.3 Migración de `bloques`; etapa `lectura` registrada en la cola con su efecto de fallo
 - [x] 1.4 Ruta de bloques y campos nuevos de `Documento`; regenerar `backend/openapi.json`
 - [x] 1.5 Fábrica: tabla y páginas sin texto en `pliego_sint`
-- [ ] 1.6 PR con `## Evaluación local`: salida de la fila de S1-05 de `make comprobar-local`
+- [x] 1.6 PR con `## Evaluación local`: salida de la fila de S1-05 de `make comprobar-local` (close de S1: «Evaluación local» de #66)
 - [x] 1.7 La etapa `lectura` no escribe sus bloques por su cuenta: devuelve el resultado y `cerrar` lo escribe en la
   misma transacción que comprueba `token_reclamo` (criterio de aceptación de EBI-66, decisión de MJ del 15-dic). Si el
   trabajo se reencoló por latido vencido, el resultado tardío se descarta entero: un worker vencido que intenta cerrar
