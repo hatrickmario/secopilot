@@ -36,8 +36,8 @@ SECOPilot recibe los documentos de un proceso de contratación pública de SECOP
 
 **Estado actual:**
 - El Sprint 0 (preparación) está cerrado y pasó la puerta de salida: [S0-review](backlog/sprints/S0-review.md) e [informe](backlog/sprints/S0-report.md).
-- El backend solo expone `GET /api/v1/salud`, la historia de arranque `S0-boot`.
-- La funcionalidad de producto empieza en el Sprint 1.
+- El Sprint 1 (14 a 22 de diciembre) entregó el flujo mínimo de punta a punta: administración crea el borrador desde SECOP II, adjunta el pliego, se extraen y validan los requisitos y se publica; una empresa abre su postulación, asocia evidencias y recibe el estado citado de dos requisitos. Cierre en [S1-review](backlog/sprints/S1-review.md) e [informe](backlog/sprints/S1-report.md).
+- Interfaz mínima en `frontend/` (React y Vite) y harness v0 (`make eval`) para medir la extracción y la validación.
 
 **Puesta en marcha:** [backend/README.md](backend/README.md) (`make setup`, `make test`, `make up`).
 
@@ -103,7 +103,34 @@ C4Container
 
 ### C4 nivel 3: componentes
 
-**En construcción.** Los paquetes del backend (`api`, `contrato`, `servicios`, `dominio`, `persistencia`, `trabajos`, `lectores`, `ia`, `harness`) están en [ADR-008 §3.15](docs/adr/ADR-008-backend-api.md) y en [`.factory/profile.yaml`](.factory/profile.yaml). Su diagrama se añade cuando tengan código.
+Paquetes del backend de [ADR-008 §3.15](docs/adr/ADR-008-backend-api.md) y [`.factory/profile.yaml`](.factory/profile.yaml). Cada flecha es una importación permitida; import-linter (`make estatico`) rechaza las demás.
+
+```mermaid
+flowchart TB
+    api["api · rutas FastAPI y sesión"]
+    trabajos["trabajos · cola y worker"]
+    harness["harness · make eval, por HTTP"]
+    servicios["servicios · casos de uso y puertos"]
+    contrato["contrato · esquemas de la API"]
+    persistencia["persistencia · MariaDB, S3 y Qdrant"]
+    ia["ia · cliente del modelo, embeddings y reordenador"]
+    lectores["lectores · PDF con localizador"]
+    dominio["dominio · reglas sin E/S"]
+    api --> servicios
+    api --> contrato
+    trabajos --> servicios
+    harness --> contrato
+    servicios --> contrato
+    servicios --> persistencia
+    servicios --> ia
+    servicios --> lectores
+    contrato --> dominio
+    persistencia --> dominio
+    ia --> dominio
+    lectores --> dominio
+```
+
+`api` no importa `persistencia`, `ia`, `lectores` ni `trabajos`; `harness` solo importa `contrato`. El frontend (`frontend/`) habla solo con la API.
 
 ## 3. Modelo de datos
 
@@ -225,11 +252,11 @@ Fuentes:
 | Feature | Issues | Estado |
 |---|---|---|
 | [EBI-11 · Ciclo del sprint](https://linear.app/ebis-lab/issue/EBI-11) | S1-01, S1-15 | Backlog |
-| [EBI-12 · Acceso y licitación en borrador](https://linear.app/ebis-lab/issue/EBI-12) | S1-02, S1-03, S1-04, S1-05 | Backlog |
-| [EBI-13 · Requisitos del borrador y publicación](https://linear.app/ebis-lab/issue/EBI-13) | S1-06, S1-07, S1-08 | Backlog |
-| [EBI-14 · Postulación y análisis mínimos](https://linear.app/ebis-lab/issue/EBI-14) | S1-09, S1-10, S1-11 | Backlog |
-| [EBI-15 · Ejecución e interfaz](https://linear.app/ebis-lab/issue/EBI-15) | S1-12, S1-13, S1-16 | Backlog |
-| [EBI-16 · Medición](https://linear.app/ebis-lab/issue/EBI-16) | S1-14 | Backlog |
+| [EBI-12 · Acceso y licitación en borrador](https://linear.app/ebis-lab/issue/EBI-12) | S1-02, S1-03, S1-04, S1-05 | Historias en Done; la Feature se cierra con el close |
+| [EBI-13 · Requisitos del borrador y publicación](https://linear.app/ebis-lab/issue/EBI-13) | S1-06, S1-07, S1-08 | Historias en Done; la Feature se cierra con el close |
+| [EBI-14 · Postulación y análisis mínimos](https://linear.app/ebis-lab/issue/EBI-14) | S1-09, S1-10, S1-11 | Historias en Done; la Feature se cierra con el close |
+| [EBI-15 · Ejecución e interfaz](https://linear.app/ebis-lab/issue/EBI-15) | S1-12, S1-13, S1-16 | Historias en Done; la Feature se cierra con el close |
+| [EBI-16 · Medición](https://linear.app/ebis-lab/issue/EBI-16) | S1-14 | Done |
 
 ### Sprint 2
 

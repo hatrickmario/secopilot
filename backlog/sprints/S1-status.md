@@ -2,11 +2,21 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-18, 00:35 UTC, por la sesión de EBI-143 y EBI-137 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
-no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: lotes 2 y 3 fusionados (#94, #96, #99, #100 y #95); `make eval` ya pasó en el Mac de MJ. MJ
-decidió (18-dic) arreglar antes del close EBI-143 (interbloqueo de la cola, #106) y EBI-137 (plazo de SECOP II,
-#107): los dos fusionados. El close (S1-15, EBI-115) es el 22-dic.
+Estado: en close (rama `close/S1`).
+Actualizado: 2026-12-18, por la sesión del close con MJ (Claude Code). Fuente de verdad: Linear y GitHub; si este
+archivo no coincide con ellos, mandan ellos y se corrige aquí.
+Próxima acción: MJ completa en `S1-review.md` y `S1-report.md` el E2E en navegador, la evaluación `dev`, el feedback y
+las horas reales; después Fabián revisa y fusiona el PR de cierre con `hitl-approved`. Al fusionar: `Estado: cerrado` y
+`Próxima acción: /sprint-planning 2`.
+
+## Close (18-dic)
+
+Resuelto en la rama `close/S1`: los `design.md` y la spec de «Pendiente para el close», ADR-003, 005, 007 y 008,
+`ConfigS3` a `Config`, el docstring de `dc427f6`, las herramientas del tester (EBI-144), el archivo de 17 changes en
+OpenSpec y la auditoría (`S1-traceability.md`). El plazo de SECOP II (#107) queda anotado en el `design.md` (peor caso
+de unos 60 s). Los hallazgos sin issue pasaron a Triage (EBI-146 a EBI-150). Linear ya tiene EBI-43 y EBI-133 en
+*Done*. El caso dudoso de S1-07 y el punto 2 de #59 los decidió MJ el 17-dic (comentario en EBI-115); el punto 1 lo
+resolvió #92.
 
 ## Historias
 
@@ -46,6 +56,8 @@ Otros PR del sprint:
 | #100 | `factory/e2e-navegador-certificados`: `make e2e-navegador` prepara los certificados de SINT-A (punto 3 de la revisión de #96, aprobado por MJ) | merged (aprobación en solitario de MJ) |
 | #106 | EBI-143 · `EBI-143/cola-trabajos`: `reclamar` repite la transacción (hasta 3 veces) cuando InnoDB la aborta por interbloqueo (1213). Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | merged |
 | #107 | EBI-137 · `EBI-137/borrador-desde-secop`: la consulta a SECOP II espera la respuesta hasta el plazo total de 30 s, no 10 s por fase. Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | merged |
+| #79 | `EBI-66/leer-pdf`: el lector lee el texto girado (hallazgo 1, corrige S1-05) | merged |
+| #92 | `factory/g4-descargas-binarias`: G4 admite 2xx binarias y la descarga se declara solo binaria (#59, punto 1) | merged |
 | #99 | `factory/frontend-tipos`: `make frontend-test` ejecuta `tsc --noEmit` y `vite build` (punto 3 de la revisión de #94, aprobado por MJ) | merged (aprobación en solitario de MJ) |
 
 ## PR encadenados
