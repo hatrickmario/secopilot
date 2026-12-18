@@ -9,24 +9,12 @@ from typing import Any, BinaryIO
 import boto3
 from botocore.client import Config as ConfigBoto
 from botocore.exceptions import ClientError
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from secopilot.config import Config
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.documentos import exigir_clave_propia
 
 TAMANO_TROZO = 1024 * 1024
-
-
-class ConfigS3(BaseSettings):
-    """Variables `SECOPILOT_S3_*` del entorno o de `.env`. Los valores por defecto son los de desarrollo (`.env.example`)."""
-
-    model_config = SettingsConfigDict(env_prefix="SECOPILOT_S3_", env_file=".env", extra="ignore")
-
-    endpoint: str = "http://127.0.0.1:7070"
-    clave_acceso: str = "secopilot_dev"
-    clave_secreta: SecretStr = SecretStr("secopilot_dev_secreto")
-    bucket: str = "secopilot"
 
 
 def _ausente(error: ClientError) -> bool:
@@ -42,18 +30,18 @@ class AlmacenObjetosS3:
         self._bucket_listo = False
 
     @classmethod
-    def desde_config(cls, config: ConfigS3 | None = None) -> "AlmacenObjetosS3":
-        """Cliente de `config` (por defecto, el del entorno). No conecta hasta la primera operación."""
-        config = config or ConfigS3()
+    def desde_config(cls, config: Config | None = None) -> "AlmacenObjetosS3":
+        """Cliente de los campos `s3_*` de `config` (por defecto, el entorno). No conecta hasta la primera operación."""
+        config = config or Config()
         cliente = boto3.client(
             "s3",
-            endpoint_url=config.endpoint,
-            aws_access_key_id=config.clave_acceso,
-            aws_secret_access_key=config.clave_secreta.get_secret_value(),
+            endpoint_url=config.s3_endpoint,
+            aws_access_key_id=config.s3_clave_acceso,
+            aws_secret_access_key=config.s3_clave_secreta.get_secret_value(),
             region_name="us-east-1",
             config=ConfigBoto(s3={"addressing_style": "path"}),
         )
-        return cls(cliente, config.bucket)
+        return cls(cliente, config.s3_bucket)
 
     def _asegurar_bucket(self) -> None:
         existentes = {b["Name"] for b in self._cliente.list_buckets().get("Buckets", [])}

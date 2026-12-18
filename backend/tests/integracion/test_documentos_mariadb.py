@@ -10,23 +10,24 @@ from pydantic import SecretStr
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from secopilot.config import Config
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.documentos import Documento, DocumentoExistente, clave_objeto
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
 from secopilot.persistencia.documentos import DocumentoRepositorio
 from secopilot.persistencia.licitaciones import LicitacionRepositorio
-from secopilot.persistencia.objetos import AlmacenObjetosS3, ConfigS3
+from secopilot.persistencia.objetos import AlmacenObjetosS3
 from tests.fabricas.pdf import pliego_sint
 from tests.integracion.conftest import HOST
 
 EMPRESA = OwnerId(uuid4())
 AHORA = datetime(2026, 12, 15, 10, 0, 0, 123456, tzinfo=UTC)
 # Credenciales fijas de `compose.test.yml`; el puerto de Versity es el de pruebas.
-CONFIG_S3 = ConfigS3(
-    endpoint=f"http://{HOST}:17070",
-    clave_acceso="secopilot_test",
-    clave_secreta=SecretStr("secopilot_test_secreto"),
-    bucket="secopilot-test",
+CONFIG_S3 = Config(
+    s3_endpoint=f"http://{HOST}:17070",
+    s3_clave_acceso="secopilot_test",
+    s3_clave_secreta=SecretStr("secopilot_test_secreto"),
+    s3_bucket="secopilot-test",
 )
 
 
