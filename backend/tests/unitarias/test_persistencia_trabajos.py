@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.dialects.mysql.mariadb import MariaDBDialect
 from sqlalchemy.engine import default
+from sqlalchemy.exc import OperationalError
 
 from secopilot.dominio.bloques import ResultadoLectura, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId
@@ -227,3 +228,66 @@ def test_cerrar_con_una_indexacion_de_un_documento_retirado_falla_sin_escribir_l
     parametros = actualizaciones[0].compile(dialect=MariaDBDialect()).params
     assert parametros["causa_fallo"] == "indexacion:documento_retirado"
     assert parametros["estado"] == EstadoTrabajo.fallido.value
+
+
+def _interbloqueo(codigo: int = 1213) -> OperationalError:
+    """Lo que lanza SQLAlchemy con un error de MariaDB: pymysql pone el código en `args[0]` (1213: interbloqueo)."""
+    return OperationalError("SELECT ...", {}, Exception(codigo, "Deadlock found when trying to get lock"))
+
+
+class _FabricaQueFalla:
+    """Fábrica cuyas primeras `fallos` transacciones abortan con `error` al salir del bloque, como hace el COMMIT."""
+
+    def __init__(self, sesion: Any, fallos: int, error: Exception) -> None:
+        self.sesion = sesion
+        self.fallos = fallos
+        self.error = error
+        self.transacciones = 0
+
+    def begin(self) -> Any:
+        fabrica = self
+
+        class _Contexto:
+            def __enter__(self) -> Any:
+                fabrica.transacciones += 1
+                if fabrica.transacciones <= fabrica.fallos:
+                    raise fabrica.error
+                return fabrica.sesion
+
+            def __exit__(self, *a: object) -> None:
+                return None
+
+        return _Contexto()
+
+
+def test_reclamar_reintenta_la_transaccion_si_mariadb_la_aborta_por_interbloqueo() -> None:
+    fabrica = _FabricaQueFalla(_Sesion(), fallos=2, error=_interbloqueo())
+    esperas: list[float] = []
+    almacen = AlmacenTrabajosSql(fabrica, lambda: AHORA, esperar=esperas.append)  # type: ignore[arg-type]
+
+    assert almacen.reclamar({Etapa.lectura}) is None
+
+    assert fabrica.transacciones == 3
+    assert len(esperas) == 2
+    assert all(0 < espera <= 0.5 for espera in esperas)  # esperas cortas: el worker no se queda parado
+
+
+def test_reclamar_deja_subir_el_interbloqueo_si_se_repite_en_todos_los_intentos() -> None:
+    fabrica = _FabricaQueFalla(_Sesion(), fallos=99, error=_interbloqueo())
+    almacen = AlmacenTrabajosSql(fabrica, lambda: AHORA, esperar=lambda _: None)  # type: ignore[arg-type]
+
+    with pytest.raises(OperationalError):
+        almacen.reclamar({Etapa.lectura})
+
+    assert fabrica.transacciones == modulo.INTENTOS_INTERBLOQUEO == 3
+
+
+@pytest.mark.parametrize("error", [_interbloqueo(2013), RuntimeError("otro fallo")])
+def test_reclamar_no_reintenta_otros_errores(error: Exception) -> None:
+    fabrica = _FabricaQueFalla(_Sesion(), fallos=1, error=error)
+    almacen = AlmacenTrabajosSql(fabrica, lambda: AHORA, esperar=lambda _: None)  # type: ignore[arg-type]
+
+    with pytest.raises(type(error)):
+        almacen.reclamar({Etapa.lectura})
+
+    assert fabrica.transacciones == 1

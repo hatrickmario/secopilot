@@ -6,6 +6,8 @@
 - [x] 1.4 `registrar_etapa`, `drenar` y el worker con latido
 - [x] 1.5 Servicio y rutas de avance con ETag; regenerar `backend/openapi.json`
 - [x] 1.6 Integración (G2): dos workers sin doble escritura y latido vencido que se reencola
+- [x] 1.7 `reclamar` repite su transacción (hasta 3 veces, con una espera corta) cuando InnoDB la aborta por
+  interbloqueo (1213) con varios workers (EBI-143, hallazgo 37 del Sprint 1). Otros errores suben sin reintento
 
 ## 2. Lista de pruebas
 
