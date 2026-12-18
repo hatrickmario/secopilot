@@ -2,11 +2,11 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-17, 23:50 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-18, 00:35 UTC, por la sesión de EBI-143 y EBI-137 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: lotes 2 y 3 fusionados (#94, #96, #99, #100 y #95); `make eval` ya pasó en el Mac de MJ. Pendiente
-de MJ: decidir si se abre el arreglo del deadlock de la cola (G2, ver «Pendiente para el close»). El
-close (S1-15, EBI-115) es el 22-dic.
+Próxima acción: lotes 2 y 3 fusionados (#94, #96, #99, #100 y #95); `make eval` ya pasó en el Mac de MJ. MJ
+decidió (18-dic) arreglar antes del close EBI-143 (interbloqueo de la cola, #106) y EBI-137 (plazo de SECOP II,
+#107): los dos fusionados. El close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
 
@@ -44,6 +44,8 @@ Otros PR del sprint:
 | #89 | `factory/spike-idf-modelos-reales`: evaluación local de S1-11b y spike del IDF con modelos reales | merged |
 | #93 | `factory/aceptacion-frontend`: `protected-diff` trata `frontend/src/aceptacion/**` como carpeta del tester (toca `tools/`, HITL-3) | merged (aprobación en solitario de MJ) |
 | #100 | `factory/e2e-navegador-certificados`: `make e2e-navegador` prepara los certificados de SINT-A (punto 3 de la revisión de #96, aprobado por MJ) | merged (aprobación en solitario de MJ) |
+| #106 | EBI-143 · `EBI-143/cola-trabajos`: `reclamar` repite la transacción (hasta 3 veces) cuando InnoDB la aborta por interbloqueo (1213). Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | merged |
+| #107 | EBI-137 · `EBI-137/borrador-desde-secop`: la consulta a SECOP II espera la respuesta hasta el plazo total de 30 s, no 10 s por fase. Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | merged |
 | #99 | `factory/frontend-tipos`: `make frontend-test` ejecuta `tsc --noEmit` y `vite build` (punto 3 de la revisión de #94, aprobado por MJ) | merged (aprobación en solitario de MJ) |
 
 ## PR encadenados
@@ -163,7 +165,7 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
   - G3 usa `tests/e2e/worker_determinista.py` (embebedor y reordenador deterministas) porque la CI no instala el
     extra `modelos`; se queda así (MJ, 17-dic).
   - G2: `test_dos_workers_no_reclaman_el_mismo_trabajo` falló con `1213 Deadlock found` en #96 y en #99 (17-dic) y
-    pasó al relanzarlo. Hallazgo: la reclamación concurrente de la cola debería reintentar ante un deadlock de InnoDB. G3 de administración no ejercita el descarte porque
+    pasó al relanzarlo. Lo arregla #106 (EBI-143): la reclamación reintenta ante un interbloqueo de InnoDB. G3 de administración no ejercita el descarte porque
     las grabaciones no dejan pendientes (mismo caso dudoso de S1-07).
 
 - **`design.md` de #76 y #85 (MJ, 17-dic; comentarios en EBI-115):** en `valorar-requisitos`, los alias `E1` a `E6`, el
@@ -176,6 +178,10 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
   `sin_documentos_vigentes`; `abrir-postulacion`, formas de respuesta de `PUT …/evidencias` y `GET /postulaciones`;
   `confirmar-analisis`, `GET …/resultados` en borrador y `motivo` en `Valoracion`.
 
+- **Plazo de la consulta a SECOP II (#107, revisión de Fabián, 18-dic):** si la fuente se queda a mitad del cuerpo, la
+  consulta puede tardar hasta unos 60 s dentro de la petición del borrador, más que los 30 s del `design.md` de
+  `borrador-desde-secop` (respuesta 6). Decidir en el close si se anota así en el `design.md` o se abre una historia
+  para S2 que acote el total a 30 s.
 - Valorar si el script de grabación de SECOP recorta campos con nombres de personas que el código no usa (#57).
 - El commit del docstring de #58 (`dc427f6`) llegó tarde y no entró en el merge: va en el PR del close.
 - **`design.md` desactualizados** (ruta protegida): varias historias cambiaron detalles de la `## Public interface`
