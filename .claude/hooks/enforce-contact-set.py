@@ -3,12 +3,13 @@
 
 Para rutas dentro de `.worktrees/<lote>/`: ruta → worktree → rama `<LINEAR-ID>/<change-id>` → change presente en
 `master` → bloque `## Contact set` de su `tasks.md`. Además del Contact set se permiten
-`backend/tests/unitarias/**` y `backend/tests/aceptacion/**` (salvo `requisitos.yaml`), `backend/openapi.json`
-si `## Contracts changed` no es `none`, y el `tasks.md` del propio change para marcar las tareas hechas. El Contact set
+`backend/tests/unitarias/**`, `backend/tests/aceptacion/**` (salvo `requisitos.yaml`), `frontend/src/aceptacion/**`,
+`backend/openapi.json` si `## Contracts changed` no es `none`, y el `tasks.md` del propio change para marcar las
+tareas hechas. El Contact set
 se lee siempre del `tasks.md` de `master`, así que editar la copia del worktree no amplía el alcance.
 
 Si la entrada del hook trae el tipo de agente (validación V2): el tester solo escribe en
-`backend/tests/aceptacion/**` y el dev nunca escribe ahí.
+`backend/tests/aceptacion/**` y `frontend/src/aceptacion/**`, y el dev nunca escribe ahí.
 """
 
 import re
@@ -20,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _comun import RAIZ, bloquear, coincide, entrada, ubicar
 
 RAMA_HISTORIA = re.compile(r"^(?P<linear>[A-Z][A-Z0-9]*-\d+)/(?P<change>[a-z0-9][a-z0-9-]*)$")
-ACEPTACION = ["backend/tests/aceptacion/**"]
+ACEPTACION = ["backend/tests/aceptacion/**", "frontend/src/aceptacion/**"]  # la de la interfaz, desde S1-13a
 UNITARIAS = ["backend/tests/unitarias/**"]
 REQUISITOS = "backend/tests/aceptacion/requisitos.yaml"
 
@@ -79,7 +80,9 @@ def main() -> None:
     if relativa == REQUISITOS:
         bloquear("requisitos.yaml es ruta protegida")
     if agente == "tester" and not coincide(relativa, ACEPTACION):
-        bloquear(f"el tester solo escribe en backend/tests/aceptacion/**, no en {relativa}")
+        bloquear(
+            f"el tester solo escribe en backend/tests/aceptacion/** y frontend/src/aceptacion/**, no en {relativa}"
+        )
     if agente.startswith("dev") and coincide(relativa, ACEPTACION):
         bloquear("las pruebas de aceptación las escribe el tester; el dev no las modifica (§6.3)")
     if not coincide(relativa, permitidas(tasks, change)):
