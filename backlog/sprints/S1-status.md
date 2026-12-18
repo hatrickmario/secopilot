@@ -2,12 +2,10 @@
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
 Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-17, 23:25 UTC, por la sesión del lote 3 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
+Actualizado: 2026-12-17, 23:50 UTC, por la sesión del lote 2 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
 no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: revisar y fusionar #96 (S1-13b, base `master`). #99 y #100 (`Makefile`, HITL-3) necesitan
-`hitl-approved`: #99 hace que `make frontend-test` compruebe tipos y build; #100 prepara los certificados de SINT-A
-para `make e2e-navegador`. Si #99 entra antes que #96, #96 se actualiza con master para que su CI lo ejecute. Lote 3:
-fusionar #95 (S1-14, en verde, puntos aprobados por MJ) y después una corrida de `make eval` en el Mac de MJ. El
+Próxima acción: lotes 2 y 3 fusionados (#94, #96, #99, #100 y #95); `make eval` ya pasó en el Mac de MJ. Pendiente
+de MJ: decidir si se abre el arreglo del deadlock de la cola (G2, ver «Pendiente para el close»). El
 close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
@@ -32,8 +30,8 @@ Run lanzado por MJ con `/sprint-run 1` (modo B). El lote 1 se detuvo en S1-04 (v
 | 1 | 14 | S1-11a · EBI-98 · Confirmar el análisis | merged | #74 | Revisión de sus puntos en #74; sigue en EBI-142 (Sprint 2) |
 | 1 | 15 | S1-11b · EBI-132 · Valorar dos requisitos | merged | #76, #89 | «Evaluación local» y spike del IDF con modelos reales en #89 |
 | 2 | 1 | S1-13a · EBI-113 · Proyecto, sesión y administración | merged | #94 | Análisis de sus puntos en #94 (17-dic). `make e2e-navegador` lo lanza un ingeniero |
-| 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | in-review | #96 | En verde; revisión de MJ o Fabián. Análisis de sus puntos en #96 (17-dic); el e2e de navegador usa #100 |
-| 3 | 1 | S1-14 · EBI-114 · Harness v0 | in-review | #95 | En verde; puntos aprobados por MJ (17-dic). `make humo` pasó en su Mac; `make eval` se relanza tras fusionar #95 |
+| 2 | 2 | S1-13b · EBI-134 · Flujo de empresa | merged | #96 | Análisis de sus puntos en #96 (17-dic); el e2e de navegador usa #100 |
+| 3 | 1 | S1-14 · EBI-114 · Harness v0 | merged | #95 | Puntos aprobados por MJ (17-dic). `make humo` y `make eval` pasaron en su Mac |
 
 Otros PR del sprint:
 
@@ -45,8 +43,8 @@ Otros PR del sprint:
 | #85 | EBI-138: una página rechazada por el modelo no descarta las demás (corrige S1-06). Pasó al Sprint 1 con 2 puntos | merged (evaluación local de MJ; `hitl-approved` lo puso MJ, autor del PR: confirmar en el close que fue la excepción en solitario de ADR-007 §5.3.1) |
 | #89 | `factory/spike-idf-modelos-reales`: evaluación local de S1-11b y spike del IDF con modelos reales | merged |
 | #93 | `factory/aceptacion-frontend`: `protected-diff` trata `frontend/src/aceptacion/**` como carpeta del tester (toca `tools/`, HITL-3) | merged (aprobación en solitario de MJ) |
-| #100 | `factory/e2e-navegador-certificados`: `make e2e-navegador` prepara los certificados de SINT-A (punto 3 de la revisión de #96, aprobado por MJ) | open, necesita `hitl-approved` |
-| #99 | `factory/frontend-tipos`: `make frontend-test` ejecuta `tsc --noEmit` y `vite build` (punto 3 de la revisión de #94, aprobado por MJ) | open, necesita `hitl-approved` |
+| #100 | `factory/e2e-navegador-certificados`: `make e2e-navegador` prepara los certificados de SINT-A (punto 3 de la revisión de #96, aprobado por MJ) | merged (aprobación en solitario de MJ) |
+| #99 | `factory/frontend-tipos`: `make frontend-test` ejecuta `tsc --noEmit` y `vite build` (punto 3 de la revisión de #94, aprobado por MJ) | merged (aprobación en solitario de MJ) |
 
 ## PR encadenados
 
@@ -145,7 +143,8 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
   - Con más de dos repeticiones, la coincidencia se calcula por pares consecutivos.
 - **`make eval` con servicios reales (#95):** tras fusionar #95, una corrida en el Mac de MJ con el pliego sintético
   (`PROCESO=SINT-HUMO-001`, 2 repeticiones). Comprueba que no quedan la base, la colección, el bucket ni el permiso de
-  MariaDB. Autorizada por MJ (17-dic). `make humo` ya pasó con #95.
+  MariaDB. Autorizada por MJ (17-dic). `make humo` ya pasó con #95. **Hecha (17-dic):** pasó con 2 repeticiones y sin
+  residuos, salvo Qdrant, que no se comprobó. El coste sale vacío porque faltan los precios de Haiku 5.5.
 - **Lote 2 (#94 y #96), a la vista del close:**
   - `design.md` de `interfaz-administracion` (respuesta 4): las respuestas fijas están en
     `frontend/src/aceptacion/fixtures/`, no en `frontend/src/api/fixtures/`. `design.md` de `interfaz-empresa`
@@ -163,8 +162,8 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
     grabe lo que pide G3; después se graba en HITL-4 y se quita el `TODO(HITL-4)` de `test_flujo_empresa.py`.
   - G3 usa `tests/e2e/worker_determinista.py` (embebedor y reordenador deterministas) porque la CI no instala el
     extra `modelos`; se queda así (MJ, 17-dic).
-  - G2: `test_dos_workers_no_reclaman_el_mismo_trabajo` falló una vez con `1213 Deadlock found` en #96 y pasó al
-    relanzarlo. Hallazgo: la reclamación concurrente de la cola debería reintentar ante un deadlock de InnoDB. G3 de administración no ejercita el descarte porque
+  - G2: `test_dos_workers_no_reclaman_el_mismo_trabajo` falló con `1213 Deadlock found` en #96 y en #99 (17-dic) y
+    pasó al relanzarlo. Hallazgo: la reclamación concurrente de la cola debería reintentar ante un deadlock de InnoDB. G3 de administración no ejercita el descarte porque
     las grabaciones no dejan pendientes (mismo caso dudoso de S1-07).
 
 - **`design.md` de #76 y #85 (MJ, 17-dic; comentarios en EBI-115):** en `valorar-requisitos`, los alias `E1` a `E6`, el
