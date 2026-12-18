@@ -43,8 +43,8 @@ Propuestas. Los ingenieros las aceptan sacándolas de *Triage* o moviendo el iss
 | [EBI-148](https://linear.app/ebis-lab/issue/EBI-148) | Hallazgos 21 a 26: `SECOPILOT_MODELO` sin efecto, cifras por documento, versión del prompt, fragmento citado y `</pagina>` | Sin issue tras Gate 2 de #69 y #71. HITL-4: mejor junto al prompt v2 (EBI-136) |
 | [EBI-149](https://linear.app/ebis-lab/issue/EBI-149) | Hallazgos 24, 29, 30 y 34: pruebas que faltan o tardan | Sin issue tras Gate 2 |
 | [EBI-150](https://linear.app/ebis-lab/issue/EBI-150) | Hallazgos S0-boot EBI-123, 124, 126 y 129 en una historia de 1 punto | Llevan dos sprints abiertos fuera del plan |
-| [EBI-151](https://linear.app/ebis-lab/issue/EBI-151) | Precios de Haiku 5.5 en `prompts/precios.yaml` (HITL-4) | Sin ellos `make eval` no calcula el coste |
-| [EBI-152](https://linear.app/ebis-lab/issue/EBI-152) | Decidir si la grabación de SECOP II quita los nombres de personas | Pendiente de #57 |
+| [EBI-151](https://linear.app/ebis-lab/issue/EBI-151) | Precios de Haiku 5.5 en `prompts/precios.yaml` (HITL-4) | Sin ellos `make eval` no calcula el coste. En [#117](https://github.com/hatrickmario/secopilot/pull/117) con los precios que dio MJ |
+| [EBI-152](https://linear.app/ebis-lab/issue/EBI-152) | Decidir si la grabación de SECOP II quita los nombres de personas | MJ, 18-dic: no se quitan, la información de SECOP II es pública. Proponer cancelar |
 
 **Cambios de estado propuestos:**
 

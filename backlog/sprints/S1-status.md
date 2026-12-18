@@ -16,7 +16,8 @@ anotado (S2-11). Resuelto en la rama `close/S1`: los `design.md` y la spec de «
 `ConfigS3` a `Config`, el docstring de `dc427f6`, las herramientas del tester (EBI-144), el archivo de 17 changes en
 OpenSpec y la auditoría (`S1-traceability.md`). El plazo de SECOP II (#107) queda anotado en el `design.md` (peor caso
 de unos 60 s). Los hallazgos y pendientes sin issue pasaron a Triage (EBI-146 a EBI-152), con los precios de Haiku 5.5 (EBI-151) y
-los nombres de personas en la grabación de SECOP II (EBI-152). Linear ya tiene EBI-43 y EBI-133 en
+los nombres de personas en la grabación de SECOP II (EBI-152). MJ decidió el 18-dic: los precios entran en #117, y la
+grabación no quita los nombres, porque la información de SECOP II es pública (EBI-152 se propone cancelar). Linear ya tiene EBI-43 y EBI-133 en
 *Done*. El caso dudoso de S1-07 y el punto 2 de #59 los decidió MJ el 17-dic (comentario en EBI-115); el punto 1 lo
 resolvió #92.
 
