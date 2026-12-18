@@ -6,7 +6,7 @@ Actualizado: 2026-12-18, 00:35 UTC, por la sesión de EBI-143 y EBI-137 (Claude 
 no coincide con ellos, mandan ellos y se corrige aquí.
 Próxima acción: lotes 2 y 3 fusionados (#94, #96, #99, #100 y #95); `make eval` ya pasó en el Mac de MJ. MJ
 decidió (18-dic) arreglar antes del close EBI-143 (interbloqueo de la cola, #106) y EBI-137 (plazo de SECOP II,
-#107): revisarlos y fusionarlos; ninguno necesita `hitl-approved`. El close (S1-15, EBI-115) es el 22-dic.
+#107): los dos fusionados. El close (S1-15, EBI-115) es el 22-dic.
 
 ## Historias
 
@@ -45,7 +45,7 @@ Otros PR del sprint:
 | #93 | `factory/aceptacion-frontend`: `protected-diff` trata `frontend/src/aceptacion/**` como carpeta del tester (toca `tools/`, HITL-3) | merged (aprobación en solitario de MJ) |
 | #100 | `factory/e2e-navegador-certificados`: `make e2e-navegador` prepara los certificados de SINT-A (punto 3 de la revisión de #96, aprobado por MJ) | merged (aprobación en solitario de MJ) |
 | #106 | EBI-143 · `EBI-143/cola-trabajos`: `reclamar` repite la transacción (hasta 3 veces) cuando InnoDB la aborta por interbloqueo (1213). Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | merged |
-| #107 | EBI-137 · `EBI-137/borrador-desde-secop`: la consulta a SECOP II espera la respuesta hasta el plazo total de 30 s, no 10 s por fase. Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | abierto, en revisión |
+| #107 | EBI-137 · `EBI-137/borrador-desde-secop`: la consulta a SECOP II espera la respuesta hasta el plazo total de 30 s, no 10 s por fase. Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | merged |
 | #99 | `factory/frontend-tipos`: `make frontend-test` ejecuta `tsc --noEmit` y `vite build` (punto 3 de la revisión de #94, aprobado por MJ) | merged (aprobación en solitario de MJ) |
 
 ## PR encadenados
