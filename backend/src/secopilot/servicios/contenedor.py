@@ -268,7 +268,7 @@ class Contenedor:
             bloques=BloqueRepositorio(fabrica),
             requisitos=RequisitoRepositorio(fabrica),
             postulaciones=PostulacionRepositorio(fabrica),
-            objetos=AlmacenObjetosS3.desde_config(),
+            objetos=AlmacenObjetosS3.desde_config(config),
             indice=IndiceFragmentosQdrant.desde_config(config, EmbebedorBgeM3()),  # carga el modelo al indexar
             cliente_modelo=crear_cliente_modelo(config),
             valorador=ValoradorModelo(ReordenadorBge()),  # carga el modelo en la primera valoración

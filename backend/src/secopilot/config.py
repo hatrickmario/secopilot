@@ -26,3 +26,8 @@ class Config(BaseSettings):
     # Índice de fragmentos (S1-09b): Qdrant (ADR-003) y su colección.
     qdrant_url: str = "http://127.0.0.1:6333"
     qdrant_coleccion: str = "fragmentos"
+    # Almacén de objetos (S1-04, ADR-001): Versity S3 Gateway. Los valores por defecto son los de `.env.example`.
+    s3_endpoint: str = "http://127.0.0.1:7070"
+    s3_clave_acceso: str = "secopilot_dev"
+    s3_clave_secreta: SecretStr = SecretStr("secopilot_dev_secreto")
+    s3_bucket: str = "secopilot"

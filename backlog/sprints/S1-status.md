@@ -1,12 +1,25 @@
 # S1 · Estado del sprint
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
-Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Actualizado: 2026-12-18, 00:35 UTC, por la sesión de EBI-143 y EBI-137 (Claude Code). Fuente de verdad: Linear y GitHub; si este archivo
-no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: lotes 2 y 3 fusionados (#94, #96, #99, #100 y #95); `make eval` ya pasó en el Mac de MJ. MJ
-decidió (18-dic) arreglar antes del close EBI-143 (interbloqueo de la cola, #106) y EBI-137 (plazo de SECOP II,
-#107): los dos fusionados. El close (S1-15, EBI-115) es el 22-dic.
+Fechas: 14 a 18 de diciembre; close (S1-15, EBI-115) el 18-dic. Los sprints duran de 2 a 3 días (MJ, 18-dic); el
+22-dic de `S1-plan.md` §5.5 quedó superado.
+Estado: cerrado.
+Actualizado: 2026-12-18, por MJ con la sesión del close (Claude Code). Fuente de verdad: Linear y GitHub; si este
+archivo no coincide con ellos, mandan ellos y se corrige aquí.
+Próxima acción: Fabián revisa y fusiona el PR de cierre (#114) con `hitl-approved`. Después, replanificar los sprints 2
+a 8 con las horas reales (15 h frente a 9, +67 %, `S1-report.md`) y lanzar `/sprint-planning 2`.
+
+## Close (18-dic)
+
+E2E en navegador 2 de 2 y horas reales (15 h) de MJ, 18-dic; la evaluación `dev` no se midió porque aún no hay gold
+anotado (S2-11). Resuelto en la rama `close/S1`: los `design.md` y la spec de «Pendiente para el close», ADR-003, 005, 007 y 008,
+`ConfigS3` a `Config`, el docstring de `dc427f6`, las herramientas del tester (EBI-144), el archivo de 17 changes en
+OpenSpec y la auditoría (`S1-traceability.md`). El plazo de SECOP II (#107) queda anotado en el `design.md` (peor caso
+de unos 60 s). Los hallazgos y pendientes sin issue pasaron a Triage (EBI-146 a EBI-152), con los precios de Haiku 5.5 (EBI-151) y
+los nombres de personas en la grabación de SECOP II (EBI-152). MJ decidió el 18-dic: los precios entran en #117, y la
+grabación no quita los nombres, porque la información de SECOP II es pública (EBI-152 se propone cancelar). Linear ya tiene EBI-43 y EBI-133 en
+*Done*. El caso dudoso de S1-07 y el punto 2 de #59 los decidió MJ el 17-dic (comentario en EBI-115); el punto 1 lo
+resolvió #92.
 
 ## Historias
 
@@ -46,6 +59,8 @@ Otros PR del sprint:
 | #100 | `factory/e2e-navegador-certificados`: `make e2e-navegador` prepara los certificados de SINT-A (punto 3 de la revisión de #96, aprobado por MJ) | merged (aprobación en solitario de MJ) |
 | #106 | EBI-143 · `EBI-143/cola-trabajos`: `reclamar` repite la transacción (hasta 3 veces) cuando InnoDB la aborta por interbloqueo (1213). Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | merged |
 | #107 | EBI-137 · `EBI-137/borrador-desde-secop`: la consulta a SECOP II espera la respuesta hasta el plazo total de 30 s, no 10 s por fase. Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | merged |
+| #79 | `EBI-66/leer-pdf`: el lector lee el texto girado (hallazgo 1, corrige S1-05) | merged |
+| #92 | `factory/g4-descargas-binarias`: G4 admite 2xx binarias y la descarga se declara solo binaria (#59, punto 1) | merged |
 | #99 | `factory/frontend-tipos`: `make frontend-test` ejecuta `tsc --noEmit` y `vite build` (punto 3 de la revisión de #94, aprobado por MJ) | merged (aprobación en solitario de MJ) |
 
 ## PR encadenados

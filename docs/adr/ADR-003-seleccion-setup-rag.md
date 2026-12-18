@@ -4,7 +4,7 @@
 |---|---|
 | Estado | **Aceptado** (decisión del equipo, 2026-12-03) |
 | Decisión | Arquitectura **S5** con **Qdrant server** como base de datos vectorial. Alternativa local definida: **LanceDB embebido** (variante S7). |
-| Fechas | Mediciones 2026-11-30 (test v1) y 2026-12-01 (test v2, validación S9). Revisión del ADR 2026-12-03. Revisión 2026-12-12 (S0-14): correspondencia con los estados del PRD, regla de la confianza y valores de referencia (§ 2.4). |
+| Fechas | Mediciones 2026-11-30 (test v1) y 2026-12-01 (test v2, validación S9). Revisión del ADR 2026-12-03. Revisión 2026-12-12 (S0-14): correspondencia con los estados del PRD, regla de la confianza y valores de referencia (§ 2.4). Revisión 2026-12-18 (close del Sprint 1): índice implementado y su medida (§ 2.2). |
 | Alcance | PoC **exploratorio y trazable**. No determina elegibilidad legal real y no está listo para producción. |
 | Equipo de medición | MacBook M5 Pro, 48 GB de memoria unificada. No se midió en el equipo de 32 GB del encargo. |
 
@@ -148,6 +148,15 @@ Los valores de esta tabla son los que se midieron en test. Cambiar cualquiera de
 | Generación | **Claude Haiku 5.5 por API** (`claude-haiku-5-5`) | Salida estricta con JSON Schema; esfuerzo `medium`; 1 reintento si el JSON es inválido; prompt `judgement-v1.2` |
 | Control | Verificación de citas por subcadena y política `policy-v1.2` | Una cita cuyo texto no aparece en el fragmento se descarta |
 | Trazabilidad | OpenTelemetry + OpenInference | Phoenix (SQLite) y JSONL por ejecución |
+
+**Lo que implementó el Sprint 1 (S1-09b, #70; medido en #89).** El índice se aparta de esta tabla en cuatro puntos, aprobados por los ingenieros al revisar #70 (16-dic):
+
+- La rama léxica es un vector disperso `lexico` calculado en el cliente (términos en minúsculas y sin tildes, hash estable) con `modifier: idf` en Qdrant, en vez del índice full-text del servidor. No usa stemmer ni stopwords.
+- El vector denso se llama `denso` y el payload usa `documento_id`, no `dense` y `doc_id`, por la convención de nombres de ADR-008 §3.6.
+- El padre de un fragmento es la página, no la sección: los hijos son grupos de líneas de hasta 800 caracteres y cada fila de tabla.
+- Hay una sola colección para todas las empresas, con filtro por `owner_id` en cada consulta, así que el IDF de la rama léxica se comparte entre empresas.
+
+Como cambiar un parámetro congelado exige volver a medir, el spike de #89 lo midió con bge-m3, el reranker y Qdrant real sobre datos sintéticos: cumple el criterio de salida de `spikes/idf/README.md` con poco margen (iguales@6 = 0,905). La colección compartida se queda (MJ, 17-dic). Si la evaluación con el gold set de S2-11 en adelante baja de ese criterio, se reabre con una colección por empresa o con el full-text del servidor.
 
 **Por qué salida JSON estricta.** Se usa por formato, no por rendimiento: el código necesita leer campos fijos de la respuesta (estados, citas con fragmento y texto, IDs de hechos) para verificar citas y aplicar la política de forma determinista. "Estricta" significa que la API restringe la generación al JSON Schema del contrato. En S5 dio JSON válido al primer intento en el 100 % de las ejecuciones, sin reintentos; S2, sin esa garantía, tuvo 22 % de JSON inválido. El esquema garantiza la forma de la respuesta, no que su contenido sea correcto; eso lo controlan la verificación de citas y la política.
 

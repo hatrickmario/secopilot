@@ -9,6 +9,7 @@ from pydantic import SecretStr
 from sqlalchemy.dialects.mysql.mariadb import MariaDBDialect
 from sqlalchemy.exc import IntegrityError
 
+from secopilot.config import Config
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente
 from secopilot.persistencia.documentos import (
@@ -16,7 +17,6 @@ from secopilot.persistencia.documentos import (
     DocumentoRepositorio,
     a_fila_empresa,
 )
-from secopilot.persistencia.objetos import ConfigS3
 
 
 def _documento(licitacion_id: UUID) -> Documento:
@@ -180,9 +180,9 @@ def test_el_listado_del_repositorio_filtra_por_empresa_y_ordena() -> None:
 
 def test_la_clave_secreta_de_s3_es_un_secreto_y_no_sale_en_la_representacion() -> None:
     valor = "SINT-valor-opaco"
-    config = ConfigS3(clave_secreta=SecretStr(valor))
+    config = Config(s3_clave_secreta=SecretStr(valor))
 
-    assert isinstance(config.clave_secreta, SecretStr)
-    assert config.clave_secreta.get_secret_value() == valor
+    assert isinstance(config.s3_clave_secreta, SecretStr)
+    assert config.s3_clave_secreta.get_secret_value() == valor
     assert valor not in repr(config)
     assert valor not in str(config)

@@ -2,7 +2,7 @@
 
 Asistente para preparar y revisar licitaciones de SECOP II: extrae los requisitos de los pliegos y los contrasta con
 los documentos de cada empresa (`docs/PRD_SECOPilot.md`). Monolito modular en Python 3.12 (API FastAPI, worker y
-harness) en `backend/`; el frontend (React, ADR-004) aún no tiene código. Se construye con una factory de agentes
+harness) en `backend/` y frontend React con Vite (ADR-004) en `frontend/`. Se construye con una factory de agentes
 (ADR-007). Este archivo dice cómo trabajar aquí; el detalle vive en los ADRs.
 
 Quién lo lee: la sesión principal, que trabaja con un ingeniero en el checkout principal, y los agentes del run

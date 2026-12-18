@@ -81,7 +81,12 @@ class Ejecucion:
 
 @dataclass(frozen=True)
 class LlamadaModelo:
-    """Fila de `llamadas_modelo`: una llamada a `ClienteModelo` de un trabajo."""
+    """Fila de `llamadas_modelo`: una llamada a `ClienteModelo` de un trabajo.
+
+    `reintentos_http` solo se mide con los clientes de prueba. Con el cliente real (`ClienteAnthropic`) vale 0 y
+    significa «no medido», no «sin reintentos»: el SDK reintenta por su cuenta (`max_retries=2`) y no expone cuántas
+    veces lo hizo (decisión de MJ en la revisión del PR 58).
+    """
 
     id: UUID
     ejecucion_id: UUID

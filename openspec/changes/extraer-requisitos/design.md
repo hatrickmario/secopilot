@@ -41,8 +41,12 @@ PRD §5.1 (tipo y categoría) y §6 (texto literal y cita obligatorios; se extra
      `extraccion_fallida`.
 2. **Verificación de la cita.**
    - El texto de la página es la unión de sus bloques, en orden, con `\n`.
-   - Se normalizan igual la página y la cita: NFKC, ` | ` → espacio, minúsculas y espacios y saltos de línea
-     colapsados.
+   - Se normalizan igual la página y la cita: NFKC, minúsculas, espacios y saltos de línea colapsados y sin barras
+     sueltas. Una celda vacía deja varias barras seguidas que el modelo puede juntar al copiarlas, así que se quita
+     toda barra suelta; una barra pegada a una palabra (`a|b`) es texto (#69).
+   - La cita se busca en la página que se envió al modelo, no en la que dice la propuesta. Una propuesta que cita
+     otra página se descarta (#69). El evento `secopilot.cita_descartada` lleva la página enviada.
+   - Si el modelo repite un requisito (misma huella), se guarda una vez.
    - `bloque_id` es el bloque donde empieza la cita.
 3. **Pruebas de historias anteriores.**
    - `Contenedor.en_memoria(etapas=…)` activa solo las etapas de cada prueba (`cola-trabajos`, respuesta 5). Las
@@ -61,7 +65,14 @@ PRD §5.1 (tipo y categoría) y §6 (texto literal y cita obligatorios; se extra
 5. **Huella del requisito.** SHA-256 de `f"{documento_id}|{pagina}|{normalizar(texto_literal)}"`, con la misma
    normalización de la respuesta 2.
 6. **Fallos y descartes.**
-   - Si una página falla tras el reintento, falla el trabajo entero, sin guardar nada del documento (es atómico).
+   - Si el modelo se niega a responder una página (`modelo:rechazo`), se guardan las demás y la rechazada queda en
+     `Documento.paginas_sin_extraer` (#85, EBI-138, MJ, 17-dic). Se sigue pudiendo publicar con páginas sin extraer;
+     el aviso va en la historia de interfaz.
+   - Cualquier otro fallo de una página tras el reintento, o un rechazo de todas, hace fallar el trabajo entero sin
+     guardar nada del documento.
+   - El resultado se guarda en la tabla `extracciones` (una fila por documento, con `requisitos_descartados`) y en
+     `requisitos`, en la transacción de `cerrar`. Desde S1-08, cambiar `normalizar` exige migrar las huellas, porque
+     las decisiones se guardan por huella.
    - Un descarte suma en `requisitos_descartados` y emite el evento `secopilot.cita_descartada` (ADR-009).
    - La evaluación local (tarea 1.7) es la fila `S1-06-extraccion` de `eval/comprobaciones-locales.md`, sin valor
      esperado.

@@ -10,12 +10,13 @@ from uuid import UUID, uuid4
 import pytest
 from botocore.exceptions import ClientError
 
+from secopilot.config import Config
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.documentos import ClaveAjena, Documento, DocumentoExistente, clave_objeto
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
 from secopilot.dominio.trabajos import Ambito, Etapa, TipoPropietario
 from secopilot.persistencia.documentos import a_documento, a_fila
-from secopilot.persistencia.objetos import AlmacenObjetosS3, ConfigS3
+from secopilot.persistencia.objetos import AlmacenObjetosS3
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import (
     ArchivoSubido,
@@ -438,7 +439,7 @@ def test_s3_cierra_el_cuerpo_al_terminar_de_leer() -> None:
 
 
 def test_desde_config_no_conecta_y_usa_el_bucket_de_la_configuracion() -> None:
-    config = ConfigS3(endpoint="http://127.0.0.1:1", clave_acceso="a", clave_secreta="b", bucket="otro")
+    config = Config(s3_endpoint="http://127.0.0.1:1", s3_clave_acceso="a", s3_clave_secreta="b", s3_bucket="otro")
 
     almacen = AlmacenObjetosS3.desde_config(config)
 
