@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change leer-pdf. Update Purpose after archive.
+Leer un PDF con texto y guardar sus bloques con página, caja y orden, filas de tabla incluidas; marcar las páginas que requieren OCR (FR-05). Creada al archivar el change `leer-pdf` (EBI-66, S1-05, Sprint 1).
 
 ## Requirements
 

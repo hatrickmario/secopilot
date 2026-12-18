@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change publicar-licitacion. Update Purpose after archive.
+Resolver los requisitos pendientes de revisión y publicar la licitación cuando se cumplen sus condiciones (FR-09, FR-20). Creada al archivar el change `publicar-licitacion` (EBI-75, S1-08, Sprint 1).
 
 ## Requirements
 

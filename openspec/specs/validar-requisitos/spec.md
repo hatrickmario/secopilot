@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change validar-requisitos. Update Purpose after archive.
+Comprobar con un agente si el fragmento citado respalda cada requisito extraído y dejar pendientes los dudosos (FR-30). Creada al archivar el change `validar-requisitos` (EBI-72, S1-07, Sprint 1).
 
 ## Requirements
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change registro-ejecuciones. Update Purpose after archive.
+Registro de cada ejecución (commit, modelos, prompts, duración por etapa, tokens y coste) y trazas en MLflow (FR-26, ADR-009). Creada al archivar el change `registro-ejecuciones` (EBI-133, S1-12b, Sprint 1).
 
 ## Requirements
 

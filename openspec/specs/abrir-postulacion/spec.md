@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change abrir-postulacion. Update Purpose after archive.
+Postulación de una empresa a una licitación publicada y asociación de evidencias de su repositorio a cada requisito (FR-01, FR-31). Creada al archivar el change `abrir-postulacion` (EBI-96, S1-10, Sprint 1).
 
 ## Requirements
 

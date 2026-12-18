@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change confirmar-analisis. Update Purpose after archive.
+Confirmar una postulación, fijar requisitos y vínculos, encolar la valoración y consultar los resultados por requisito (FR-32, FR-13). Creada al archivar el change `confirmar-analisis` (EBI-98, S1-11a, Sprint 1).
 
 ## Requirements
 

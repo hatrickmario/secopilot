@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change valorar-requisitos. Update Purpose after archive.
+Valorar el cumplimiento de un requisito con las evidencias asociadas, con citas verificadas y estado final según la política (FR-11, FR-13, FR-14). Creada al archivar el change `valorar-requisitos` (EBI-132, S1-11b, Sprint 1).
 
 ## Requirements
 

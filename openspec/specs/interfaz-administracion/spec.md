@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change interfaz-administracion. Update Purpose after archive.
+Interfaz mínima de administración: sesión, borrador desde SECOP II, documentos, revisión de pendientes y publicación (FR-01, FR-33). Creada al archivar el change `interfaz-administracion` (EBI-113, S1-13a, Sprint 1).
 
 ## Requirements
 

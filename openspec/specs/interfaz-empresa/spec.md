@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change interfaz-empresa. Update Purpose after archive.
+Interfaz mínima de la empresa: catálogo de licitaciones, postulación, carga de evidencias, confirmación y resultado. Creada al archivar el change `interfaz-empresa` (EBI-134, S1-13b, Sprint 1).
 
 ## Requirements
 

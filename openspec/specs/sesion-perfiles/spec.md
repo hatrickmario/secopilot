@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change sesion-perfiles. Update Purpose after archive.
+Iniciar y cerrar sesión con cuentas de administración y de empresa, y limitar cada ruta a su perfil (FR-33, ADR-008 §3.8). Creada al archivar el change `sesion-perfiles` (EBI-41, S1-02, Sprint 1).
 
 ## Requirements
 

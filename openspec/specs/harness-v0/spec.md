@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change harness-v0. Update Purpose after archive.
+Harness de evaluación que recorre la API con el modelo real y mide la extracción y la validación, con gold opcional por tramo (FR-26, FR-27). Creada al archivar el change `harness-v0` (EBI-114, S1-14, Sprint 1).
 
 ## Requirements
 

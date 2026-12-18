@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change indexar-repositorio. Update Purpose after archive.
+Indexar los documentos del repositorio de una empresa en Qdrant y buscarlos por empresa con las ramas densa y léxica (FR-11, ADR-003). Creada al archivar el change `indexar-repositorio` (EBI-131, S1-09b, Sprint 1).
 
 ## Requirements
 

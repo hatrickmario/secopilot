@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change adjuntar-pdf. Update Purpose after archive.
+Adjuntar un PDF al borrador de una licitación, con firma, huella, rechazo de duplicados y almacenamiento del original en S3 (FR-02). Creada al archivar el change `adjuntar-pdf` (EBI-44, S1-04, Sprint 1).
 
 ## Requirements
 

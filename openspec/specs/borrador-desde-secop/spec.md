@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change borrador-desde-secop. Update Purpose after archive.
+Crear el borrador de una licitación a partir de su código de SECOP II, con la ficha que devuelve datos.gov.co (FR-01, FR-28). Creada al archivar el change `borrador-desde-secop` (EBI-43, S1-03, Sprint 1).
 
 ## Requirements
 

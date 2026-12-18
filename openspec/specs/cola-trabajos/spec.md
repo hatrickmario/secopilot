@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change cola-trabajos. Update Purpose after archive.
+Cola de trabajos en MariaDB y worker: reclamar, procesar y cerrar por etapa, reintentos, latido y avance por ámbito (ADR-008 §3.7 y §3.9). Creada al archivar el change `cola-trabajos` (EBI-100, S1-12a, Sprint 1).
 
 ## Requirements
 

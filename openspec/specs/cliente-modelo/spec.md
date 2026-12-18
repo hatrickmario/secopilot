@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change cliente-modelo. Update Purpose after archive.
+Cliente del modelo detrás de una interfaz, con grabación, reproducción y simulación para que ninguna prueba llame al modelo real (ADR-008 §3.11). Creada al archivar el change `cliente-modelo` (EBI-116, S1-16, Sprint 1).
 
 ## Requirements
 

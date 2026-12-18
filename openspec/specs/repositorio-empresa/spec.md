@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change repositorio-empresa. Update Purpose after archive.
+Cargar documentos en el repositorio de una empresa y leerlos, aislados por empresa (FR-02, FR-03). Creada al archivar el change `repositorio-empresa` (EBI-94, S1-09a, Sprint 1).
 
 ## Requirements
 
