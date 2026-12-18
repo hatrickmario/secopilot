@@ -5,12 +5,15 @@ mientras un trabajo se procesa. El almacén no se llama `...Repositorio` porque 
 propietarios (`@acceso_global`, §3.4) y los filtra por ellos solo cuando el llamador lo pide.
 """
 
+import random
+import time
 from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import Index, Integer, Select, String, Uuid, column, select, table, update
 from sqlalchemy.dialects import mysql
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from secopilot.dominio.cuentas import OwnerId
@@ -42,6 +45,16 @@ _DOCUMENTOS = table(
 )
 
 Reloj = Callable[[], datetime]
+
+ER_LOCK_DEADLOCK = 1213  # InnoDB abortó la transacción por interbloqueo y pide repetirla
+INTENTOS_INTERBLOQUEO = 3  # transacciones de `reclamar` como mucho, la primera incluida
+ESPERA_INTERBLOQUEO_S = 0.05  # base de la espera entre intentos; crece con cada uno y lleva algo de azar
+
+
+def es_interbloqueo(error: OperationalError) -> bool:
+    """El error es el 1213 de MariaDB (`Deadlock found when trying to get lock; try restarting transaction`)."""
+    argumentos: tuple[object, ...] = getattr(error.orig, "args", ())
+    return bool(argumentos) and argumentos[0] == ER_LOCK_DEADLOCK
 
 
 class TrabajoFila(Base):
@@ -141,9 +154,12 @@ def insertar_trabajo(sesion: Session, nuevo: NuevoTrabajo, ahora: datetime) -> U
 class AlmacenTrabajosSql:
     """`AlmacenTrabajos` sobre la tabla `trabajos`. El reclamo usa `SELECT ... FOR UPDATE SKIP LOCKED`."""
 
-    def __init__(self, fabrica: sessionmaker[Session], reloj: Reloj) -> None:
+    def __init__(
+        self, fabrica: sessionmaker[Session], reloj: Reloj, *, esperar: Callable[[float], None] = time.sleep
+    ) -> None:
         self._fabrica = fabrica
         self._reloj = reloj
+        self._esperar = esperar  # solo lo cambian las pruebas
 
     def _ahora(self) -> datetime:
         """Hora UTC sin zona: así se guarda y se compara (igual que `AlmacenTrabajosMemoria`)."""
@@ -197,9 +213,26 @@ class AlmacenTrabajosSql:
             return [a_trabajo(fila) for fila in filas]
 
     def reclamar(self, etapas: Collection[Etapa]) -> Trabajo | None:
-        """Toma el trabajo pendiente más antiguo de esas etapas: pasa a `en_curso`, suma un intento y recibe un token."""
+        """Toma el trabajo pendiente más antiguo de esas etapas: pasa a `en_curso`, suma un intento y recibe un token.
+
+        Con varios workers a la vez, InnoDB puede abortar la transacción por interbloqueo (1213) aunque la consulta
+        salte las filas bloqueadas: el `UPDATE` de `estado` también bloquea entradas del índice
+        `ix_trabajos_estado_creado_en`. La transacción se repite entera hasta `INTENTOS_INTERBLOQUEO` veces, con una
+        espera corta; si se aborta en todas, el error sube al worker. Repetirla es seguro: el aborto deshace todo.
+        """
         if not etapas:
             return None
+        intento = 1
+        while True:
+            try:
+                return self._reclamar_una_vez(etapas)
+            except OperationalError as error:
+                if not es_interbloqueo(error) or intento >= INTENTOS_INTERBLOQUEO:
+                    raise
+            self._esperar(ESPERA_INTERBLOQUEO_S * intento * (1 + random.random()))  # noqa: S311 (no es criptografía)
+            intento += 1
+
+    def _reclamar_una_vez(self, etapas: Collection[Etapa]) -> Trabajo | None:
         consulta = (
             select(TrabajoFila)
             .where(
