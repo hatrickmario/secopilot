@@ -160,12 +160,49 @@ def test_el_plazo_total_se_cuenta_desde_cada_consulta() -> None:
     assert cliente.buscar("SINT-001") == []  # la segunda no arrastra los 20 s de la primera
 
 
-def test_el_plazo_por_defecto_es_de_30_segundos_y_cada_fase_no_pasa_de_10() -> None:
+class _FuenteQueTarda(httpx.BaseTransport):
+    """Fuente que tarda `segundos` de reloj simulado en empezar a responder (`None`: no responde nunca).
+
+    Respeta el timeout de lectura de la petición como lo haría la red: si la espera lo pasa, el reloj avanza hasta ese
+    timeout y la petición acaba en `ReadTimeout`.
+    """
+
+    def __init__(self, reloj: _Reloj, segundos: float | None) -> None:
+        self._reloj = reloj
+        self._segundos = segundos
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        espera_maxima = request.extensions["timeout"]["read"]
+        if self._segundos is None or self._segundos > espera_maxima:
+            self._reloj.ahora += espera_maxima
+            raise httpx.ReadTimeout("sin respuesta", request=request)
+        self._reloj.ahora += self._segundos
+        return httpx.Response(200, json=[{"a": 1}])
+
+
+def test_una_fuente_que_tarda_mas_de_10_s_en_empezar_pero_cabe_en_el_plazo_responde() -> None:
+    reloj = _Reloj()
+    cliente = ClienteSecopReal(transporte=_FuenteQueTarda(reloj, 29.4), reloj=reloj)  # lo que tardó el 16-dic
+
+    assert cliente.buscar("SINT-001") == [{"a": 1}]
+
+
+def test_una_fuente_que_no_responde_es_fuente_caida_al_acabar_el_plazo_total() -> None:
+    reloj = _Reloj()
+    cliente = ClienteSecopReal(transporte=_FuenteQueTarda(reloj, None), reloj=reloj)
+
+    with pytest.raises(FuenteNoDisponible):
+        cliente.buscar("SINT-001")
+
+    assert reloj.ahora - 1000.0 == 30.0  # espera el plazo total y no más
+
+
+def test_el_plazo_por_defecto_es_de_30_segundos_y_conectar_no_pasa_de_10() -> None:
     cliente = ClienteSecopReal()
 
     assert cliente.plazo_s == 30.0
-    assert cliente._cliente.timeout.read == 10.0
     assert cliente._cliente.timeout.connect == 10.0
+    assert cliente._cliente.timeout.read == 30.0  # la fuente puede tardar casi todo el plazo en empezar a responder
     cliente.close()
 
 

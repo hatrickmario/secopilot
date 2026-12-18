@@ -6,6 +6,8 @@
 - [x] 1.4 Prueba de arquitectura (G1) de `@lectura_publicada` y de `owner_id` en los repositorios (ADR-008 §3.4)
 - [x] 1.5 Anotar en `docs/spikes/secop-ficha.md` la regla de varias fichas o ninguna
 - [x] 1.6 Regenerar `backend/openapi.json`
+- [x] 1.7 Plazo de la consulta real (EBI-137, hallazgo 9 del Sprint 1): esperar la respuesta o un trozo del cuerpo
+  puede llevar el plazo total de 30 s, no 10 s por fase; abrir la conexión sigue limitado a 10 s
 
 ## 2. Lista de pruebas
 
