@@ -360,9 +360,10 @@ def _coste(cruda: Cruda, precios: dict[str, Any]) -> float | None:
         (cruda.tokens_cache_lectura, precio.get("cache_lectura_mtok")),
         (cruda.tokens_cache_creacion, precio.get("cache_creacion_mtok")),
     )
-    if any(valor is None for _, valor in partes):
+    # Un precio sin valor solo anula el coste si hubo tokens de ese tipo: sin caché de prompts, la caché no cuenta.
+    if any(valor is None and tokens for tokens, valor in partes):
         return None
-    return sum(tokens * float(valor) for tokens, valor in partes) / 1_000_000
+    return sum(tokens * float(valor) for tokens, valor in partes if tokens) / 1_000_000
 
 
 class ClienteValidado:

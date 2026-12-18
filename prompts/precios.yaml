@@ -1,10 +1,12 @@
-# ADR-009. USD por millón de tokens. Los valores de claude-haiku-5-5 los copia un ingeniero de la página de
-# precios de Anthropic en la revisión HITL-4; mientras sean null, el coste de cada llamada es null.
-fecha: "2026-12-15"
+# ADR-009. USD por millón de tokens. Los valores de claude-haiku-5-5 los copió MJ de la página de precios de Anthropic
+# el 18-dic (EBI-151). Son los del tramo de prompts de hasta 100.000 tokens: cada petición del producto es una página o
+# un requisito y queda muy por debajo. Por encima de 100.000 tokens la entrada cuesta 0,50 y la salida 2,50.
+# La caché de prompts no se usa, así que sus precios quedan en null y no anulan el coste mientras no haya tokens de caché.
+fecha: "2026-12-18"
 moneda: USD
 modelos:
   claude-haiku-5-5:
-    entrada_mtok: null
-    salida_mtok: null
+    entrada_mtok: 0.10
+    salida_mtok: 0.50
     cache_lectura_mtok: null
     cache_creacion_mtok: null
