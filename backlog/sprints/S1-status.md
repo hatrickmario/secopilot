@@ -1,20 +1,22 @@
 # S1 · Estado del sprint
 
 Objetivo: un proceso real recorre todo el flujo con lo mínimo de cada paso (`S1-plan.md`).
-Fechas: 14 a 22 de diciembre; close (S1-15, EBI-115) el 22-dic.
-Estado: en close (rama `close/S1`).
-Actualizado: 2026-12-18, por la sesión del close con MJ (Claude Code). Fuente de verdad: Linear y GitHub; si este
+Fechas: 14 a 18 de diciembre; close (S1-15, EBI-115) el 18-dic. Los sprints duran de 2 a 3 días (MJ, 18-dic); el
+22-dic de `S1-plan.md` §5.5 quedó superado.
+Estado: cerrado.
+Actualizado: 2026-12-18, por MJ con la sesión del close (Claude Code). Fuente de verdad: Linear y GitHub; si este
 archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: MJ completa en `S1-review.md` y `S1-report.md` el E2E en navegador, la evaluación `dev`, el feedback y
-las horas reales; después Fabián revisa y fusiona el PR de cierre con `hitl-approved`. Al fusionar: `Estado: cerrado` y
-`Próxima acción: /sprint-planning 2`.
+Próxima acción: Fabián revisa y fusiona el PR de cierre (#114) con `hitl-approved`. Después, replanificar los sprints 2
+a 8 con las horas reales (15 h frente a 9, +67 %, `S1-report.md`) y lanzar `/sprint-planning 2`.
 
 ## Close (18-dic)
 
-Resuelto en la rama `close/S1`: los `design.md` y la spec de «Pendiente para el close», ADR-003, 005, 007 y 008,
+E2E en navegador 2 de 2 y horas reales (15 h) de MJ, 18-dic; la evaluación `dev` no se midió porque aún no hay gold
+anotado (S2-11). Resuelto en la rama `close/S1`: los `design.md` y la spec de «Pendiente para el close», ADR-003, 005, 007 y 008,
 `ConfigS3` a `Config`, el docstring de `dc427f6`, las herramientas del tester (EBI-144), el archivo de 17 changes en
 OpenSpec y la auditoría (`S1-traceability.md`). El plazo de SECOP II (#107) queda anotado en el `design.md` (peor caso
-de unos 60 s). Los hallazgos sin issue pasaron a Triage (EBI-146 a EBI-150). Linear ya tiene EBI-43 y EBI-133 en
+de unos 60 s). Los hallazgos y pendientes sin issue pasaron a Triage (EBI-146 a EBI-152), con los precios de Haiku 5.5 (EBI-151) y
+los nombres de personas en la grabación de SECOP II (EBI-152). Linear ya tiene EBI-43 y EBI-133 en
 *Done*. El caso dudoso de S1-07 y el punto 2 de #59 los decidió MJ el 17-dic (comentario en EBI-115); el punto 1 lo
 resolvió #92.
 

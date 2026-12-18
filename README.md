@@ -36,10 +36,37 @@ SECOPilot recibe los documentos de un proceso de contratación pública de SECOP
 
 **Estado actual:**
 - El Sprint 0 (preparación) está cerrado y pasó la puerta de salida: [S0-review](backlog/sprints/S0-review.md) e [informe](backlog/sprints/S0-report.md).
-- El Sprint 1 (14 a 22 de diciembre) entregó el flujo mínimo de punta a punta: administración crea el borrador desde SECOP II, adjunta el pliego, se extraen y validan los requisitos y se publica; una empresa abre su postulación, asocia evidencias y recibe el estado citado de dos requisitos. Cierre en [S1-review](backlog/sprints/S1-review.md) e [informe](backlog/sprints/S1-report.md).
+- El Sprint 1 (14 a 18 de diciembre) entregó el flujo mínimo de punta a punta: administración crea el borrador desde SECOP II, adjunta el pliego, se extraen y validan los requisitos y se publica; una empresa abre su postulación, asocia evidencias y recibe el estado citado de dos requisitos. Cierre en [S1-review](backlog/sprints/S1-review.md) e [informe](backlog/sprints/S1-report.md).
 - Interfaz mínima en `frontend/` (React y Vite) y harness v0 (`make eval`) para medir la extracción y la validación.
 
 **Puesta en marcha:** [backend/README.md](backend/README.md) (`make setup`, `make test`, `make up`).
+
+### Arrancar en local
+
+No hay ningún despliegue público: la aplicación corre en la máquina de cada ingeniero. Desde la raíz, con Docker, `uv`
+0.13.12 y Node 22, y `.env` copiado de `.env.example`:
+
+```bash
+make setup                      # dependencias y hooks
+make up                         # MariaDB, Versity S3 y Qdrant
+cd backend && set -a && source ../.env && set +a   # en cada terminal: la API y el worker leen .env de la raíz
+uv run --locked alembic upgrade head
+cd .. && make cuentas && cd backend                # admin, SINT-A y SINT-B
+uv run --locked uvicorn --factory secopilot.api.app:crear_app --host 127.0.0.1 --port 8000   # terminal 1
+uv run --locked python -m secopilot.trabajos.worker                                         # terminal 2
+cd frontend && npm ci && npm run dev                                                         # terminal 3, desde la raíz
+```
+
+- **Web:** <http://127.0.0.1:5173>. La API está en <http://127.0.0.1:8000/api/v1> (esquema en `/api/v1/openapi.json`).
+- **Cuentas:** `admin` (administración), `SINT-A` y `SINT-B` (empresas). Las claves son `SECOPILOT_CLAVE_ADMIN`,
+  `SECOPILOT_CLAVE_SINT_A` y `SECOPILOT_CLAVE_SINT_B` de tu `.env`.
+- **Modelo y SECOP II:** con las variables por defecto se llama a SECOP II y a Claude Haiku 5.5 de verdad
+  (`ANTHROPIC_API_KEY` en `.env`). Para una demo sin coste, arranca la API y el worker con
+  `SECOPILOT_CLIENTE_MODELO=reproducir SECOPILOT_CLIENTE_SECOP=reproducir`: solo responden el proceso grabado
+  `CO1.NTC.10633812` y los PDF `SINT-` de `backend/tests/fabricas/`.
+- **Dónde se cargan los datos:** como `admin`, en «Nueva licitación» con el código de SECOP II y después adjuntando el
+  pliego en PDF. Como empresa, los certificados van al repositorio de la empresa o como evidencia de un requisito en su
+  postulación. En el Sprint 1 solo se leen PDF con texto; ZIP, DOCX, XLSX y OCR llegan en el Sprint 2.
 
 ## 2. Arquitectura del sistema
 
