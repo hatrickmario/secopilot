@@ -44,7 +44,7 @@ Otros PR del sprint:
 | #89 | `factory/spike-idf-modelos-reales`: evaluación local de S1-11b y spike del IDF con modelos reales | merged |
 | #93 | `factory/aceptacion-frontend`: `protected-diff` trata `frontend/src/aceptacion/**` como carpeta del tester (toca `tools/`, HITL-3) | merged (aprobación en solitario de MJ) |
 | #100 | `factory/e2e-navegador-certificados`: `make e2e-navegador` prepara los certificados de SINT-A (punto 3 de la revisión de #96, aprobado por MJ) | merged (aprobación en solitario de MJ) |
-| #106 | EBI-143 · `EBI-143/cola-trabajos`: `reclamar` repite la transacción (hasta 3 veces) cuando InnoDB la aborta por interbloqueo (1213). Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | abierto, en revisión |
+| #106 | EBI-143 · `EBI-143/cola-trabajos`: `reclamar` repite la transacción (hasta 3 veces) cuando InnoDB la aborta por interbloqueo (1213). Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | merged |
 | #107 | EBI-137 · `EBI-137/borrador-desde-secop`: la consulta a SECOP II espera la respuesta hasta el plazo total de 30 s, no 10 s por fase. Pasó al Sprint 1 con 1 punto (MJ, 18-dic) | abierto, en revisión |
 | #99 | `factory/frontend-tipos`: `make frontend-test` ejecuta `tsc --noEmit` y `vite build` (punto 3 de la revisión de #94, aprobado por MJ) | merged (aprobación en solitario de MJ) |
 
@@ -178,6 +178,10 @@ La cadena se fusionó entera el 17-dic: #69 y #71 (Fabián), #72 a #74, #76, #85
   `sin_documentos_vigentes`; `abrir-postulacion`, formas de respuesta de `PUT …/evidencias` y `GET /postulaciones`;
   `confirmar-analisis`, `GET …/resultados` en borrador y `motivo` en `Valoracion`.
 
+- **Plazo de la consulta a SECOP II (#107, revisión de Fabián, 18-dic):** si la fuente se queda a mitad del cuerpo, la
+  consulta puede tardar hasta unos 60 s dentro de la petición del borrador, más que los 30 s del `design.md` de
+  `borrador-desde-secop` (respuesta 6). Decidir en el close si se anota así en el `design.md` o se abre una historia
+  para S2 que acote el total a 30 s.
 - Valorar si el script de grabación de SECOP recorta campos con nombres de personas que el código no usa (#57).
 - El commit del docstring de #58 (`dc427f6`) llegó tarde y no entró en el merge: va en el PR del close.
 - **`design.md` desactualizados** (ruta protegida): varias historias cambiaron detalles de la `## Public interface`
