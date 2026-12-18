@@ -15,6 +15,14 @@ ADR-005 (ajustes de pdfplumber), ADR-008 §3.7 (etapa `lectura`, efecto del fall
   está publicada) → `{"elementos": [Bloque], "total"}`, paginado.
 - `Documento` añade los campos opcionales `paginas` y `paginas_requieren_ocr: [int]`, y `causa_fallo` cuando el
   estado es `error_lectura`.
+- Etapa `lectura` (registrada en `Contenedor.__init__`): devuelve `ResultadoLectura` (`secopilot.dominio.bloques`:
+  propietario, `ambito_id`, `documento_id`, `resumen` y `bloques`) y `trabajos.cola.cerrar(..., resultado=)` lo
+  escribe en la transacción que comprueba `token_reclamo` (ADR-008 §3.7). `cerrar` comprueba con `FOR UPDATE` que el
+  documento sigue existiendo; si no, la causa es `lectura:documento_retirado`.
+- `secopilot.servicios.etapas.EtapaFallida(causa)`: fallo de los datos (un PDF ilegible), sin reintento; el trabajo
+  pasa a `fallido` y el documento a `error_lectura`.
+- Tablas `lecturas` (una fila por documento: `paginas` y `paginas_requieren_ocr`) y `bloques`, las dos con
+  `tipo_propietario`, `owner_id` y `ambito_id` (#66, MJ, 16-dic: se mantiene la tabla `lecturas`).
 - Fábrica: `pliego_sint(...)` admite `tabla: list[list[str]] | None` y `paginas_sin_texto: list[int]`.
 
 ## Decisions
@@ -22,6 +30,11 @@ ADR-005 (ajustes de pdfplumber), ADR-008 §3.7 (etapa `lectura`, efecto del fall
 - Una página «requiere OCR» si pdfplumber no extrae ningún carácter imprimible.
 - Las filas de tabla se detectan con `find_tables()` de pdfplumber y se emiten antes que el texto que no está dentro
   de una tabla, en orden de lectura por `y0`. El texto de las celdas de una fila se une con ` | `.
+- **Texto girado (#79, hallazgo 12).** Se lee como se vería al girar la hoja: cada párrafo va entero donde empieza,
+  en su orden de lectura, sin cambiar el orden del texto derecho ni de las tablas. Las filas de una tabla son las de
+  la página tal como se ve, aunque el texto de sus celdas vaya en vertical. Las cajas son las de la página sin
+  girar. Límites aceptados: una tabla entera girada sin `/Rotate` se lee por columnas (EBI-135) y dos sellos
+  girados alineados en un margen se mezclan línea a línea.
 - La comprobación local (68 páginas con bloques, ninguna «requiere OCR», y las filas de las páginas 18 y 19 sin
   intercalar) la ejecuta un ingeniero con `make comprobar-local`. Es además la evaluación local de HITL-4 de esta
   historia.

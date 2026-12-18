@@ -9,7 +9,7 @@ sintético). Diseño común en `backlog/sprints/S1-plan.md` §4.
 ## Public interface
 
 - `prompts/valoracion/v1/sistema.md` y `esquema.json`: `{"estado_propuesto": "cumple" | "no_cumple" |
-  "insuficiente" | "incierto", "explicacion", "cita_requisito", "cita_evidencia": {"fragmento_id", "texto"},
+  "insuficiente" | "incierto", "explicacion", "cita_requisito", "cita_evidencia": {"fragmento_id": "E1" … "E6", "texto"},
   "confianza": number, "subcondiciones": [{"nombre": "objeto_relacionado", "resultado": "relacionado" |
   "no_relacionado" | "indeterminado", "explicacion", "cita": {"fragmento_id", "texto"}}]}`.
 - `secopilot.dominio.cumplimiento.estado_final(propuesta, citas_verificadas: bool, es_compuesto: bool) ->
@@ -22,8 +22,13 @@ sintético). Diseño común en `backlog/sprints/S1-plan.md` §4.
 ## Decisions
 
 - El requisito de experiencia se marca compuesto por su categoría `experiencia`; en este sprint es la única regla.
-- Los fragmentos se ordenan antes del prompt por puntuación redondeada a 4 decimales y, a igualdad, por id (ADR-008
-  §3.11), para que la huella de la grabación sea estable.
+- Los fragmentos se ordenan antes del prompt por puntuación redondeada a 4 decimales y, a igualdad, por el orden del
+  documento en las evidencias vinculadas, luego por la página y luego por el texto (ADR-008 §3.11, #76), para que la
+  huella de la grabación sea estable. Ya no se desempata por id.
+- El modelo recibe alias de posición `E1` a `E6`, no el id del fragmento. El servicio traduce el alias antes de
+  verificar la cita (#76).
+- Riesgo aceptado (MJ, #76): las instrucciones escondidas en un documento de la empresa se resuelven en la v2 del
+  prompt de valoración, para no regrabar ahora.
 - Escenarios verosímiles con `ClienteReproductor` y `usa_modelo`; defensas con `ClienteSimulado`. Cuando prompt y
   esquema estén listos, el agente se detiene y pide `make grabar`.
 - La fila de S1-11b en `eval/comprobaciones-locales.md` (documentos de CO1.RPL.4734927) no tiene valor esperado: la
@@ -39,6 +44,8 @@ sintético). Diseño común en `backlog/sprints/S1-plan.md` §4.
 3. **Cita no verificada.**
    - `cita_evidencia` queda `null`. Un estado `cumple`, `no_cumple` o `insuficiente` pasa a `incierto`, con motivo
      «cita no verificada». Por eso nunca hay un `cumple` sin cita.
+   - Sin cita de evidencia (el modelo no da ninguna), `insuficiente` e `incierto` se respetan; `cumple` y
+     `no_cumple` pasan a `incierto` (#76).
    - `cita_requisito` no se verifica, porque sale del requisito y no del modelo.
    - Si no se verifica la cita de una subcondición, la subcondición queda `incierto`.
 4. **Recuperación.**

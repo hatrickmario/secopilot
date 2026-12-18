@@ -24,6 +24,10 @@ reintentos por capa y los estados. Diseño común en `backlog/sprints/S1-plan.md
 
 ## Decisions
 
+- `reclamar` repite su transacción hasta 3 veces cuando InnoDB la aborta por interbloqueo (error 1213), porque dos
+  workers con `SKIP LOCKED` pueden chocar en el índice (#106, EBI-143, MJ, 18-dic).
+- La etapa devuelve su resultado y `cerrar(..., resultado=)` lo escribe en la transacción que comprueba
+  `token_reclamo` (MJ, 15-dic; ADR-008 §3.7).
 - La etapa de prueba de los escenarios se registra desde la propia prueba (`registrar_etapa` sobre una etapa de
   `Etapa`, con una función que falla o termina según el caso). No se añade ninguna etapa de producto.
 - Los escenarios de dos workers y latido vencido son de G2 (`make integracion`): necesitan MariaDB real por
@@ -36,8 +40,9 @@ reintentos por capa y los estados. Diseño común en `backlog/sprints/S1-plan.md
    ```
    Avance {ambito, ambito_id, version_ambito: int, actualizado_en, etapa_en_curso: str | null,
            etapas: [{etapa, pendiente, en_curso, hecho, fallido, total, fallidos: [{unidad_id, causa}]}],
-           documentos: [{documento_id, estado}]}
+           documentos: [{documento_id, estado, causa: str | null}]}
    ```
+   `documentos[].causa` es la causa del trabajo fallido del documento, o `null` (`DocumentoAvance`, contrato).
    `etapa_en_curso` es la primera etapa del orden de §3.7 con `pendiente + en_curso > 0`, o `null`. `documentos`
    lista las unidades de las etapas por documento; en una postulación va vacía.
 2. **Servicio.** `secopilot.servicios.avance.obtener_avance(contenedor, ambito, ambito_id, *, si_no_coincide: str |

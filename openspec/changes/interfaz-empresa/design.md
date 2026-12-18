@@ -27,7 +27,7 @@ las rutas de `abrir-postulacion`, `confirmar-analisis` y `valorar-requisitos`. D
    Usa el `conftest.py` de e2e de S1-13a y las grabaciones de S1-06, S1-07 y S1-11b, con
    `SECOPILOT_CLIENTE_MODELO=reproducir`.
 2. **Endpoints de la carga.**
-   - Se usa `POST /postulaciones/{p}/evidencias` (S1-10), que guarda el archivo en el repositorio y lo vincula en un
+   - Se usa `POST /postulaciones/{p}/requisitos/{r}/evidencias` (S1-10), que guarda el archivo en el repositorio y lo vincula en un
      paso.
    - La pantalla, o la prueba, consulta `GET /repositorio/documentos` cada 2 s hasta que los dos documentos están
      `procesado`. Mientras tanto, «Confirmar» está deshabilitado.

@@ -42,7 +42,7 @@ ADR-004 (React, TypeScript, Vite), ADR-008 §3.8 (cookie del mismo origen por el
    - DoD de las historias de interfaz: `make test` y `make frontend-test`.
 3. **Issue.** S1-13a ya no depende de S1-11a: se quita el bloqueo con EBI-98, y «Recibe» y «Deja» se ajustan a la
    mitad «a».
-4. **API simulada.** Las respuestas viven en `frontend/src/api/fixtures/*.json`, escritas a mano a partir de
+4. **API simulada.** Las respuestas viven en `frontend/src/aceptacion/fixtures/*.json`, escritas a mano a partir de
    `backend/openapi.json`. `fetch` se sustituye con `vi.stubGlobal`. No hay MSW.
 5. **Etiquetas.** `frontend/src/etiquetas.ts` traduce cada valor de la API (tipo, categoría y estados) a su etiqueta
    del PRD (§5.1, §5.2 y ADR-008 §3.7). Un valor sin etiqueta se muestra tal cual.

@@ -14,10 +14,11 @@ ADR-008 §3.4 (postulación, aislamiento, `CatalogoPublicado`) y §3.5 (rutas de
   Licitación en borrador o inexistente: 404.
 - `Postulacion`: `{"id", "licitacion_id", "estado": "borrador" | "enviada", "requisitos": [{"requisito_id",
   "texto_literal", "tipo", "categoria", "evidencias": [documento_id]}], "sin_evidencia": int}`.
-- `GET /api/v1/postulaciones` → las de la empresa de la sesión. `GET /api/v1/postulaciones/{postulacion_id}` → 404 si
+- `GET /api/v1/postulaciones` → las de la empresa de la sesión, como `{"elementos": [Postulacion], "total": int}`
+  (convención de ADR-008 §3.5, sin `limite` ni `desplazamiento` por ahora). `GET /api/v1/postulaciones/{postulacion_id}` → 404 si
   es de otra empresa.
 - `PUT /api/v1/postulaciones/{postulacion_id}/requisitos/{requisito_id}/evidencias` con
-  `{"documento_ids": [uuid]}` → 200 con la lista guardada; un documento que no es de la empresa: 404
+  `{"documento_ids": [uuid]}` → 200 `{"documento_ids": [uuid]}` con la lista guardada; un documento que no es de la empresa: 404
   `documento-no-encontrado` y no se guarda nada.
 - `POST …/evidencias` (multipart `archivos`) → 201: guarda en el repositorio (como `repositorio-empresa`) y vincula.
 

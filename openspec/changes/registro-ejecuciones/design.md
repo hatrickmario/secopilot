@@ -38,8 +38,12 @@ trazas). El cliente del modelo ya devuelve los datos de cada llamada (`cliente-m
    - Columnas de `llamadas_modelo`: `id`, `ejecucion_id`, `trabajo_id`, `prompt_id`, `prompt_version`, `modelo`,
      `tokens_entrada`, `tokens_salida`, `tokens_cache_lectura`, `tokens_cache_creacion`, `coste_usd` (nulo si no
      hay precio), `duracion_s`, `reintentos_http`, `creada_en`.
-   - Columnas de `ejecuciones`: `id`, `ambito`, `ambito_id`, `version_ambito`, `commit`, `hash_prompts`,
-     `hash_umbrales`, `hash_precios`, `iniciada_en`, `terminada_en`.
+   - Columnas de `ejecuciones` (migración `0004`): `id`, `tipo_propietario`, `owner_id`, `ambito`, `ambito_id`,
+     `version_ambito`, `commit`, `hash_prompts`, `hash_umbrales`, `hash_precios`, `precios_fecha`, `parametros`,
+     `iniciada_en`. No hay `terminada_en`: el fin y la duración se calculan al leer desde los trabajos (decisión de
+     Gate 2 de #58, para evitar carreras). Propietario obligatorio, como en toda tabla de producto (ADR-008 §3.4); las
+     de administración usan `OWNER_ADMINISTRACION` (MJ, #58).
+   - `reintentos_http` es 0 con el cliente real y se documenta como «no medido» (MJ, #58).
    - `modelos`, `prompts` y `parametros` se agregan desde `llamadas_modelo` al leer.
 4. **Tokens en las pruebas.** `ClienteSimulado` ya da `modelo` y tokens (S1-16, respuesta 4). La prueba usa un
    `precios.yaml` en `tmp_path`.

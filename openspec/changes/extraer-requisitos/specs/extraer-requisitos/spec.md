@@ -32,6 +32,11 @@ Una salida mal formada SHALL reintentarse una vez y, si persiste, SHALL dejar el
 - **WHEN** el modelo devuelve dos veces una salida mal formada para un documento
 - **THEN** el trabajo de extracción queda `fallido` y el documento `extraccion_fallida` con su causa, sin propuestas
 
+#### Scenario: Página rechazada por el modelo
+
+- **WHEN** el modelo rechaza una página y responde a las demás
+- **THEN** se guardan los requisitos de las demás y el documento indica la página sin extraer
+
 #### Scenario: Tipo o categoría fuera del esquema
 
 - **WHEN** el modelo devuelve una propuesta sin categoría o con un tipo que no existe

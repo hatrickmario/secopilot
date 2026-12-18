@@ -7,23 +7,48 @@ decisión P3 del planning (gold opcional), `registro-ejecuciones` (S1-12b) para 
 
 ## Public interface
 
-- `secopilot.harness.emparejamiento.solape(extraido: str, anotado: str) -> float`: tras minúsculas y normalizar
-  espacios y saltos de línea, longitud de la subcadena común más larga dividida por la longitud del anotado.
-- `secopilot.harness.emparejamiento.emparejar(extraidos, anotados) -> Emparejamiento`: candidatos del mismo documento
-  y página con solape ≥ 0,5, tomados de mayor a menor solape; a igualdad, gana la propuesta que aparece antes en la
-  página. Devuelve pares, propuestas sin anotado y anotados sin propuesta.
+Actualizada en el close de S1 (#95) con la interfaz que fijó el run en `tests/aceptacion/test_harness_v0.py`.
+
+- `secopilot.harness.emparejamiento`:
+  - `Elemento(id, pagina, texto, orden=0, tipo=None, categoria=None)`, `dataclass(frozen=True)`. `orden` es la
+    posición en la página y desempata: gana el de menor `orden`.
+  - `solape(extraido: str, anotado: str) -> float`: tras minúsculas y normalizar espacios y saltos de línea,
+    longitud de la subcadena común más larga dividida por la longitud del anotado.
+  - `emparejar(extraidos, anotados) -> Emparejamiento`: candidatos de la misma página con solape ≥ 0,5 (inclusive),
+    tomados de mayor a menor solape; a igualdad, gana la propuesta de menor `orden`. `Emparejamiento` tiene
+    `pares: list[Par]` (`Par(extraido, anotado, solape)`), `sin_anotado` (propuestas sin anotado) y `sin_propuesta`
+    (anotados sin propuesta).
 - `secopilot.harness.metricas`: precisión, recall, exactitud de tipo y categoría, coincidencia entre ejecuciones.
-- `python -m secopilot.harness.eval --proceso <código> [--gold <ruta>] [--api <url>] --salida <dir>`: lo llama
-  `make eval`. Con `--humo --api <url>` hace una corrida corta sobre un proceso `SINT-` contra una API ya levantada
-  con `ClienteReproductor`; es lo que llama `tools/humo.py` (G6) cuando el módulo existe.
-  La ruta del gold la da el ingeniero por `SECOPILOT_GOLD_DIR`; el código no la construye ni la lee en pruebas.
-- Informe `eval/informes/<fecha>-<proceso>.md` (+ `.json`): commit, modelos, versiones de prompts, parámetros,
-  recuentos por estado de revisión, validadas sin anotado, propuestas del pliego completo y duración por etapa.
+- `secopilot.harness.entorno.Api(http, esperar)`, `dataclass(frozen=True)`: un `httpx.Client` con la cabecera CSRF y
+  la función que el harness llama entre dos consultas de estado (en las pruebas, drena la cola).
+- `secopilot.harness.eval.ejecutar(argv, *, abrir_api=None, variables=None, hoy=None) -> Path`: mismos argumentos que
+  la CLI `python -m secopilot.harness.eval` (`--proceso`, `--pliego`, `--gold`, `--tramo <desde>-<hasta>`,
+  `--repeticiones` (2 por defecto), `--salida`, `--api`, `--humo`). Cada repetición llama una vez a `abrir_api()`
+  (context manager que da un `Api`). Inicia sesión con `admin` y `variables["SECOPILOT_CLAVE_ADMIN"]`. Devuelve
+  `<salida>/<fecha>-<proceso>.md` y escribe junto a él `<fecha>-<proceso>.json`. Lo llama `make eval`, y
+  `tools/humo.py` (G6) con `--humo --api <url>` cuando el módulo existe.
+- `--gold` exige `--tramo` (`bcd3a78`): el gold solo es exhaustivo dentro del tramo.
+- Con `--api` el harness no crea entorno, y la coincidencia entre ejecuciones queda «no medida»
+  (`entorno_compartido: true`): la regla de una licitación por código haría que la segunda repetición encontrara la
+  misma licitación.
+- Con más de dos repeticiones, la coincidencia se calcula por pares consecutivos (1-2, 2-3, …) y se suman. Comparar
+  todos los pares queda para S3-08.
+- JSON del informe: `proceso`, `fecha`, `procedencia {commit, modelos, prompts, hash_prompts, parametros}`,
+  `repeticiones[] {paginas, propuestas, guardados, descartados, por_estado, etapas[{etapa, duracion_s, elementos}],
+  duracion_s, tokens_entrada, tokens_salida, coste_usd}`, `gold` (o `null`) `{tramo, anotados, propuestas,
+  emparejados, precision, recall, exactitud_tipo, exactitud_categoria, validadas, pendientes, validadas_sin_anotado}`
+  y `coincidencia` (o `null`) `{emparejadas, coinciden, proporcion}`. `propuestas` es guardados más descartados del
+  pliego completo; las métricas de gold son de la primera repetición y solo cuentan páginas del tramo (inclusive).
+- Markdown: sin gold dice «falta el gold»; sin coincidencia medida dice «no medida».
+- El gold usa el formato de `eval/guia-anotacion.md` §8 y el harness traduce su vocabulario al de la API: tipo
+  `ponderable`→`criterio_ponderable`, `especificacion`→`especificacion_tecnica`, `documento`→`documento_obligatorio`,
+  `habilitante`→`habilitante`; categoría `equipo`→`equipo_de_trabajo`, el resto igual.
 
 ## Decisions
 
-- Entorno propio por ejecución (base de datos, colección y prefijo con sufijo aleatorio), como G3, para no chocar
-  con la regla de una licitación por código (S1-03). Lo crea `make eval`, no el harness.
+- Entorno propio por repetición (base de datos, colección y **bucket propio**, `SECOPILOT_S3_BUCKET`, con sufijo
+  aleatorio), como G3, para no chocar con la regla de una licitación por código (S1-03). No hay variable de prefijo
+  de S3; puede llegar ahora que las variables `SECOPILOT_S3_*` están en `Config` (close de S1) (#95, MJ, 17-dic).
 - Las pruebas usan un gold sintético en `tmp_path` y la API en proceso con `ClienteReproductor`; nunca leen
   `SECOPILOT_GOLD_DIR` ni `eval/gold-publico/`.
 - Depende de S1-04: `comprobaciones_locales` vive en el mismo paquete `harness/` (archivo distinto).
@@ -37,7 +62,7 @@ decisión P3 del planning (gold opcional), `registro-ejecuciones` (S1-12b) para 
 2. **Entorno propio y procesos.** Lo hace `secopilot.harness.entorno`, que usa subprocesos y clientes de
    MariaDB, Qdrant y S3, sin importar ningún módulo de `secopilot` salvo `contrato`.
    - **Crea:**
-     - la base `secopilot_eval_<sufijo>`, la colección `fragmentos_eval_<sufijo>` y el prefijo `eval/<sufijo>/`;
+     - la base `secopilot_eval_<sufijo>`, la colección `fragmentos_eval_<sufijo>` y el bucket `secopilot-eval-<sufijo>`;
      - las migraciones;
      - las cuentas, con `crear_cuenta --desarrollo`.
    - **Levanta** la API (`127.0.0.1`, puerto libre) y el worker con `SECOPILOT_CLIENTE_MODELO=anthropic`.

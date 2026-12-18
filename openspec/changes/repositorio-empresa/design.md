@@ -12,8 +12,9 @@ ADR-008 §3.4 (propiedad y aislamiento), §3.5 (rutas del repositorio) y §3.7 (
 - `GET /api/v1/repositorio/documentos` → `{"elementos": [Documento], "total"}` de la empresa de la sesión.
 - `GET /api/v1/repositorio/documentos/{documento_id}/contenido` → bytes; 404 si no es de la empresa de la sesión.
 - Administración no tiene ruta hacia el repositorio: cualquier `/repositorio/*` con su sesión da 403.
-- Fábrica: `certificado_existencia_sint(empresa="SINT-A")` (1 página) y `certificado_experiencia_sint(empresa=
-  "SINT-A")` (3 páginas, la 2 sin capa de texto), con contratos cuyo objeto es desarrollo de software.
+- Fábricas (`backend/tests/fabricas/pdf.py`): `certificado_existencia_sint_a()` (1 página) y
+  `certificado_experiencia_sint_a()` (3 páginas, la 2 sin capa de texto), sin parámetro de empresa, con contratos cuyo
+  objeto es desarrollo de software (respuesta 6).
 
 ## Decisions
 

@@ -10,7 +10,8 @@ fallo de `valoracion`). PRD §5.2 (estados). Diseño común en `backlog/sprints/
 - `POST /api/v1/postulaciones/{postulacion_id}/confirmar` (empresa) → 202 `{"ejecucion_id"}`. Si ya está `enviada`:
   409 `postulacion-enviada`.
 - Con la postulación `enviada`, `PUT` y `POST` de evidencias dan 409 `postulacion-enviada`.
-- `GET /api/v1/postulaciones/{postulacion_id}/resultados` → `{"elementos": [Resultado], "total"}`. `Resultado`:
+- `GET /api/v1/postulaciones/{postulacion_id}/resultados` → `{"elementos": [Resultado], "total"}`. Con la
+  postulación en borrador devuelve `{"elementos": [], "total": 0}`. `Resultado`:
   `{"requisito_id", "estado": "cumple" | "no_cumple" | "insuficiente" | "sin_evidencia" | "incierto" |
   "no_analizado" | null, "explicacion", "cita_requisito", "cita_evidencia": {"documento_id", "pagina", "texto"} |
   null, "origen": "ia" | "regla" | null, "causa_fallo": str | null, "subcondiciones": [...]}`. `null` mientras el
@@ -33,7 +34,8 @@ fallo de `valoracion`). PRD §5.2 (estados). Diseño común en `backlog/sprints/
 1. **`Valorador`** (`secopilot.servicios.valoracion`, `Protocol`).
    - Firma: `valorar(requisito: RequisitoFijado, documento_ids: list[UUID], contexto: Contexto) -> Valoracion`.
    - `Valoracion` = `{estado, explicacion, cita_evidencia: Cita | None, confianza: float | None, subcondiciones:
-     list[Subcondicion]}`.
+     list[Subcondicion], motivo: str | None}`. `motivo` rellena `Resultado.motivo`: el motivo al bajar un estado y la
+     causa de «No analizado».
    - En esta historia la implementación es `ValoradorFijo(valoraciones: dict[UUID, Valoracion])`. Para un requisito
      sin entrada lanza `FalloModelo("sin_valoracion")`, y `Contenedor.en_memoria()` lo usa vacío. Un requisito con
      evidencias y sin valoración queda «No analizado».

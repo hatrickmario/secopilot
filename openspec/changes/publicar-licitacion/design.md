@@ -40,9 +40,9 @@ ADR-008 §3.5 (rutas), §3.7 (estados de revisión y de licitación) y §3.4 (`C
    - `documentos_en_proceso` se incumple si hay algún trabajo `pendiente` o `en_curso` en la licitación, para su
      `version_extraccion`. Esto incluye las validaciones.
 3. **Documento vigente.** En S1 lo es todo documento adjuntado. La vigencia llega con S2-08. Se añade la condición
-   `sin_documentos`, que impide publicar una licitación sin ningún documento.
+   `sin_documentos_vigentes`, que impide publicar una licitación sin ningún documento.
    - Un documento ilegible no impide publicar: la decisión es de administración.
-   - Las condiciones de `condiciones_incumplidas` van en este orden fijo: `sin_documentos`,
+   - Las condiciones de `condiciones_incumplidas` van en este orden fijo: `sin_documentos_vigentes`,
      `documentos_en_proceso`, `requisitos_pendientes`.
 4. **Filtro de pendientes.** Su trazabilidad queda en `validar-requisitos:filtro-de-pendientes` (S1-07). El issue
    lo dice en un comentario.
