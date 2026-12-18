@@ -95,3 +95,15 @@ mismo PR. Estas mejoras no bloquean.
 | 34 | S1-14 | Ninguna prueba tiene propuestas `confirmado` ni en estados distintos de validado o pendiente; el desempate por `orden` no se prueba por la vía de la API | Revisión de pruebas | Unitaria de `informe.metricas_gold` con esos casos |
 | 35 | S1-14 | Con más de dos repeticiones la coincidencia suma los pares consecutivos; con gold sin `--tramo` se mide todo el documento | Informe del dev | Confirmar la regla con los ingenieros |
 | 36 | S1-14 | La interfaz pública del harness (`Elemento`, `Api`, `ejecutar`) no estaba en `design.md`; la fijó el run | Informe del tester | Incluir las firmas en `## Public interface` desde la DoR |
+
+## Lote 2: revisión de los PR 94 y 96 (17-dic)
+
+Las propuestas de las revisiones de #94 y #96 las aprobó MJ. Dos ya entraron: #99 (`make frontend-test` comprueba
+tipos y build) y #100 (`make e2e-navegador` prepara los certificados de SINT-A). Los `design.md` que hay que corregir
+están en «Pendiente para el close» de `S1-status.md`.
+
+| # | Origen | Hallazgo | Evidencia | Propuesta |
+|---|---|---|---|---|
+| 37 | S1-13b | `test_dos_workers_no_reclaman_el_mismo_trabajo` (G2) falló dos veces con `1213 Deadlock found`, en #96 y en #99, y pasó al relanzarlo | Logs de la CI | Reintentar `reclamar()` ante el 1213, con unitaria ([EBI-143](https://linear.app/ebis-lab/issue/EBI-143)) |
+| 38 | S1-13a | El agente `tester` no puede ejecutar Vitest; las pruebas de la interfaz las escribió la sesión del hilo | `.claude/agents/tester.md` | Añadir `npx vitest run` a sus herramientas, HITL-3 ([EBI-144](https://linear.app/ebis-lab/issue/EBI-144)) |
+| 39 | S1-13b | G3 de empresa admite `no_analizado` por grabación faltante: la valoración se grabó con la extracción simulada | `test_flujo_empresa.py`, `TODO(HITL-4)` | La aceptación de S1-11b valora con la extracción grabada y se graba en HITL-4 ([EBI-145](https://linear.app/ebis-lab/issue/EBI-145)) |
