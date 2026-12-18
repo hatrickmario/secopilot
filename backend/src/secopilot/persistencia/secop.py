@@ -17,7 +17,7 @@ from secopilot.dominio.licitaciones import codigo_valido
 
 URL_SODA = "https://www.datos.gov.co/resource/p6dx-8zbt.json"
 PLAZO_TOTAL_S = 30.0  # de la consulta entera: conectar, esperar la respuesta y leer el cuerpo
-FASE_MAXIMA_S = 10.0  # de cada fase (conexión, escritura, un trozo de lectura): acota cuánto se pasa del plazo total
+CONEXION_MAXIMA_S = 10.0  # para abrir la conexión; esperar la respuesta puede llevar el plazo entero
 LIMITE_FILAS = 50
 
 
@@ -40,8 +40,13 @@ class ClienteSecopReal:
     """`ClienteSecop` contra datos.gov.co. Con las dos claves, se autentica con HTTP Basic (límite de peticiones mayor).
 
     Cada consulta tiene un plazo TOTAL de `plazo_s` (30 s) y no solo un timeout por fase: el cuerpo se lee a trozos y,
-    si el reloj pasa del plazo, la consulta es `FuenteNoDisponible`. Cada fase espera como mucho `FASE_MAXIMA_S`, así
-    que el plazo se pasa como mucho en una fase. Las claves no se registran en ningún log ni en las trazas.
+    si el reloj pasa del plazo, la consulta es `FuenteNoDisponible`. La fuente puede tardar casi todo el plazo en
+    empezar a responder (29,4 s el 16-dic, EBI-137), así que esperar la respuesta o un trozo del cuerpo puede llevar
+    el plazo entero; abrir la conexión, como mucho `CONEXION_MAXIMA_S`. Cuánto tarda en rendirse:
+    - sin conexión, como mucho `CONEXION_MAXIMA_S` (10 s);
+    - si conecta y no responde, el plazo (30 s) más lo que tardó en conectar;
+    - si el cuerpo se queda a medias, como mucho el doble del plazo (60 s): el último trozo puede esperar un plazo.
+    Las claves no se registran en ningún log ni en las trazas.
     `transporte` y `reloj` solo los usan las pruebas.
     """
 
@@ -59,7 +64,7 @@ class ClienteSecopReal:
         self._reloj = reloj
         self._cliente = httpx.Client(
             auth=autenticacion,
-            timeout=min(plazo_s, FASE_MAXIMA_S),
+            timeout=httpx.Timeout(plazo_s, connect=min(plazo_s, CONEXION_MAXIMA_S)),
             transport=transporte,
             headers={"Accept": "application/json", "User-Agent": "secopilot"},
         )
