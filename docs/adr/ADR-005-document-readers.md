@@ -1,6 +1,6 @@
 # ADR-005 — Selección de lectores de PDF, DOCX, XLSX y HTML
 
-**Estado** aceptado para el MVP · **Fecha de revisión** 2026-12-03
+**Estado** aceptado para el MVP · **Fecha de revisión** 2026-12-03 · **Revisión** 2026-12-18 (close del Sprint 1): dependencias transitivas de pdfplumber
 
 ## Contexto
 
@@ -36,6 +36,20 @@ Se comprobaron citas, campos, caracteres especiales, columnas, tablas, gráficos
 La cuadrícula básica de pdfplumber coincidió con 8 de 10 filas de la primera muestra. Las otras dos fechas aparecían separadas por posiciones de celdas combinadas. Con la normalización por coordenadas y la detección por alineación de texto, recuperó las diez filas originales y las seis adicionales. También identificó correctamente tres páginas de control sin tablas.
 
 En pypdf, «Sin verificar» indica que la versión probada carece de una función nativa para extraer filas y celdas. Se probó `extract_text()` en los modos estándar y `layout`. Verificar tablas habría requerido añadir lógica propia para reconstruirlas. En pypdfium2 también quedó sin comprobar la asociación entre celdas. Los tiempos se midieron en tres lecturas de 96 páginas digitales en memoria. Camelot se probó en cuatro modos y el híbrido obtuvo su mejor resultado. [Extracción de texto en pypdf](https://pypdf.readthedocs.io/en/latest/user/extract-text.html) · [Licencia de pypdf](https://github.com/py-pdf/pypdf/blob/main/LICENSE) · [Licencias de pypdfium2 y PDFium](https://pypdfium2.readthedocs.io/en/stable/readme.html#licensing) · [Licencia de Camelot](https://github.com/camelot-dev/camelot/blob/master/LICENSE) · [Modos de Camelot](https://camelot-py.readthedocs.io/en/latest/user/how-it-works.html)
+
+**Dependencias transitivas (close del Sprint 1, #66).** pdfplumber trae en `uv.lock` estas dependencias, todas con licencia permisiva según su metadato instalado. Los ingenieros las aceptaron el 16-dic:
+
+| Paquete | Versión | Licencia |
+|---|---|---|
+| pdfminer.six | 20260107 | MIT |
+| pypdfium2 (incluye PDFium) | 5.15.2 | BSD-3-Clause, Apache-2.0 y las de sus dependencias |
+| pillow | 13.0.0 | MIT-CMU |
+| cryptography | 51.0.1 | Apache-2.0 o BSD-3-Clause |
+| cffi | 2.1.1 | MIT-0 |
+| pycparser | 3.12 | BSD-3-Clause |
+| charset-normalizer | 3.5.3 | MIT |
+
+Ninguna es copyleft, así que se mantiene el criterio que descartó PyMuPDF. Un cambio de versión de `pdfplumber` en `uv.lock` es HITL-4 (perfil de la factory) y debe revisar de nuevo esta tabla.
 
 ### Localización y límites
 

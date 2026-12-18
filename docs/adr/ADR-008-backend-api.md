@@ -5,6 +5,7 @@
 - **Revisión:** 2026-12-11 (2). El acceso pasa de un usuario único a dos perfiles, **empresa** y **administrador** (este último sube los pliegos), como pide el PRD. El mecanismo de sesión, el reparto de recursos y las rutas que resultan quedan pendientes de S0-13, que debe resolverlos antes de empezar S1-02 (§3.8). Se alinea además la versión de MariaDB con ADR-002 (12.3 LTS)
 - **Revisión:** 2026-12-12 (S0-13). Resuelve los dos perfiles: sesión en el servidor con cookie (§3.8); propiedad de los datos por administración o por empresa y lectura de licitaciones publicadas (§3.4); rutas por perfil (§3.5); etapas `validacion` e `indexacion`, ámbitos de la cola y estados con su etiqueta (§3.7). Resumen en `docs/adr/decisiones-sprint-0.md`
 - **Revisión:** 2026-12-11 (observabilidad). Las trazas pasan de Phoenix y OpenInference a MLflow, con un span propio de `ClienteModelo` y el SDK `anthropic` sin tracing nativo (§1, §2 y §3.16).
+- **Revisión:** 2026-12-18 (close del Sprint 1). Una transacción por operación del almacén (§3.2); ruta de la ejecución (§3.5); registro de etapas, resultado que escribe `cerrar`, reintento de `reclamar` ante un interbloqueo y versión del ámbito `repositorio` (§3.7); `pillow` y `pypdfium2` en producción (§3.17)
 - **Responsables de la decisión:** el equipo del proyecto, formado por dos ingenieros
 
 > Leyenda: **[Hecho]** dato del producto o de su entorno · **[Sup]** supuesto o valoración propia, sin medir. Las versiones de bibliotecas se consultaron en PyPI y en las publicaciones de cada proyecto el 2026-12-10.
@@ -104,7 +105,7 @@ Cada decisión lleva su alternativa principal descartada. Las versiones son exac
 | **Versión de MariaDB** | **12.3 LTS**, la que fija ADR-002. Este ADR necesita como mínimo la 10.11, por `SKIP LOCKED` (desde 10.6) y el tipo `UUID` (desde 10.7). Desarrollo y pruebas usan la misma imagen, fijada por digest en `compose.yml` y `compose.test.yml` |
 | **Por qué** | SQLAlchemy tiene dialecto de MariaDB y tipado nativo. PyMySQL es Python puro, con licencia MIT, y funciona igual en macOS y Linux. Alembic versiona migraciones y `alembic check` detecta modelos sin migración |
 | **Descartadas** | **Conector oficial `mariadb`**: exige la librería C Connector/C en cada máquina (K4). **mysqlclient**: compila contra librerías nativas y es GPLv2. **SQLModel**: mezcla el esquema de la API con el de la tabla, que aquí se separan a propósito |
-| **Reglas** | Solo ORM o `text()` con parámetros enlazados; nunca SQL armado por concatenación o interpolación. Migraciones revisadas y probadas en los dos sentidos. Una sesión por petición en la API y por paso de trabajo en el worker (§3.7) |
+| **Reglas** | Solo ORM o `text()` con parámetros enlazados; nunca SQL armado por concatenación o interpolación. Migraciones revisadas y probadas en los dos sentidos. Una transacción por operación del almacén, tanto en la API como en el worker: cada método de un repositorio de `persistencia` abre y cierra la suya (decisión de MJ, 15-dic). El worker no abre ninguna mientras procesa (§3.7) |
 
 ### 3.3 Identificadores
 
@@ -141,6 +142,7 @@ Todas las rutas cuelgan de `/api/v1`. La columna **Perfil** dice qué sesión pu
 | `/licitaciones/{l}/publicar` | `POST` | administracion | 409 `publicacion-no-permitida` con `condiciones_incumplidas` (`sin_documentos_vigentes`, `documentos_en_proceso`, `requisitos_pendientes`) si falta algo. Publicada, es de solo lectura: toda escritura da 409 `licitacion-publicada` |
 | `/licitaciones/{l}/documentos` | `POST` (multipart), `GET`; `PATCH /{d}` (rol, versión, vigencia); `PUT /{d}` (reemplazar); `DELETE /{d}` (retirar); `POST /{d}/reextraer`; `GET /{d}/contenido`; `GET /{d}/bloques ?pagina=` (paginado) | administracion; las lecturas también empresa si está publicada | Las escrituras, solo en borrador. `bloques` son las líneas de texto y filas de tabla con página y caja que produce la etapa `lectura` (FR-05); un documento sin leer devuelve una lista vacía, y un documento inexistente o de otra licitación, 404 `documento-no-encontrado` |
 | `/licitaciones/{l}/requisitos` | `GET` (paginado, filtro por `documento_id` y por revisión); `POST` (agregar con cita y localizador); `PATCH /{r}` (confirmar, descartar con motivo, restaurar o corregir); `GET /{r}` (detalle con documento, cita y fragmento citado); `POST /confirmar-pendientes` | administracion; `GET` también empresa si está publicada | Un requisito inexistente o de otra licitación, 404 `requisito-no-encontrado`. Solo se resuelve lo pendiente (409 `transicion-no-valida` si no). La decisión se guarda por licitación y huella en `decisiones_requisito`. Una empresa solo ve los validados y confirmados, sin quién decidió ni los motivos. Hoy (S1-08): confirmar y descartar. FR-09, FR-20, FR-30 |
+| `/licitaciones/{l}/ejecuciones/{e}` | `GET` | administracion | Registro de una ejecución: commit, modelos, prompts, parámetros, duración por etapa, tokens y coste (S1-12b, FR-26). `GET /licitaciones/{l}` añade `ultima_ejecucion_id` |
 | `/licitaciones/{l}/avance` · `/licitaciones/{l}/trabajos/{t}/reintentar` | `GET` · `POST` → 202 | administracion | §3.9 y §3.7 |
 | `/repositorio/documentos` | `POST` (multipart), `GET`; `PATCH /{d}` (tipo, titular, categorías); `PUT /{d}` (reemplazar); `DELETE /{d}`; `GET /{d}/contenido` | empresa | Repositorio de la empresa de la sesión (FR-03). Hoy (S1-09a): `POST`, `GET` y `GET /{d}/contenido`, con las mismas comprobaciones y causas de rechazo que la subida de una licitación; el duplicado es por empresa. Un documento de otra empresa da 404 `documento-no-encontrado` y administración, 403 `perfil-no-autorizado` (también al descargar) |
 | `/repositorio/trabajos/{t}/reintentar` | `POST` → 202 | empresa | |
@@ -187,13 +189,15 @@ Administración no tiene ninguna ruta hacia el repositorio, las postulaciones ni
 
 **Ejecución.** El worker ejecuta hasta `TRABAJOS_CONCURRENTES` = 4 trabajos a la vez, en hilos, cada uno con su propia sesión. Cada trabajo pasa por tres pasos, y nunca hay una transacción abierta mientras se lee, se hace OCR o se llama al modelo:
 
-1. **Reclamar** (transacción corta): `SELECT … FOR UPDATE SKIP LOCKED` sobre un trabajo `pendiente`. Pasa a `en_curso`, suma 1 a `intentos` y recibe un `token_reclamo` nuevo.
+1. **Reclamar** (transacción corta): `SELECT … FOR UPDATE SKIP LOCKED` sobre un trabajo `pendiente`. Pasa a `en_curso`, suma 1 a `intentos` y recibe un `token_reclamo` nuevo. Si InnoDB aborta la transacción por interbloqueo (error 1213), se repite hasta 3 veces con una espera corta y algo de azar (#106, EBI-143).
 2. **Procesar**, sin transacción abierta.
-3. **Cerrar** (una transacción): escribe el resultado y el estado del trabajo con `UPDATE … WHERE id = ? AND token_reclamo = ?`. Si afecta a 0 filas, el trabajo se reencoló mientras tanto: se revierte y el resultado se descarta. Así ningún resultado se escribe dos veces.
+3. **Cerrar** (una transacción): la función de la etapa devuelve su resultado (`ResultadoEtapa`, en `secopilot.dominio.resultados`: hoy los de `lectura`, `extraccion`, `validacion`, `indexacion` y `valoracion`) y `cerrar(..., resultado=)` lo escribe junto con el estado del trabajo con `UPDATE … WHERE id = ? AND token_reclamo = ?`. Si afecta a 0 filas, el trabajo se reencoló mientras tanto: se revierte y el resultado se descarta. Así ningún resultado se escribe dos veces.
+
+**Registro de etapas.** Cada etapa de producto se registra en `Contenedor.__init__` con `trabajos.etapas.registrar_etapa(registro, etapa, funcion)`. `Contenedor.en_memoria(etapas=…)` activa solo las que pide cada prueba. Falta un parámetro para la versión del prompt de la etapa (hallazgo 23 de S1).
 
 **Latido.** Un hilo del worker actualiza `latido` cada 15 s para todos sus trabajos `en_curso`, también durante el OCR. Si un trabajo lleva más de 2 min sin latido (el worker murió), `reencolar_vencidos()` lo devuelve a `pendiente`; ese reencolado cuenta como intento.
 
-**Huella e idempotencia.** `huella_trabajo` = SHA-256 de (ámbito, etapa, unidad, versión del prompt o `-`, versión del ámbito). La versión del ámbito es `version_extraccion` en una licitación, que sube con cada reextracción, y `version_analisis` en una postulación, que sube con cada ejecución (completa, por categorías o de pendientes). Encolar dos veces lo mismo no lo duplica. "Reintentar" reabre la fila existente: `pendiente`, `intentos = 0` y token nuevo.
+**Huella e idempotencia.** `huella_trabajo` = SHA-256 de (ámbito, etapa, unidad, versión del prompt o `-`, versión del ámbito). La versión del ámbito es `version_extraccion` en una licitación, que sube con cada reextracción, `version_analisis` en una postulación, que sube con cada ejecución (completa, por categorías o de pendientes), y en el repositorio de una empresa una por carga, con `dominio.ejecuciones.siguiente_version` (#70). Hay una ejecución por empresa, igual que una por licitación (#67). Encolar dos veces lo mismo no lo duplica. "Reintentar" reabre la fila existente: `pendiente`, `intentos = 0` y token nuevo.
 
 **Reintentos.** Cada fallo se reintenta en una sola capa:
 
@@ -387,6 +391,8 @@ Así el código de reglas no puede llamar al modelo ni a la base de datos, y el 
 | boto3 | 1.44.18 | Cliente S3 |
 | qdrant-client | 1.20.0 | Cliente de Qdrant |
 | httpx | 0.29.0 | Cliente HTTP del harness y base de `TestClient` |
+| pillow | 13.0.0 | Transitiva de pdfplumber; en producción desde S1-05 (#66). Licencias en ADR-005 |
+| pypdfium2 | 5.15.2 | Transitiva de pdfplumber; en producción desde S1-05 (#66) |
 
 ## 4. Opciones de arquitectura consideradas
 
