@@ -30,7 +30,7 @@ define pytest_tolerante
 	cd $(BACKEND) && { $(1) || { rc=$$?; if [ $$rc -eq 5 ]; then echo "AVISO: el nivel no tiene pruebas todavía"; else exit $$rc; fi; }; }
 endef
 
-.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia up-observabilidad humo-observabilidad proteger-gold cuentas grabar comprobar-local eval frontend-test e2e-navegador spike-extraccion spike-secop spike-memoria spike-ocr
+.PHONY: setup test gate estatico unitarias integracion e2e contrato auditoria herramientas abajo-test up down humo humo-persistencia up-observabilidad humo-observabilidad proteger-gold cuentas grabar comprobar-local eval frontend-test e2e-navegador spike-extraccion spike-secop spike-memoria spike-ocr ocr
 
 setup:
 	cd $(BACKEND) && uv sync --locked
@@ -145,12 +145,22 @@ PLIEGO ?=
 GOLD ?=
 TRAMO ?=
 REPETICIONES ?= 2
+# CONJUNTO=dev (S2-10 · EBI-102, S2-01): recorre todos los procesos de esa partición del gold set, que el harness lee
+# de la carpeta local de la variable de entorno; make no construye la ruta. No se combina con PROCESO ni PLIEGO, y la
+# partición `test` solo se ejecuta en S8-02.
+CONJUNTO ?=
 eval:
-	@test -n "$(PROCESO)" -a -n "$(PLIEGO)" || { echo "ERROR: faltan PROCESO=<código> y PLIEGO=<ruta del PDF>"; exit 1; }
+ifneq ($(CONJUNTO),)
+	$(call requiere_modulo,secopilot.harness.conjunto,S2-10)
+	cd $(BACKEND) && $(UV) python -m secopilot.harness.eval --conjunto "$(CONJUNTO)" --repeticiones $(REPETICIONES) \
+		--salida ../eval/corridas
+else
+	@test -n "$(PROCESO)" -a -n "$(PLIEGO)" || { echo "ERROR: faltan PROCESO=<código> y PLIEGO=<ruta del PDF>, o CONJUNTO=dev"; exit 1; }
 	$(call requiere_modulo,secopilot.harness.eval,S1-14)
 	cd $(BACKEND) && $(UV) python -m secopilot.harness.eval --proceso "$(PROCESO)" --pliego "$(PLIEGO)" \
 		$(if $(GOLD),--gold "$(GOLD)") $(if $(TRAMO),--tramo "$(TRAMO)") --repeticiones $(REPETICIONES) \
 		--salida ../eval/corridas
+endif
 
 # Interfaz (S1-13a, P5): tipos con tsc, build de Vite y pruebas con Vitest, que no comprueba tipos.
 # La CI lo lanza en el check trace. FRONTEND_JUNIT=<ruta> deja el JUnit de Vitest para trace.
@@ -175,6 +185,16 @@ e2e-navegador:
 	tmp=$$(mktemp -d) && cd $(BACKEND) && $(UV) python -c $(E2E_PDF_SINT) "$$tmp" \
 		&& cd ../frontend && npm ci --no-audit --no-fund && SINT_PLIEGO="$$tmp/SINT-pliego.pdf" \
 		SINT_EXISTENCIA="$$tmp/SINT-A-existencia.pdf" SINT_EXPERIENCIA="$$tmp/SINT-A-experiencia.pdf" npx playwright test
+
+# --- Sprint 2 (S2-01, L1). Ninguno corre en la CI. ---
+
+# Servidor local de OCR (S2-04 · EBI-48, decisiones P2 y P12 de S2-plan.md): PaddleOCR-VL 1.6 en su propio proyecto
+# de uv (ocr/), fuera del lock del backend. Necesita llama-server arrancado aparte (SECOPILOT_LLAMA_URL, como el spike
+# S0-05). El worker lo usa con SECOPILOT_MOTOR_OCR=http y SECOPILOT_OCR_URL. Lo lanza un ingeniero en el Mac.
+OCR_PUERTO ?= 8765
+ocr:
+	@test -f ocr/pyproject.toml || { echo "ERROR: ocr/ aún no existe; llega con S2-04 · EBI-48"; exit 1; }
+	cd ocr && uv run --locked python -m servidor_ocr --puerto $(OCR_PUERTO)
 
 # Spike S0-06: Claude Haiku 5.5 sobre las páginas 10-19 del pliego de CO1.NTC.10633812 (SECOPILOT_GOLD_DIR).
 # Necesita ANTHROPIC_API_KEY en .env y lo lanza un ingeniero. pdfplumber (ADR-005) solo para el spike.

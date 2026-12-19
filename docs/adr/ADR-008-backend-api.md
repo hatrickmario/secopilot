@@ -6,6 +6,7 @@
 - **Revisión:** 2026-12-12 (S0-13). Resuelve los dos perfiles: sesión en el servidor con cookie (§3.8); propiedad de los datos por administración o por empresa y lectura de licitaciones publicadas (§3.4); rutas por perfil (§3.5); etapas `validacion` e `indexacion`, ámbitos de la cola y estados con su etiqueta (§3.7). Resumen en `docs/adr/decisiones-sprint-0.md`
 - **Revisión:** 2026-12-11 (observabilidad). Las trazas pasan de Phoenix y OpenInference a MLflow, con un span propio de `ClienteModelo` y el SDK `anthropic` sin tracing nativo (§1, §2 y §3.16).
 - **Revisión:** 2026-12-18 (close del Sprint 1). Una transacción por operación del almacén (§3.2); ruta de la ejecución (§3.5); registro de etapas, resultado que escribe `cerrar`, reintento de `reclamar` ante un interbloqueo y versión del ámbito `repositorio` (§3.7); `pillow` y `pypdfium2` en producción (§3.17)
+- **Revisión:** 2026-12-19 (planning del Sprint 2, S2-01). La descompresión de ZIP pasa de `lectores/` a `servicios/` (§3.15): no cambia lo que lee el modelo y no necesita HITL-4 (P4 de `backlog/sprints/S2-plan.md`). El OCR real corre en un proceso aparte, `ocr/`, con su propio proyecto de uv, y el worker lo llama por HTTP (`MotorOcrHttp`, §3.11; P2 y P12).
 - **Responsables de la decisión:** el equipo del proyecto, formado por dos ingenieros
 
 > Leyenda: **[Hecho]** dato del producto o de su entorno · **[Sup]** supuesto o valoración propia, sin medir. Las versiones de bibliotecas se consultaron en PyPI y en las publicaciones de cada proyecto el 2026-12-10.
@@ -285,6 +286,7 @@ class ClienteModelo(Protocol):
 - **`make grabar`:** `SECOPILOT_CLIENTE_MODELO=grabar uv run pytest -m usa_modelo`. Lo ejecuta una persona con la clave en `.env`.
 - Toda salida, grabada o real, pasa por la misma validación: Pydantic contra el esquema y verificación de que cada cita es subcadena literal del fragmento fuente.
 - **Embeddings, reranker y OCR** siguen el mismo patrón (`Embebedor`, `Reordenador`, `MotorOcr`). G1 a G3 usan implementaciones deterministas: vectores derivados de un hash del texto, orden por solapamiento léxico y OCR que devuelve el texto incrustado en la fábrica del PDF. Así las pruebas no descargan modelos de varios GB y las huellas no dependen de cálculo en coma flotante. Los modelos reales solo se usan en producción y en las corridas de evaluación.
+- **OCR real (S2-01, P2 y P12):** PaddleOCR-VL corre en un proceso aparte, `ocr/`, con su propio `pyproject.toml` y `uv.lock` (PaddlePaddle no entra en el lock del backend). `make ocr` lo arranca y el worker lo llama con `MotorOcrHttp` (`SECOPILOT_MOTOR_OCR=http`, `SECOPILOT_OCR_URL`). La CI no lo instala; lo usa la comprobación local `S2-04-ocr`.
 - **Descartada:** VCR.py o pytest-recording. Graban el transporte HTTP: cabeceras con la clave que hay que filtrar y cuerpos que cambian con cada versión del SDK.
 
 ### 3.12 Configuración y umbrales
@@ -339,11 +341,11 @@ backend/
   src/secopilot/
     api/          # routers, dependencias, manejadores de error, generar_clave, exportar_openapi
     contrato/     # esquemas Pydantic de entrada y salida de la API; los usan api y harness
-    servicios/    # casos de uso; definen los límites de transacción
+    servicios/    # casos de uso; definen los límites de transacción; subida y descompresión de ZIP
     dominio/      # entidades y reglas puras: comparaciones, vigencias, experiencia, precedencia, criticidad, recomendación
     persistencia/ # modelos SQLAlchemy, repositorios de MariaDB, S3 y Qdrant
     ia/           # ClienteModelo, Embebedor, Reordenador y sus implementaciones; carga de prompts
-    lectores/     # lectores de documentos, MotorOcr y descompresión de ZIP
+    lectores/     # lectores de documentos y MotorOcr (la descompresión de ZIP está en servicios/, S2-01)
     trabajos/     # cola, worker y etapas
     harness/      # evaluación; habla con la API solo por HTTP
     config.py

@@ -1,0 +1,17 @@
+# Avisos del borrador (S2-06, EBI-79; FR-06 y PRD §5.5). Los lee secopilot.servicios.precedencia; el modelo no los lee.
+# Búsqueda por subcadena en el texto de los documentos vigentes con rol `pliego`, sin distinguir mayúsculas y tras
+# normalizar espacios (NFKC, minúsculas y espacios colapsados). Un aviso sin términos no se busca: lo genera una regla.
+version: 1
+avisos:
+  - codigo: fuente_faltante_cuestionario
+    texto: "Fuente faltante: cuestionario de SECOP II"
+    terminos: ["cuestionario"]
+  - codigo: proponentes_plurales
+    texto: "El pliego tiene reglas para consorcios o uniones temporales; el análisis no las valora"
+    terminos: ["consorcio", "unión temporal", "union temporal", "proponente plural"]
+  - codigo: versiones_ambiguas
+    texto: "Hay varias versiones de un mismo tipo de documento; revisa cuál está vigente"
+    terminos: []
+  - codigo: propuestas_de_documento_no_vigente
+    texto: "Las propuestas de este documento no cuentan porque no está vigente"
+    terminos: []
