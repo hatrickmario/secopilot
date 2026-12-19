@@ -261,3 +261,16 @@ def test_fallo_del_crudo_en_el_reintento_suma_el_consumo_del_primer_intento(tmp_
     assert info.value.causa == "rechazo"
     assert (info.value.tokens_entrada, info.value.tokens_salida) == (107, 53)
     assert info.value.coste_usd == pytest.approx((107 * 1.0 + 53 * 2.0) / 1_000_000)
+
+
+def test_un_precio_de_cache_sin_valor_no_anula_el_coste_si_no_hay_tokens_de_cache(tmp_path: Path) -> None:
+    ruta = tmp_path / "precios.yaml"
+    ruta.write_text(
+        "modelos:\n  claude-haiku-5-5:\n"
+        "    entrada_mtok: 0.10\n    salida_mtok: 0.50\n    cache_lectura_mtok: null\n    cache_creacion_mtok: null\n",
+        encoding="utf-8",
+    )
+    sin_cache = ClienteValidado(
+        ClienteSimulado([{"valor": 1}], tokens=(1_000_000, 1_000_000)), concurrencia_max=1, precios=ruta
+    )
+    assert sin_cache.completar_json(_peticion()).coste_usd == pytest.approx(0.60)
