@@ -67,9 +67,14 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 - Aplicar las `## Desviaciones` de cada `tasks.md` a su `design.md` y specs (L3).
 - Recalibrar `calidad_lectura_umbral` con la fila `S2-04c-calidad` (P3).
 - Archivar `extraer-requisitos` cuando EBI-146 esté fusionada.
+- Decidir si el orquestador espera a las tareas de ingeniero de `tasks.md` antes de fusionar (lección del run del
+  23-dic). La 1.4 de `formulario-descartar` (`make e2e-navegador`) queda sin hacer.
 
 ## Lecciones del run
 
 Se vuelcan en `S2-lessons.md` al cerrar cada lote (L7).
 
-- Ninguna todavía.
+- **El run fusiona historias con tareas de ingeniero pendientes** (23-dic, Fabián). #129 (EBI-153) se fusionó con la
+  tarea 1.4 de `formulario-descartar` sin marcar: `make e2e-navegador`, que lanza un ingeniero. El orquestador no
+  esperó a esa prueba. Los ingenieros deciden no revisarla a posteriori. En el close se decide si el orquestador
+  debe esperar a las tareas de ingeniero de `tasks.md` antes de fusionar.
