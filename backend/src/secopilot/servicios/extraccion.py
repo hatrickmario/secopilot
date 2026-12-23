@@ -6,6 +6,7 @@ trabajo y no se guarda nada. Como la lectura, la etapa no escribe: devuelve el
 `ResultadoExtraccion` y `cerrar` lo guarda con el token de reclamo (ADR-008 §3.7).
 """
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
@@ -13,6 +14,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Tracer
 
 from secopilot.dominio.bloques import Bloque, TipoBloque
+from secopilot.dominio.calidad import paginas_deficientes
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.requisitos import CausaDescarte, Requisito, ResultadoExtraccion, verificar_propuesta
 from secopilot.dominio.trabajos import Trabajo
@@ -79,6 +81,14 @@ def _verificar(
     return requisitos, descartados
 
 
+def _paginas_mal_leidas(contenedor: "Contenedor", documento_id: UUID, ambito_id: UUID, owner_id: OwnerId) -> set[int]:
+    """Las páginas con «Lectura deficiente» con el umbral de ahora; ninguna si la lectura no guardó calidades."""
+    lectura = contenedor.bloques.resumen(documento_id, ambito_id=ambito_id, owner_id=owner_id)
+    if lectura is None or lectura.calidades is None:
+        return set()
+    return set(paginas_deficientes(lectura.calidades, contenedor.umbrales.calidad_lectura_umbral))
+
+
 def _avisar_sin_extraer(documento_id: UUID, pagina: int) -> None:
     """Deja en el span del trabajo un evento con la página rechazada, sin texto."""
     trace.get_current_span().add_event(
@@ -103,6 +113,7 @@ def extraer_requisitos(
     if contenedor.documentos.obtener(documento_id, licitacion_id=ambito_id, owner_id=propietario) is None:
         raise EtapaFallida(ResultadoExtraccion.causa_retirado)  # antes de gastar llamadas
     paginas = _bloques_por_pagina(contenedor, documento_id, ambito_id, propietario)
+    mal_leidas = _paginas_mal_leidas(contenedor, documento_id, ambito_id, propietario)
     sistema = cargar_sistema(contenedor.directorio_prompts)
     por_huella: dict[str, Requisito] = {}  # el modelo puede repetir un requisito: se guarda una vez
     descartados = 0
@@ -122,7 +133,7 @@ def extraer_requisitos(
         requisitos, fuera = _verificar(salida, documento_id, pagina, bloques, tracer)
         descartados += fuera
         for requisito in requisitos:
-            por_huella.setdefault(requisito.huella, requisito)
+            por_huella.setdefault(requisito.huella, replace(requisito, lectura_deficiente=pagina in mal_leidas))
     return ResultadoExtraccion(
         tipo_propietario=trabajo.tipo_propietario,
         owner_id=propietario,

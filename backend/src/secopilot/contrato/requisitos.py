@@ -27,7 +27,14 @@ class Requisito(BaseModel):
     estado_revision: EstadoRevision | None = Field(
         default=None, description="`null` mientras el requisito no se ha validado."
     )
-    motivo_revision: str | None = Field(default=None, description="Por qué tiene ese estado de revisión.")
+    motivo_revision: str | None = Field(
+        default=None,
+        description="Por qué tiene ese estado de revisión. `lectura_deficiente` si la cita sale de una página mal leída.",
+    )
+    lectura_deficiente: bool = Field(
+        default=False,
+        description="Solo para administración: sale de una página con «Lectura deficiente» al extraerlo.",
+    )
     decidido_por: UUID | None = Field(
         default=None, description="Solo para administración: la cuenta que confirmó o descartó el requisito."
     )
@@ -49,6 +56,7 @@ class Requisito(BaseModel):
             fragmento_citado=requisito.fragmento_citado,
             estado_revision=requisito.estado_revision,
             motivo_revision=requisito.motivo_revision,
+            lectura_deficiente=requisito.lectura_deficiente,
             decidido_por=requisito.decidido_por,
             decidido_en=requisito.decidido_en,
             motivo_descarte=requisito.motivo_descarte,

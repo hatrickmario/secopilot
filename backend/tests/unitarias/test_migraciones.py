@@ -385,3 +385,13 @@ def test_descomprimir_zip_anade_columnas_nulas_o_con_valor_y_los_rechazos_caen_c
     for borrado in ("vinculos_fijados", "vinculos"):
         assert bajar.index(f"DELETE FROM {borrado} WHERE") < bajar.index("DELETE FROM documentos")  # noqa: S608
     assert bajar.index("DELETE FROM documentos") < bajar.index("DROP TABLE rechazos_zip")
+
+
+def test_la_calidad_de_lectura_anade_columnas_que_no_piden_nada_a_las_filas_que_hay() -> None:
+    subir = _ddl("0017:0018")
+    bajar = _ddl("0018:0017", bajar=True)
+
+    assert re.search(r"ALTER TABLE lecturas ADD COLUMN calidades JSON\b(?! NOT NULL)", subir)
+    assert re.search(r"ALTER TABLE requisitos ADD COLUMN lectura_deficiente BOOL NOT NULL DEFAULT false", subir)
+    assert "ALTER TABLE lecturas DROP COLUMN calidades" in bajar
+    assert "ALTER TABLE requisitos DROP COLUMN lectura_deficiente" in bajar

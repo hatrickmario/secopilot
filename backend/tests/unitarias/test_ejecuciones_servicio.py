@@ -192,6 +192,7 @@ def test_los_parametros_del_registro_llevan_los_hashes_y_los_umbrales(contenedor
     assert parametros["hash_precios"] == contenedor.huella_precios
     assert parametros["umbrales"]["intentos_max"] == contenedor.umbrales.intentos_max
     assert parametros["umbrales"]["modelo_timeout_s"] == contenedor.umbrales.modelo_timeout_s
+    assert parametros["umbrales"]["calidad_lectura_umbral"] == contenedor.umbrales.calidad_lectura_umbral
 
 
 def test_la_ejecucion_termina_al_cerrar_el_ultimo_trabajo(contenedor: Contenedor) -> None:

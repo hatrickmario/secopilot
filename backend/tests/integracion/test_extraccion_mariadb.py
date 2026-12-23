@@ -200,3 +200,19 @@ def test_elementos_y_total_salen_de_la_misma_consulta_en_todas_las_paginas(
     contenedor.documentos.eliminar(documentos[0], licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
 
     assert sorted(recorrer(4)) == sorted((d, nombres[d]) for d in documentos[1:] for _ in range(2))
+
+
+def test_la_marca_de_lectura_deficiente_se_guarda_y_la_validacion_no_llama_al_modelo(
+    fabrica_cola: sessionmaker[Session],
+) -> None:
+    # Una sola respuesta: si la validación llamara al modelo, el motivo sería «validación fallida».
+    contenedor = _contenedor(fabrica_cola, _salida(LINEA), validar=True)
+    licitacion_id = _licitacion(contenedor)
+    _adjuntar(contenedor, licitacion_id, ("SINT-a.pdf", pliego_sint(1, f"{LINEA}\nxz qk zzt xz qk zzt xz qk zzt")))
+
+    drenar(contenedor)
+
+    ((con_documento,), _) = contenedor.requisitos.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=10)
+    requisito = con_documento.requisito
+    assert requisito.lectura_deficiente is True
+    assert (requisito.estado_revision, requisito.motivo_revision) == ("pendiente_revision", "lectura_deficiente")

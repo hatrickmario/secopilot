@@ -66,6 +66,8 @@ class Requisito:
     fragmento_citado: str
     estado_revision: EstadoRevision | None = None
     motivo_revision: str | None = None
+    # Sale de una página con «Lectura deficiente» al extraerlo (FR-05): no lo valida el agente.
+    lectura_deficiente: bool = False
     # La decisión de administración, si la hay (`Decision`).
     decidido_por: UUID | None = None
     decidido_en: datetime | None = None
@@ -122,8 +124,8 @@ def esta_pendiente(requisito: Requisito) -> bool:
 
 
 def para_empresa(requisito: Requisito) -> Requisito:
-    """El requisito sin lo que es interno de administración: quién decidió y los motivos."""
-    return replace(requisito, motivo_revision=None, decidido_por=None, motivo_descarte=None)
+    """El requisito sin lo que es interno de administración: quién decidió, los motivos y la marca de lectura."""
+    return replace(requisito, motivo_revision=None, lectura_deficiente=False, decidido_por=None, motivo_descarte=None)
 
 
 @dataclass(frozen=True)

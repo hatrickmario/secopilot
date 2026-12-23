@@ -1,14 +1,14 @@
 ## 1. Tareas
 
-- [ ] 1.1 `dominio/calidad.py` con la tabla de casos del `design.md` (100 % de ramas)
-- [ ] 1.2 `calidad_lectura_umbral: 0.80` en `prompts/umbrales.yaml` y en `Umbrales`
-- [ ] 1.3 La etapa `lectura` calcula la calidad por página en los dos orígenes; migración de la columna en `lecturas`
-- [ ] 1.4 `Documento.calidad`, `calidades` y `paginas_lectura_deficiente`; `Requisito.lectura_deficiente` (migración
+- [x] 1.1 `dominio/calidad.py` con la tabla de casos del `design.md` (100 % de ramas)
+- [x] 1.2 `calidad_lectura_umbral: 0.80` en `prompts/umbrales.yaml` y en `Umbrales`
+- [x] 1.3 La etapa `lectura` calcula la calidad por página en los dos orígenes; migración de la columna en `lecturas`
+- [x] 1.4 `Documento.calidad`, `calidades` y `paginas_lectura_deficiente`; `Requisito.lectura_deficiente` (migración
   en `requisitos`); regenerar `backend/openapi.json`
-- [ ] 1.5 Extracción: marcar `lectura_deficiente`; validación: no llamar al modelo y dejar `pendiente_revision` con
+- [x] 1.5 Extracción: marcar `lectura_deficiente`; validación: no llamar al modelo y dejar `pendiente_revision` con
   motivo `lectura_deficiente`
-- [ ] 1.6 Fábrica `paginas_degradadas` y `TEXTO_CALIDAD_MEDIA` en `backend/tests/fabricas/pdf.py`
-- [ ] 1.7 Rutina `S2-04c-calidad` en `harness/comprobaciones_locales.py`: espera al final de la `lectura` (no a la
+- [x] 1.6 Fábrica `paginas_degradadas` y `TEXTO_CALIDAD_MEDIA` en `backend/tests/fabricas/pdf.py`
+- [x] 1.7 Rutina `S2-04c-calidad` en `harness/comprobaciones_locales.py`: espera al final de la `lectura` (no a la
   extracción) y da la calidad por página (mínimo, mediana y páginas bajo el umbral) del pliego definitivo y, desde
   S2-04, de `FIJACION DE INDICADORES.pdf` de CO1.NTC.10633812; solo valores agregados
 - [ ] 1.8 PR con `## Evaluación local`: fila `S2-04c-calidad` y `S1-06-extraccion` sin regresión
@@ -55,4 +55,16 @@ Integración (G2, dev): la calidad se guarda y se lee en MariaDB. Comprobación 
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- A una empresa, `Requisito.lectura_deficiente` le llega como `false` (mantiene el tipo `bool`) y `motivo_revision`,
+  como `null`. El design solo dice que se oculta.
+- Antes de contar, el texto se normaliza a NFC y las ligaduras de fuente (U+FB00 a U+FB06) se separan en sus letras,
+  para que una tilde combinada o una `fi` ligada no cuenten como ilegibles.
+- `docs/adr/ADR-008-backend-api.md` (rutas de §3.5 y umbrales de §3.12) documenta los campos y el umbral nuevos; no está en el Contact set
+  (S2-plan §4.11).
+- `dominio/calidad.py` añade `paginas_deficientes(calidades, umbral)`, que usan el contrato y la extracción.
+- `Documento.desde_dominio` exige `umbral_calidad` por nombre; cambian sus llamadas en `api/` (`documentos`,
+  `repositorio` y `postulaciones`), que no están en el Contact set.
+- `Documento.calidades` se guarda en la columna `lecturas.calidades` y la marca del requisito en
+  `requisitos.lectura_deficiente` (migración `0018`).
+- La rutina `S2-04c-calidad` procesa desde ya los dos archivos de su fila: antes de S2-04 las páginas escaneadas de
+  `FIJACION DE INDICADORES.pdf` salen sin calidad.

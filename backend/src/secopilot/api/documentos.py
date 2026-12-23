@@ -159,7 +159,10 @@ async def adjuntar_documentos(
     except LicitacionPublicada:
         raise licitacion_publicada() from None
     return ResultadoSubida(
-        guardados=[Documento.desde_dominio(x.documento, x.estado) for x in resultado.guardados],
+        guardados=[
+            Documento.desde_dominio(x.documento, x.estado, umbral_calidad=contenedor.umbrales.calidad_lectura_umbral)
+            for x in resultado.guardados
+        ],
         rechazados=[Rechazado(nombre=x.nombre, causa=x.causa) for x in resultado.rechazados],
     )
 
@@ -189,6 +192,7 @@ def listar(
             x.requisitos_descartados,
             x.paginas_sin_extraer,
             x.rechazados,
+            umbral_calidad=contenedor.umbrales.calidad_lectura_umbral,
         )
         for x in documentos
     ]

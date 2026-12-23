@@ -5,7 +5,8 @@ Las pruebas usan `tmp_path` con un PDF `SINT-` y la API en memoria; nunca la car
 
 import time
 from collections.abc import Callable
-from datetime import date
+from dataclasses import replace
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -15,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from secopilot.api.app import crear_app
+from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
 from secopilot.harness import comprobaciones_locales as modulo
 from secopilot.harness.comprobaciones_locales import (
     ComprobacionFallida,
@@ -28,9 +30,10 @@ from secopilot.harness.comprobaciones_locales import (
 from secopilot.ia.modelo import ClienteSimulado, ClienteValidado, FalloModelo, PeticionModelo, RespuestaModelo
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.trabajos.worker import drenar
-from tests.fabricas.pdf import pliego_sint
+from tests.fabricas.pdf import pdf_ilegible, pliego_sint
 from tests.fabricas.zip import zip_corrupto, zip_sint
 from tests.rutas import RAIZ
+from tests.unitarias.publicar import publicar_en_almacen
 
 CODIGO = "CO1.NTC.10633812"
 RELATIVO = f"{CODIGO}/1-Pliegos/SINT-pliego.pdf"
@@ -762,3 +765,158 @@ def test_un_zip_ilegible_es_un_fallo_de_la_fila(
     (resultado,) = comprobar([fila], Contexto(tmp_path, ENTORNO, _fabrica_cliente(contenedor)))
 
     assert (resultado.estado, resultado.detalle) == ("falla", "el ZIP quedó error_lectura: lectura:zip_ilegible")
+
+
+ESCANEADO = f"{CODIGO}/1-Pliegos/SINT-escaneado.pdf"
+FILA_CALIDAD = (
+    f"| S2-04c-calidad | S2-04c | administración | El pliego de S1-04-sha y, desde S2-04, `{ESCANEADO}` "
+    "| Esperar la lectura | - |\n"
+)
+
+
+def _comprobar_calidad(contenedor: Contenedor, raiz: Path, contexto: Contexto | None = None) -> modulo.Resultado:
+    contexto = contexto or Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor))
+    return comprobar(leer_filas(TABLA + FILA_CALIDAD), contexto)[-1]
+
+
+@pytest.fixture
+def raiz_calidad(raiz: Path) -> Path:
+    (raiz / RELATIVO).write_bytes(pliego_sint(3, "SINT comprobacion", paginas_degradadas=[2]))
+    (raiz / ESCANEADO).write_bytes(pliego_sint(1, paginas_sin_texto=[1]))
+    return raiz
+
+
+def test_la_rutina_de_calidad_informa_por_documento_sin_esperar_la_extraccion(
+    raiz_calidad: Path, worker: Callable[[Contenedor], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contenedor = _con_modelo([])  # sin respuestas: la rutina no necesita la extracción
+    monkeypatch.setattr(time, "sleep", lambda _: drenar(contenedor, etapas={"lectura"}))
+
+    resultado = _comprobar_calidad(contenedor, raiz_calidad)
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert resultado.detalle == (
+        "SINT-pliego.pdf: 3 páginas; calidad mínima 0.304, mediana 1.000; bajo el umbral: p. 2. "
+        "SINT-escaneado.pdf: 1 páginas; sin calidad en ninguna página"
+    )
+    assert "comprobacion" not in resultado.detalle
+
+
+def test_la_rutina_de_calidad_cuenta_las_paginas_sin_calidad_y_dice_si_ninguna_baja(
+    raiz_calidad: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    (raiz_calidad / RELATIVO).write_bytes(pliego_sint(2, "SINT comprobacion", paginas_sin_texto=[2]))
+    contenedor = _con_modelo([], frozenset({"lectura"}))
+    worker(contenedor)
+
+    resultado = _comprobar_calidad(contenedor, raiz_calidad)
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert "calidad mínima 1.000, mediana 1.000; bajo el umbral: ninguna; sin calidad: 1" in resultado.detalle
+
+
+def test_un_archivo_que_falla_no_quita_los_datos_del_otro(
+    raiz_calidad: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    (raiz_calidad / ESCANEADO).unlink()
+    contenedor = _con_modelo([], frozenset({"lectura"}))
+    worker(contenedor)
+
+    resultado = _comprobar_calidad(contenedor, raiz_calidad)
+
+    assert resultado.estado == "falla"
+    assert "bajo el umbral: p. 2" in resultado.detalle
+    assert "SINT-escaneado.pdf: el archivo de la fila no existe" in resultado.detalle
+
+
+def test_en_una_pasada_completa_el_archivo_que_ya_no_se_puede_adjuntar_no_hace_fallar_la_fila(
+    raiz_empresa: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    (raiz_empresa / ESCANEADO).write_bytes(pliego_sint(1, paginas_sin_texto=[1]))
+    contenedor = _con_pliego_valorable()
+    worker(contenedor)
+
+    resultados = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO + FILA_VALORACION + FILA_CALIDAD)
+
+    valoracion, calidad = resultados[-2:]
+    assert valoracion.estado == "ok", valoracion.detalle
+    assert calidad.estado == "ok", calidad.detalle
+    assert calidad.detalle.startswith("SINT-pliego.pdf: ")
+    assert "calidad mínima" in calidad.detalle
+    assert calidad.detalle.endswith("SINT-escaneado.pdf: la licitación está publicada y no tiene el archivo")
+
+
+def test_una_licitacion_publicada_sin_el_pliego_si_es_un_fallo(
+    raiz_calidad: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    contenedor = _con_modelo([], frozenset({"lectura"}))
+    worker(contenedor)
+    _comprobar_calidad(contenedor, raiz_calidad)
+    (licitacion,) = contenedor.licitaciones.listar(owner_id=OWNER_ADMINISTRACION)
+    assert publicar_en_almacen(contenedor, licitacion.id, datetime(2026, 12, 23, tzinfo=UTC))
+    (raiz_calidad / RELATIVO).write_bytes(pliego_sint(1, "SINT otro pliego"))
+
+    resultado = _comprobar_calidad(contenedor, raiz_calidad)
+
+    assert resultado.estado == "falla"
+    assert "SINT-pliego.pdf: la licitación está publicada y no tiene el archivo" in resultado.detalle
+
+
+def test_un_documento_que_no_se_puede_leer_es_un_fallo_con_su_causa(
+    raiz_calidad: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    (raiz_calidad / ESCANEADO).write_bytes(pdf_ilegible())
+    contenedor = _con_modelo([], frozenset({"lectura"}))
+    worker(contenedor)
+
+    resultado = _comprobar_calidad(contenedor, raiz_calidad)
+
+    assert resultado.estado == "falla"
+    assert "lectura:pdf_ilegible" in resultado.detalle
+
+
+def test_si_la_lectura_no_termina_la_rutina_de_calidad_agota_la_espera(raiz_calidad: Path) -> None:
+    contenedor = _con_modelo([])
+    contexto = Contexto(raiz_calidad, ENTORNO, _fabrica_cliente(contenedor), espera_s=0)
+
+    resultado = _comprobar_calidad(contenedor, raiz_calidad, contexto)
+
+    assert resultado.estado == "falla"
+    assert "al agotarse la espera" in resultado.detalle
+
+
+def test_una_lectura_anterior_a_la_calidad_se_dice(
+    raiz_calidad: Path, worker: Callable[[Contenedor], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contenedor = _con_modelo([], frozenset({"lectura"}))
+    worker(contenedor)
+    resumenes = contenedor.bloques.resumenes
+    monkeypatch.setattr(
+        contenedor.bloques,
+        "resumenes",
+        lambda *a, **k: {i: replace(r, calidades=None) for i, r in resumenes(*a, **k).items()},
+    )
+
+    resultado = _comprobar_calidad(contenedor, raiz_calidad)
+
+    assert resultado.estado == "falla"
+    assert "anterior a la calidad" in resultado.detalle
+
+
+def test_una_fila_de_calidad_sin_la_referencia_al_pliego_es_un_fallo(contenedor: Contenedor, raiz: Path) -> None:
+    fila = modulo.Fila("S2-04c-calidad", "S2-04c", "administración", RELATIVO, "-", "-")
+
+    (resultado,) = comprobar([fila], Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor)))
+
+    assert (resultado.estado, resultado.detalle) == (
+        "falla",
+        "la columna «Archivo» de la fila no tiene la forma esperada",
+    )
+
+
+def test_la_fila_de_calidad_de_la_tabla_real_tiene_la_forma_que_lee_la_rutina() -> None:
+    texto = (Path(__file__).resolve().parents[3] / "eval" / "comprobaciones-locales.md").read_text(encoding="utf-8")
+
+    (fila,) = [f for f in leer_filas(texto) if f.id == "S2-04c-calidad"]
+
+    assert modulo.PLIEGO_Y_OTRO.fullmatch(fila.archivo) is not None

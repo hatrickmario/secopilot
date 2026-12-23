@@ -122,6 +122,36 @@
         "title": "Bloque",
         "type": "object"
       },
+      "CalidadPagina": {
+        "description": "La calidad de lectura de una página.",
+        "properties": {
+          "calidad": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "De 0 a 1; `null` si la página no tiene texto y requiere OCR.",
+            "title": "Calidad"
+          },
+          "pagina": {
+            "description": "Número de página, desde 1.",
+            "title": "Pagina",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pagina",
+          "calidad"
+        ],
+        "title": "CalidadPagina",
+        "type": "object"
+      },
       "CategoriaRequisito": {
         "description": "De qué trata el requisito (PRD §2).",
         "enum": [
@@ -326,6 +356,33 @@
       "Documento": {
         "description": "Un documento adjuntado, con su huella y su estado de procesamiento (`en_cola` al adjuntar).",
         "properties": {
+          "calidad": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La calidad de lectura de su peor página, de 0 a 1; `null` sin leer o si ninguna tiene calidad.",
+            "title": "Calidad"
+          },
+          "calidades": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CalidadPagina"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Una por página leída, en orden; `null` sin leer.",
+            "title": "Calidades"
+          },
           "causa_fallo": {
             "anyOf": [
               {
@@ -390,6 +447,21 @@
             ],
             "description": "Páginas del PDF; `null` mientras no se ha leído.",
             "title": "Paginas"
+          },
+          "paginas_lectura_deficiente": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Números de página con «Lectura deficiente»: calidad bajo `calidad_lectura_umbral`. Vacía si ninguna; `null` sin leer.",
+            "title": "Paginas Lectura Deficiente"
           },
           "paginas_requieren_ocr": {
             "anyOf": [
@@ -513,6 +585,33 @@
       "DocumentoEvidencia": {
         "description": "Un documento asociado al requisito; `existente` si ya estaba en el repositorio.",
         "properties": {
+          "calidad": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La calidad de lectura de su peor página, de 0 a 1; `null` sin leer o si ninguna tiene calidad.",
+            "title": "Calidad"
+          },
+          "calidades": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CalidadPagina"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Una por página leída, en orden; `null` sin leer.",
+            "title": "Calidades"
+          },
           "causa_fallo": {
             "anyOf": [
               {
@@ -581,6 +680,21 @@
             ],
             "description": "Páginas del PDF; `null` mientras no se ha leído.",
             "title": "Paginas"
+          },
+          "paginas_lectura_deficiente": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Números de página con «Lectura deficiente»: calidad bajo `calidad_lectura_umbral`. Vacía si ninguna; `null` sin leer.",
+            "title": "Paginas Lectura Deficiente"
           },
           "paginas_requieren_ocr": {
             "anyOf": [
@@ -1792,6 +1906,12 @@
             "title": "Id",
             "type": "string"
           },
+          "lectura_deficiente": {
+            "default": false,
+            "description": "Solo para administración: sale de una página con «Lectura deficiente» al extraerlo.",
+            "title": "Lectura Deficiente",
+            "type": "boolean"
+          },
           "motivo_descarte": {
             "anyOf": [
               {
@@ -1813,7 +1933,7 @@
                 "type": "null"
               }
             ],
-            "description": "Por qué tiene ese estado de revisión.",
+            "description": "Por qué tiene ese estado de revisión. `lectura_deficiente` si la cita sale de una página mal leída.",
             "title": "Motivo Revision"
           },
           "pagina": {

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from secopilot.dominio.bloques import Bloque as BloqueDominio
 from secopilot.dominio.bloques import ResumenLectura, TipoBloque
+from secopilot.dominio.calidad import calidad_documento, paginas_deficientes
 from secopilot.dominio.documentos import Causa, DocumentoEmpresa, TipoContenido
 from secopilot.dominio.documentos import Documento as DocumentoDominio
 from secopilot.dominio.documentos import RechazadoZip as RechazadoZipDominio
@@ -26,6 +27,15 @@ class RechazadoZip(BaseModel):
         return cls(ruta_interna=rechazo.ruta_interna, causa=rechazo.causa, existente_id=rechazo.existente_id)
 
 
+class CalidadPagina(BaseModel):
+    """La calidad de lectura de una página."""
+
+    pagina: int = Field(description="Número de página, desde 1.")
+    calidad: float | None = Field(
+        ge=0, le=1, description="De 0 a 1; `null` si la página no tiene texto y requiere OCR."
+    )
+
+
 class Documento(BaseModel):
     """Un documento adjuntado, con su huella y su estado de procesamiento (`en_cola` al adjuntar)."""
 
@@ -39,6 +49,18 @@ class Documento(BaseModel):
         default=None,
         description="Números de página (desde 1) sin texto, que necesitan OCR; `null` sin leer. Sus únicos bloques "
         "posibles son los de tipo `marca_agua`.",
+    )
+    calidad: float | None = Field(
+        default=None,
+        description="La calidad de lectura de su peor página, de 0 a 1; `null` sin leer o si ninguna tiene calidad.",
+    )
+    calidades: list[CalidadPagina] | None = Field(
+        default=None, description="Una por página leída, en orden; `null` sin leer."
+    )
+    paginas_lectura_deficiente: list[int] | None = Field(
+        default=None,
+        description="Números de página con «Lectura deficiente»: calidad bajo `calidad_lectura_umbral`. Vacía si "
+        "ninguna; `null` sin leer.",
     )
     fragmentos: int | None = Field(
         default=None,
@@ -84,7 +106,11 @@ class Documento(BaseModel):
         requisitos_descartados: int | None = None,
         paginas_sin_extraer: tuple[int, ...] | None = None,
         rechazados: tuple[RechazadoZipDominio, ...] | None = None,
+        *,
+        umbral_calidad: float,
     ) -> "Documento":
+        """`umbral_calidad` es el vigente: la marca de «Lectura deficiente» se deriva al responder, no se guarda."""
+        calidades = lectura.calidades if lectura is not None else None
         return cls(
             id=documento.id,
             nombre=documento.nombre,
@@ -93,6 +119,13 @@ class Documento(BaseModel):
             estado=estado,
             paginas=lectura.paginas if lectura is not None else None,
             paginas_requieren_ocr=list(lectura.paginas_requieren_ocr) if lectura is not None else None,
+            calidad=calidad_documento(calidades) if calidades is not None else None,
+            calidades=[CalidadPagina(pagina=n, calidad=c) for n, c in enumerate(calidades, start=1)]
+            if calidades is not None
+            else None,
+            paginas_lectura_deficiente=paginas_deficientes(calidades, umbral_calidad)
+            if calidades is not None
+            else None,
             fragmentos=lectura.fragmentos if lectura is not None else None,
             causa_fallo=causa_fallo,
             requisitos_descartados=requisitos_descartados,

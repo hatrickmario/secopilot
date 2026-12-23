@@ -34,11 +34,16 @@ class Bloque:
 
 @dataclass(frozen=True)
 class ResumenLectura:
-    """Lo que se sabe de un documento leído: sus páginas, las que no tenían texto aparte de una marca de agua (requieren OCR) y sus fragmentos."""
+    """Lo que se sabe de un documento leído: páginas, las que requieren OCR, fragmentos y calidad de cada página.
+
+    Requiere OCR la página sin texto aparte de una marca de agua.
+    """
 
     paginas: int
     paginas_requieren_ocr: tuple[int, ...]
     fragmentos: int | None = None  # los que dejó `indexacion`; `None` mientras el documento no se ha indexado
+    # Una por página y en orden (`dominio.calidad`); `None` en las lecturas anteriores a la calidad.
+    calidades: tuple[float | None, ...] | None = None
 
 
 @dataclass(frozen=True)

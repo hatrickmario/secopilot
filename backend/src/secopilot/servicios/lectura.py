@@ -4,10 +4,12 @@ La etapa no escribe nada: devuelve el `ResultadoLectura` y `cerrar` lo guarda en
 de reclamo, así que un trabajo reencolado por latido vencido no deja bloques (ADR-008 §3.7).
 """
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO, Bloque, ResultadoLectura, ResumenLectura, TipoBloque
+from secopilot.dominio.calidad import calidad_unidad
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.documentos import (
     Documento,
@@ -18,6 +20,7 @@ from secopilot.dominio.documentos import (
 )
 from secopilot.dominio.trabajos import Ambito, Trabajo
 from secopilot.dominio.zip import ResultadoExpansion
+from secopilot.lectores.pdf import Bloque as BloqueLeido
 from secopilot.lectores.pdf import LecturaFallida, leer_pdf
 from secopilot.servicios.etapas import EtapaFallida
 from secopilot.servicios.zip import expandir_documento
@@ -47,6 +50,11 @@ def _documento_y_original(contenedor: "Contenedor", trabajo: Trabajo) -> tuple[D
     if trozos is None:
         raise DocumentoSinOriginal(str(documento_id))
     return documento, b"".join(trozos)
+
+
+def calidad_de_pagina(bloques: Sequence[BloqueLeido]) -> float | None:
+    """La calidad del texto de la página, sin sus marcas de agua (EBI-140); `None` si no le queda texto."""
+    return calidad_unidad("\n".join(b.texto for b in bloques if b.tipo != TipoBloque.marca_agua))
 
 
 def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectura:
@@ -80,7 +88,9 @@ def _leer_original(trabajo: Trabajo, original: bytes) -> ResultadoLectura:
         owner_id=propietario,
         ambito_id=ambito_id,
         documento_id=documento_id,
-        resumen=ResumenLectura(len(lectura.paginas), sin_texto),
+        resumen=ResumenLectura(
+            len(lectura.paginas), sin_texto, calidades=tuple(calidad_de_pagina(p.bloques) for p in lectura.paginas)
+        ),
         bloques=bloques,
     )
 

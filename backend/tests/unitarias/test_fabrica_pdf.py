@@ -2,10 +2,13 @@
 
 import hashlib
 import re
+from io import BytesIO
 
+import pdfplumber
 import pytest
 
-from tests.fabricas.pdf import pliego_sint
+from secopilot.dominio.calidad import calidad_unidad
+from tests.fabricas.pdf import LINEA_DEGRADADA, TEXTO_CALIDAD_MEDIA, pliego_sint
 
 
 def test_empieza_como_un_pdf() -> None:
@@ -139,6 +142,40 @@ def test_el_pliego_de_s1_lleva_cada_texto_en_su_pagina() -> None:
     assert normalizar(fabrica.REQUISITO_EXPERIENCIA_S1_11) in paginas[1]
     assert normalizar(fabrica.MENCION_NO_EXIGIDA) in paginas[1]
     assert paginas[2] == normalizar(fabrica.REQUISITO_SEMBRADO_S1_07)
+
+
+def test_una_pagina_degradada_lleva_glifos_sin_texto_en_la_mayoria_y_una_linea_legible() -> None:
+    contenido = pliego_sint(2, "SINT texto propio", paginas_degradadas=[2])
+
+    with pdfplumber.open(BytesIO(contenido)) as documento:
+        limpia, degradada = [p.extract_text() for p in documento.pages]
+    palabras = degradada.split()
+    assert "(cid:" not in limpia
+    assert sum(p.startswith("(cid:") for p in palabras) >= 0.6 * len(palabras)
+    legibles = [x for x in degradada.splitlines() if "(cid:" not in x and not x.startswith("Pagina ")]
+    assert legibles == [LINEA_DEGRADADA]
+    assert "SINT texto propio" not in degradada
+
+
+@pytest.mark.parametrize("degradadas", [[0], [3], [1]], ids=["cero", "fuera", "sin-texto"])
+def test_una_pagina_degradada_tiene_que_ser_una_pagina_con_texto(degradadas: list[int]) -> None:
+    with pytest.raises(ValueError, match="degradada"):
+        pliego_sint(2, paginas_sin_texto=[1], paginas_degradadas=degradadas)
+
+
+def test_la_tabla_no_va_en_una_pagina_degradada() -> None:
+    contenido = pliego_sint(2, tabla=[["SINT a", "SINT b"]], paginas_degradadas=[1])
+
+    with pdfplumber.open(BytesIO(contenido)) as documento:
+        assert [len(p.extract_tables()) for p in documento.pages] == [0, 1]
+
+
+def test_el_texto_de_calidad_media_queda_entre_los_dos_umbrales() -> None:
+    with pdfplumber.open(BytesIO(pliego_sint(1, TEXTO_CALIDAD_MEDIA))) as documento:
+        calidad = calidad_unidad(documento.pages[0].extract_text())
+
+    assert calidad is not None
+    assert 0.80 <= calidad < 0.90
 
 
 def test_la_marca_de_agua_y_la_inclinacion_cambian_el_pdf_y_sin_ellas_no() -> None:

@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     ColumnElement,
     ForeignKey,
     Index,
@@ -18,6 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     delete,
+    false,
     func,
     insert,
     select,
@@ -92,6 +94,7 @@ class RequisitoFila(Base):
     huella: Mapped[str] = mapped_column(String(64))
     fragmento_citado: Mapped[str] = mapped_column(TEXTO_LARGO)
     motivo_revision: Mapped[str | None] = mapped_column(TEXTO_LARGO)
+    lectura_deficiente: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
 class DecisionFila(Base):
@@ -164,6 +167,7 @@ def a_requisito(fila: RequisitoFila) -> Requisito:
         fragmento_citado=fila.fragmento_citado,
         estado_revision=EstadoRevision(fila.estado_revision) if fila.estado_revision is not None else None,
         motivo_revision=fila.motivo_revision,
+        lectura_deficiente=bool(fila.lectura_deficiente),
     )
 
 
@@ -186,6 +190,7 @@ def valores_de_requisitos(resultado: ResultadoExtraccion) -> list[dict[str, obje
             "huella": r.huella,
             "fragmento_citado": r.fragmento_citado,
             "motivo_revision": r.motivo_revision,
+            "lectura_deficiente": r.lectura_deficiente,
         }
         for orden, r in enumerate(resultado.requisitos)
     ]

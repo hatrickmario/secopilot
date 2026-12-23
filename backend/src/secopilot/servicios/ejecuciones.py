@@ -22,6 +22,7 @@ UMBRALES_DE_EJECUCION = frozenset(
         "modelo_timeout_s",
         "latido_intervalo_s",
         "latido_vencimiento_s",
+        "calidad_lectura_umbral",
     }
 )
 
