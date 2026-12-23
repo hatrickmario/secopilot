@@ -1,0 +1,69 @@
+# S2 · Estado del sprint
+
+Objetivo: cualquier proceso del dataset entra completo en el borrador: ZIP, todos los formatos, páginas escaneadas,
+proyecto y definitivo, adendas cargadas al crear y la ficha completa de SECOP II (`S2-plan.md`).
+Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) el 26-dic.
+Estado: planning en revisión.
+Actualizado: 2026-12-19, por Fabián con la sesión del planning (Claude Code). Fuente de verdad: Linear y GitHub; si
+este archivo no coincide con ellos, mandan ellos y se corrige aquí.
+Próxima acción: HITL-1 del PR de planning. Lo revisa MJ, pone `hitl-approved` y lo fusiona. Después, Fabián saca
+EBI-153 y EBI-154 de *Triage* (HITL-2) y MJ lanza `/sprint-run 2`.
+
+## Historias
+
+Run: lo lanza MJ (P8 de `S2-plan.md`); revisa y aprueba los PR con `hitl-approved` Fabián. `make grabar` lo lanza
+la sesión del run, con la autorización de MJ, solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
+
+| Lote | Orden | Historia | Change | Pts | Estado | PR | Bloqueo o paso humano |
+|---|---|---|---|---|---|---|---|
+| 1 | 1 | EBI-147 · Unificar la subida | `unificar-subida` | 3 | todo | — | — |
+| 1 | 2 | EBI-141 · Publicación atómica | `publicacion-atomica` | 5 | todo | — | — |
+| 1 | 3 | EBI-145 · Valoración con la extracción real | `valoracion-extraccion-real` | 2 | todo | — | `make grabar` (agente); HITL-3 de la grabación |
+| 1 | 4 | EBI-142 · Quitar una evidencia ilegible | `quitar-evidencia` | 3 | todo | — | — |
+| 1 | 5 | EBI-146 · Prueba «página rechazada» | `extraer-requisitos` | 1 | todo | — | Historia de solo pruebas (P22) |
+| 1 | 6 | EBI-149 · Pruebas pendientes de S1 | `pruebas-pendientes-s1` | 3 | todo | — | Aceptación de solo pruebas (P22); rojo en unitarias |
+| 1 | 7 | EBI-150 · Limpieza de salud | `limpieza-salud` | 1 | todo | — | Historia de solo pruebas (P22) |
+| 1 | 8 | S2-07 · EBI-81 · Corregir la ficha | `corregir-ficha` | 3 | todo | — | — |
+| 1 | 9 | S2-02 · EBI-46 · Descomprimir ZIP | `descomprimir-zip` | 8 | todo | — | Fila `S2-02-zip` |
+| 1 | 10 | EBI-140 · Marcas de agua | `marcas-de-agua` | 5 | todo | — | HITL-4 |
+| 1 | 11 | S2-04c · EBI-155 · Calidad de lectura | `calidad-lectura` | 5 | todo | — | HITL-4; fila `S2-04c-calidad` |
+| 1 | 12 | S2-03 · EBI-47 · DOCX, XLSX y HTML | `leer-docx-xlsx-html` | 8 | todo | — | HITL-4; fila `S2-03-formatos` |
+| 1 | 13 | S2-04 · EBI-48 · OCR en segundo plano | `ocr-segundo-plano` | 8 | todo | — | HITL-4; `make ocr` y fila `S2-04-ocr` |
+| 1 | 14 | EBI-135 · Normalizar tablas | `normalizar-tablas` | 8 | todo | — | HITL-4; `make grabar` (agente) |
+| 1 | 15 | S2-05 · EBI-78 · Clasificar documentos | `clasificar-documentos` | 8 | todo | — | HITL-4; `make grabar` (agente); fila `S2-05-clasificacion` |
+| 1 | 16 | S2-06 · EBI-79 · Precedencia y avisos | `precedencia-documentos` | 5 | todo | — | — |
+| 1 | 17 | S2-08 · EBI-84 · Agregar, retirar, reemplazar y reintentar | `operar-documentos` | 8 | todo | — | — |
+| 1 | 18 | S2-08b · EBI-156 · Reextraer | `reextraer-documento` | 5 | todo | — | — |
+| 2 | 1 | EBI-153 · Formulario de «Descartar» | `formulario-descartar` | 2 | todo | — | Sale de *Triage* (Fabián) |
+| 2 | 2 | EBI-154 · Tabla con más de 200 requisitos | `tabla-requisitos-completa` | 3 | todo | — | Sale de *Triage* (Fabián) |
+| 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | todo | — | Empieza con S2-08b fusionada |
+| 3 | 1 | S2-10 · EBI-102 · Harness: precedencia y OCR | `harness-precedencia` | 5 | todo | — | Empieza con S2-06 fusionada; `make eval CONJUNTO=dev` espera a S2-11 |
+
+Fuera del run:
+
+| Issue | Qué es | Estado | Quién |
+|---|---|---|---|
+| S2-11 · EBI-103 | Guía de anotación v1 y CO1.NTC.10633812 anotado (6 h) | todo | Fabián, en paralelo con el run |
+| S2-12 · EBI-104 | Close del sprint, el 26-dic | todo | Los dos ingenieros |
+| EBI-148 | Hallazgos de extracción y validación (HITL-4) | Pasa al Sprint 3 (P1), con EBI-136 | — |
+
+## Decisiones de los ingenieros
+
+Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
+
+## Pendiente de decidir
+
+- Replanificar los Sprints 3 a 8 con las horas reales de S1 y S2: en el close de S2 (P0).
+- R6 (gold set de 4 procesos): se puede decidir en el close de S2 (P5).
+
+## Pendiente para el close
+
+- Aplicar las `## Desviaciones` de cada `tasks.md` a su `design.md` y specs (L3).
+- Recalibrar `calidad_lectura_umbral` con la fila `S2-04c-calidad` (P3).
+- Archivar `extraer-requisitos` cuando EBI-146 esté fusionada.
+
+## Lecciones del run
+
+Se vuelcan en `S2-lessons.md` al cerrar cada lote (L7).
+
+- Ninguna todavía.

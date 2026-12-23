@@ -11,6 +11,17 @@
 - [x] 1.8 Páginas rechazadas (EBI-138, hallazgo 10 del Sprint 1): se guardan las páginas que respondieron y las que el
   modelo rechaza quedan en `Documento.paginas_sin_extraer`. Cambia la respuesta 6 del design, que hacía fallar el
   documento entero; los demás fallos siguen siendo atómicos
+- [ ] 1.9 Prueba de aceptación del escenario «Página rechazada por el modelo» ([EBI-146](https://linear.app/ebis-lab/issue/EBI-146),
+  Sprint 2). Historia de solo pruebas (`backlog/sprints/S2-plan.md` P22, §4.10): EBI-138 (#85) ya implementó el
+  comportamiento, así que la prueba pasa en verde y el commit `Role: tester` lleva `Red-Evidence: no aplica: …` con esa
+  justificación. Respuestas de la lectura en frío (19-dic):
+  - El rechazo no lo da `ClienteSimulado` (solo devuelve texto): el tester define en el archivo de aceptación una
+    subclase que lanza `FalloModelo("rechazo")` en la página elegida, envuelta en `ClienteValidado`, como
+    `_SimuladoQueRechaza` de `tests/unitarias/test_extraccion_servicio.py`.
+  - La prueba afirma `paginas_sin_extraer == [n]`, que están los requisitos de las demás páginas y que el estado del
+    documento es `procesado`, no `extraccion_fallida`.
+  - Esta casilla la marca la sesión del run en un commit `Role: dev` que solo toca este `tasks.md`.
+  Con la prueba fusionada, el change se archiva en el close de S2
 
 ## 2. Lista de pruebas
 
@@ -22,6 +33,8 @@ extracción) o `@pytest.mark.fr("FR-08")` (los de cita) y `@pytest.mark.scenario
 - `extraer-requisitos:cita-no-verificada` → FR-08; `ClienteSimulado`
 - `extraer-requisitos:salida-mal-formada-persistente` → FR-07; `ClienteSimulado`
 - `extraer-requisitos:tipo-o-categoria-fuera-del-esquema` → FR-07; `ClienteSimulado`
+- `extraer-requisitos:pagina-rechazada-por-el-modelo` → FR-07; `ClienteSimulado` (EBI-146): se guardan los requisitos
+  de las demás páginas y `Documento.paginas_sin_extraer` trae la rechazada
 
 Integración (G2, del dev): la etapa `extraccion` en la cola real con `ClienteReproductor`.
 
