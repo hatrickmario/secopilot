@@ -128,7 +128,7 @@ def test_la_lectura_de_un_pdf_se_guarda_y_se_lee_con_el_mismo_contenido(fabrica_
     assert [(b.pagina, b.orden) for b in bloques] == sorted((b.pagina, b.orden) for b in bloques)
     (documento,) = listar_documentos(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
     assert documento.estado is EstadoDocumento.procesado
-    assert documento.lectura == ResumenLectura(3, (2,))
+    assert documento.lectura == ResumenLectura(3, (2,), calidades=(1.0, None, 1.0))
 
 
 def test_un_pdf_ilegible_deja_error_lectura_con_su_causa_y_los_demas_se_leen(

@@ -51,6 +51,7 @@ class LecturaFila(Base):
     ambito_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
     paginas: Mapped[int] = mapped_column(Integer)
     paginas_requieren_ocr: Mapped[list[int]] = mapped_column(JSON)
+    calidades: Mapped[list[float | None] | None] = mapped_column(JSON(none_as_null=True))  # una por página
     fragmentos: Mapped[int | None] = mapped_column(Integer)  # los de `indexacion`; nulo mientras no se indexa
 
 
@@ -91,7 +92,8 @@ def a_bloque(fila: BloqueFila) -> Bloque:
 
 
 def a_resumen(fila: LecturaFila) -> ResumenLectura:
-    return ResumenLectura(fila.paginas, tuple(fila.paginas_requieren_ocr), fila.fragmentos)
+    calidades = None if fila.calidades is None else tuple(fila.calidades)
+    return ResumenLectura(fila.paginas, tuple(fila.paginas_requieren_ocr), fila.fragmentos, calidades)
 
 
 def valores_de_bloques(resultado: ResultadoLectura) -> list[dict[str, object]]:
@@ -136,6 +138,7 @@ def escribir_lectura(sesion: Session, resultado: ResultadoLectura) -> None:
             ambito_id=resultado.ambito_id,
             paginas=resultado.resumen.paginas,
             paginas_requieren_ocr=list(resultado.resumen.paginas_requieren_ocr),
+            calidades=None if resultado.resumen.calidades is None else list(resultado.resumen.calidades),
         )
     )
     filas = valores_de_bloques(resultado)
