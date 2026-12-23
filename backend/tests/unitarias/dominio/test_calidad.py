@@ -24,7 +24,7 @@ from secopilot.dominio.calidad import (
         ("\ufffd\ufffd válido", 0.333),
         ("a o y e u", 1.0),
         ("x z q", 0.0),
-        ("– · /", 1.0),
+        ("\u2013 · /", 1.0),
     ],
 )
 def test_tabla_de_casos_del_design(texto: str, calidad: float) -> None:
@@ -87,7 +87,7 @@ def test_un_glifo_sin_texto_pegado_a_otra_palabra_se_cuenta_aparte() -> None:
 
 
 def test_los_signos_sueltos_no_suman_ni_restan() -> None:
-    assert calidad_unidad("casa xz | $ % # ° º ª ≥ ≤ < > = + ± * _ - – — • · / : ; , . ( )") == 0.5
+    assert calidad_unidad("casa xz | $ % # ° º ª ≥ ≤ < > = + ± * _ - \u2013 \u2014 • · / : ; , . ( )") == 0.5
 
 
 @pytest.mark.parametrize(

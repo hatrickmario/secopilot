@@ -3,7 +3,7 @@
 - [x] 1.1 `dominio/calidad.py` con la tabla de casos del `design.md` (100 % de ramas)
 - [x] 1.2 `calidad_lectura_umbral: 0.80` en `prompts/umbrales.yaml` y en `Umbrales`
 - [x] 1.3 La etapa `lectura` calcula la calidad por página en los dos orígenes; migración de la columna en `lecturas`
-- [ ] 1.4 `Documento.calidad`, `calidades` y `paginas_lectura_deficiente`; `Requisito.lectura_deficiente` (migración
+- [x] 1.4 `Documento.calidad`, `calidades` y `paginas_lectura_deficiente`; `Requisito.lectura_deficiente` (migración
   en `requisitos`); regenerar `backend/openapi.json`
 - [ ] 1.5 Extracción: marcar `lectura_deficiente`; validación: no llamar al modelo y dejar `pendiente_revision` con
   motivo `lectura_deficiente`

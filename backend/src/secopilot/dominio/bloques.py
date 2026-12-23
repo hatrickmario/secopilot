@@ -33,9 +33,7 @@ class Bloque:
 
 @dataclass(frozen=True)
 class ResumenLectura:
-    """Lo que se sabe de un documento leído: sus páginas, las que no tenían texto (requieren OCR), sus fragmentos y la
-    calidad de cada página.
-    """
+    """Lo que se sabe de un documento leído: páginas, las que requieren OCR, fragmentos y calidad de cada página."""
 
     paginas: int
     paginas_requieren_ocr: tuple[int, ...]

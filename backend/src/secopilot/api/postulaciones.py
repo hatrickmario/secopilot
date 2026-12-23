@@ -228,7 +228,11 @@ async def cargar(
         guardados=[
             DocumentoEvidencia(
                 **Documento.desde_dominio(
-                    x.documento.documento, x.documento.estado, x.documento.lectura, x.documento.causa_fallo
+                    x.documento.documento,
+                    x.documento.estado,
+                    x.documento.lectura,
+                    x.documento.causa_fallo,
+                    umbral_calidad=contenedor.umbrales.calidad_lectura_umbral,
                 ).model_dump(),
                 existente=x.existente,
             )

@@ -60,7 +60,10 @@ async def cargar_documentos(
         # SHA-256, S3 y MariaDB son síncronos y pueden tardar: fuera del bucle de eventos.
         resultado = await run_in_threadpool(cargar, contenedor, archivos, owner_id=owner_id)
     return ResultadoSubida(
-        guardados=[Documento.desde_dominio(x.documento, x.estado) for x in resultado.guardados],
+        guardados=[
+            Documento.desde_dominio(x.documento, x.estado, umbral_calidad=contenedor.umbrales.calidad_lectura_umbral)
+            for x in resultado.guardados
+        ],
         rechazados=[Rechazado(nombre=x.nombre, causa=x.causa) for x in resultado.rechazados],
     )
 
@@ -78,7 +81,14 @@ def listar(
     """Los documentos de la empresa de la sesión por orden de carga, con su estado y, si ya se leyeron, sus páginas."""
     documentos = listar_documentos(contenedor, owner_id=owner_id)
     elementos = [
-        Documento.desde_dominio(x.documento, x.estado, x.lectura, x.causa_fallo, rechazados=x.rechazados)
+        Documento.desde_dominio(
+            x.documento,
+            x.estado,
+            x.lectura,
+            x.causa_fallo,
+            rechazados=x.rechazados,
+            umbral_calidad=contenedor.umbrales.calidad_lectura_umbral,
+        )
         for x in documentos
     ]
     return ListaDocumentos(elementos=elementos, total=len(elementos))

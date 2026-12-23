@@ -10,7 +10,7 @@ from collections.abc import Iterable, Sequence
 
 _GLIFO_SIN_TEXTO = re.compile(r"\(cid:\d+\)|\ufffd")  # cada uno es una palabra propia
 _SIGNOS_DE_LOS_LADOS = ".,;:()[]{}\"'«»¿?¡!"
-_NEUTROS = frozenset("-–—•·/|:;,.()%$#°ºª≥≤<>=+±*_")
+_NEUTROS = frozenset("-\u2013\u2014•·/|:;,.()%$#°ºª≥≤<>=+±*_")
 _VOCALES = frozenset("aeiouáéíóúü")
 _DE_UNA_LETRA = frozenset("aeouy")
 # Las ligaduras de algunas fuentes (`ﬁ`, `ﬂ`) son las mismas letras. No se usa NFKC: cambiaría `º` por `o`.
