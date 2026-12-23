@@ -5,7 +5,6 @@ modifica los que ya existen.
 """
 
 import importlib
-import warnings
 from collections.abc import Callable
 from typing import Any
 
@@ -20,14 +19,9 @@ EMPRESA_SINT_B = "00000000-0000-4000-8000-00000000000b"
 
 
 def _testclient() -> Any:
-    """Importa `TestClient` ignorando solo el aviso de obsolescencia que provoca FastAPI (ver `test_salud.py`)."""
-    with warnings.catch_warnings():
-        warnings.filterwarnings(
-            "ignore",
-            message=r"The opentelemetry\._logs module is deprecated",
-            category=DeprecationWarning,
-        )
-        from fastapi.testclient import TestClient
+    """Importa `TestClient` al usarlo y no en la colección."""
+    from fastapi.testclient import TestClient
+
     return TestClient
 
 
