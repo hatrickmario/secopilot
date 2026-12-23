@@ -12,10 +12,11 @@ CAUSA_DOCUMENTO_RETIRADO = "lectura:documento_retirado"
 
 
 class TipoBloque(StrEnum):
-    """Una línea de texto o una fila de tabla (valores del contrato de la API)."""
+    """Una línea de texto, una fila de tabla o el texto en diagonal de una marca de agua (valores del contrato)."""
 
     texto = "texto"
     fila_tabla = "fila_tabla"
+    marca_agua = "marca_agua"
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,10 @@ class Bloque:
 
 @dataclass(frozen=True)
 class ResumenLectura:
-    """Lo que se sabe de un documento leído: páginas, las que requieren OCR, fragmentos y calidad de cada página."""
+    """Lo que se sabe de un documento leído: páginas, las que requieren OCR, fragmentos y calidad de cada página.
+
+    Requiere OCR la página sin texto aparte de una marca de agua.
+    """
 
     paginas: int
     paginas_requieren_ocr: tuple[int, ...]

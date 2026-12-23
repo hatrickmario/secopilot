@@ -69,7 +69,7 @@
         "type": "object"
       },
       "Bloque": {
-        "description": "Un fragmento de una página con su localizador: una línea de texto o una fila de tabla.",
+        "description": "Un fragmento de una página con su localizador: una línea de texto, una fila de tabla o una marca de agua.",
         "properties": {
           "caja": {
             "description": "`[x0, top, x1, bottom]` en puntos PDF, con el origen arriba a la izquierda.",
@@ -92,7 +92,7 @@
             "type": "string"
           },
           "orden": {
-            "description": "Posición en la página, de arriba abajo y de izquierda a derecha, desde 0.",
+            "description": "Posición en la página, desde 0: de arriba abajo y de izquierda a derecha, y después las marcas de agua.",
             "title": "Orden",
             "type": "integer"
           },
@@ -475,7 +475,7 @@
                 "type": "null"
               }
             ],
-            "description": "Números de página (desde 1) sin texto, que necesitan OCR y no tienen bloques; `null` sin leer.",
+            "description": "Números de página (desde 1) sin texto, que necesitan OCR; `null` sin leer. Sus únicos bloques posibles son los de tipo `marca_agua`.",
             "title": "Paginas Requieren Ocr"
           },
           "paginas_sin_extraer": {
@@ -708,7 +708,7 @@
                 "type": "null"
               }
             ],
-            "description": "Números de página (desde 1) sin texto, que necesitan OCR y no tienen bloques; `null` sin leer.",
+            "description": "Números de página (desde 1) sin texto, que necesitan OCR; `null` sin leer. Sus únicos bloques posibles son los de tipo `marca_agua`.",
             "title": "Paginas Requieren Ocr"
           },
           "paginas_sin_extraer": {
@@ -2243,10 +2243,11 @@
         "type": "object"
       },
       "TipoBloque": {
-        "description": "Una línea de texto o una fila de tabla (valores del contrato de la API).",
+        "description": "Una línea de texto, una fila de tabla o el texto en diagonal de una marca de agua (valores del contrato).",
         "enum": [
           "texto",
-          "fila_tabla"
+          "fila_tabla",
+          "marca_agua"
         ],
         "title": "TipoBloque",
         "type": "string"

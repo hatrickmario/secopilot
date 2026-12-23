@@ -11,7 +11,7 @@ va por `cerrar` es el recuento (`ResultadoIndexacion`), junto con el estado del 
 import logging
 from typing import TYPE_CHECKING, Any
 
-from secopilot.dominio.bloques import Bloque
+from secopilot.dominio.bloques import Bloque, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.fragmentos import CAUSA_DOCUMENTO_RETIRADO, ResultadoIndexacion, trocear
 from secopilot.dominio.trabajos import Trabajo
@@ -50,7 +50,7 @@ def indexar_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoIn
     if contenedor.documentos_empresa.obtener(documento_id, owner_id=propietario) is None:
         raise EtapaFallida(CAUSA_DOCUMENTO_RETIRADO)
     fragmentos = trocear(
-        _bloques_del_documento(contenedor, trabajo, propietario),
+        [b for b in _bloques_del_documento(contenedor, trabajo, propietario) if b.tipo is not TipoBloque.marca_agua],
         tipo_propietario=trabajo.tipo_propietario,
         owner_id=propietario,
     )

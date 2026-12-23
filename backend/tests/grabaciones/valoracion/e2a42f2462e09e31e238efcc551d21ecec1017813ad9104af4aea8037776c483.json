@@ -7,7 +7,7 @@
     "mensajes": [
       {
         "rol": "user",
-        "contenido": "<requisito>\ntexto_literal: El proponente debe aportar el certificado de existencia y representación legal, en el que conste que su objeto social le permite ejecutar el objeto del contrato y que la duración de la sociedad no es inferior al plazo del contrato y un año más.\ncategoria: documental\n</requisito>\n<proceso>\nEl proponente debe aportar el certificado de existencia y representación legal,\nen el que conste que su objeto social le permite ejecutar el objeto del contrato\n</proceso>\n<evidencias>\n<evidencia id=\"E1\" pagina=\"1\">SINT-A certificado de existencia\nDesarrollo, mantenimiento y soporte de software y consultoría en tecnologías de la información\nPagina 1 de 1</evidencia>\n</evidencias>"
+        "contenido": "<requisito>\ntexto_literal: El proponente debe aportar el certificado de existencia y representación legal, en el que conste que su objeto social le permite ejecutar el objeto del contrato y que la duración de la sociedad no es inferior al plazo del contrato y un año más.\ncategoria: juridica\n</requisito>\n<proceso>\nEl proponente debe aportar el certificado de existencia y representación legal,\nen el que conste que su objeto social le permite ejecutar el objeto del contrato\n</proceso>\n<evidencias>\n<evidencia id=\"E1\" pagina=\"1\">SINT-A certificado de existencia\nDesarrollo, mantenimiento y soporte de software y consultoría en tecnologías de la información\nPagina 1 de 1</evidencia>\n</evidencias>"
       }
     ],
     "esquema": {
@@ -135,16 +135,16 @@
   },
   "respuestas": [
     {
-      "texto": "{\"estado_propuesto\":\"insuficiente\",\"explicacion\":\"El certificado E1 recoge el objeto social (desarrollo, mantenimiento y soporte de software y consultoría en TI), que puede servir para acreditar la ejecución del objeto del contrato. Sin embargo, no muestra la duración de la sociedad, que el requisito exige que no sea inferior al plazo del contrato más un año.\",\"cita_requisito\":\"que su objeto social le permite ejecutar el objeto del contrato y que la duración de la sociedad no es inferior al plazo del contrato y un año más\",\"cita_evidencia\":{\"fragmento_id\":\"E1\",\"texto\":\"Desarrollo, mantenimiento y soporte de software y consultoría en tecnologías de la información\"},\"confianza\":0.85,\"subcondiciones\":[]}",
+      "texto": "{\"estado_propuesto\":\"insuficiente\",\"explicacion\":\"El certificado E1 muestra el objeto social (desarrollo, mantenimiento y soporte de software y consultoría en TI), pero no indica la duración de la sociedad. El requisito exige también que esa duración no sea inferior al plazo del contrato más un año, y ese dato falta en las evidencias.\",\"cita_requisito\":\"que la duración de la sociedad no es inferior al plazo del contrato y un año más\",\"cita_evidencia\":{\"fragmento_id\":\"E1\",\"texto\":\"Desarrollo, mantenimiento y soporte de software y consultoría en tecnologías de la información\"},\"confianza\":0.85,\"subcondiciones\":[]}",
       "modelo": "claude-haiku-5-5",
-      "tokens_entrada": 2215,
-      "tokens_salida": 595,
+      "tokens_entrada": 2216,
+      "tokens_salida": 609,
       "tokens_cache_lectura": 0,
       "tokens_cache_creacion": 0,
-      "duracion_s": 4.367247166926973,
+      "duracion_s": 3.4550330419988313,
       "reintentos_http": 0
     }
   ],
-  "fecha": "2026-12-16T14:49:28.506872+00:00",
+  "fecha": "2026-12-23T20:05:05.163557+00:00",
   "version_sdk": "2.17.0"
 }

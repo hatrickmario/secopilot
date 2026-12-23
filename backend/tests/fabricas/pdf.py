@@ -10,16 +10,22 @@ una imagen PNG de texto rasterizado con Pillow, sin objetos de texto (hay que le
 
 `paginas_degradadas` son páginas (desde 1) que se leen mal (FR-05): en vez de `texto` llevan el literal `(cid:N)` en la
 mayoría de sus palabras, como un PDF con una fuente sin mapa de caracteres, y la línea legible `LINEA_DEGRADADA`.
+
+`marca_agua` es un texto gris en diagonal (`angulo_marca` grados) sobre la primera página con texto, encima de sus líneas
+y de la tabla. `inclinacion_texto` inclina toda la página con texto, como un escaneo torcido. Sin ellos, los bytes no
+cambian.
 """
 
 from collections.abc import Sequence
 from io import BytesIO
+from math import cos, radians, sin
 from textwrap import wrap
 
 from PIL import Image, ImageDraw, ImageFont
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.pdfencrypt import StandardEncryption
 from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 
 PREFIJO = "SINT-"
@@ -29,6 +35,10 @@ LINEA_DEGRADADA = "SINT El proponente debe aportar el certificado escaneado de a
 TEXTO_CALIDAD_MEDIA = "SINT El proponente debe aportar la oferta firmada por el representante legal xz qk zzt"
 ANCHO_COLUMNA = 130
 ALTO_FILA = 24
+CENTRO_MARCA = 141  # distancia desde arriba de la página: a media altura entre las primeras líneas y la tabla
+MEDIO_ALTO_MARCA = 130  # la marca no pasa de aquí: queda entera dentro de la página
+MEDIO_ANCHO_MARCA = 240
+CUERPO_MAXIMO_MARCA = 48
 TOPE_TABLA = 150  # distancia desde arriba de la página al borde superior de la tabla, bajo las dos líneas de texto
 
 
@@ -84,6 +94,24 @@ def _lineas_degradadas() -> list[str]:
     return [*glifos[:2], LINEA_DEGRADADA, *glifos[2:]]
 
 
+def _dibujar_marca(lienzo: Canvas, marca: str, angulo: float) -> None:
+    """La marca centrada, con el cuerpo de letra mayor (hasta 48 pt) con el que cabe entera en la página."""
+    seno, coseno = abs(sin(radians(angulo))), abs(cos(radians(angulo)))
+    ancho_por_punto = stringWidth(marca, "Helvetica", 1)
+    cuerpo = min(
+        CUERPO_MAXIMO_MARCA,
+        2 * MEDIO_ALTO_MARCA / (ancho_por_punto * seno + coseno),
+        2 * MEDIO_ANCHO_MARCA / (ancho_por_punto * coseno + seno),
+    )
+    lienzo.saveState()
+    lienzo.translate(LETTER[0] / 2, LETTER[1] - CENTRO_MARCA)
+    lienzo.rotate(angulo)
+    lienzo.setFillGray(0.7)
+    lienzo.setFont("Helvetica", cuerpo)
+    lienzo.drawString(-ancho_por_punto * cuerpo / 2, -cuerpo / 3, marca)
+    lienzo.restoreState()
+
+
 def pliego_sint(
     paginas: int = 1,
     texto: str | None = None,
@@ -91,6 +119,9 @@ def pliego_sint(
     tabla: Sequence[Sequence[str]] | None = None,
     paginas_sin_texto: Sequence[int] = (),
     paginas_degradadas: Sequence[int] = (),
+    marca_agua: str | None = None,
+    angulo_marca: float = 45.0,
+    inclinacion_texto: float = 0.0,
 ) -> bytes:
     """Un PDF de `paginas` páginas (al menos una) con `texto` (o el de por defecto) y el número de cada página.
 
@@ -109,6 +140,9 @@ def pliego_sint(
     if tabla and not con_texto:
         raise ValueError("la tabla necesita una página con texto")
     pagina_de_tabla = con_texto[0] if tabla else None
+    if marca_agua and not con_texto:
+        raise ValueError("la marca de agua necesita una página con texto")
+    pagina_de_marca = con_texto[0] if marca_agua else None
     contenido = texto if texto is not None else TEXTO_POR_DEFECTO
     salida = BytesIO()
     lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0)
@@ -120,6 +154,11 @@ def pliego_sint(
                 ImageReader(_imagen_de_texto(f"SINT imagen {numero}")), 72, alto - 200, width=360, height=90
             )
         else:
+            if inclinacion_texto:
+                lienzo.saveState()
+                lienzo.translate(LETTER[0] / 2, alto / 2)
+                lienzo.rotate(inclinacion_texto)
+                lienzo.translate(-LETTER[0] / 2, -alto / 2)
             lienzo.setFont("Helvetica", 12)
             lineas = _lineas_degradadas() if numero in degradadas else contenido.split("\n")
             for i, linea in enumerate(lineas):
@@ -127,6 +166,10 @@ def pliego_sint(
             lienzo.drawString(72, alto - 72 - 24 * len(lineas), f"Pagina {numero} de {paginas}")
             if numero == pagina_de_tabla and tabla:
                 _dibujar_tabla(lienzo, tabla, alto)
+            if inclinacion_texto:
+                lienzo.restoreState()
+            if numero == pagina_de_marca and marca_agua:
+                _dibujar_marca(lienzo, marca_agua, angulo_marca)
         lienzo.showPage()
     lienzo.save()
     return salida.getvalue()

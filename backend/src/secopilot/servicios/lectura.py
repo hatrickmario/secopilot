@@ -54,7 +54,7 @@ def _documento_y_original(contenedor: "Contenedor", trabajo: Trabajo) -> tuple[D
 
 def calidad_de_pagina(bloques: Sequence[BloqueLeido]) -> float | None:
     """La calidad del texto de la página, sin sus marcas de agua (EBI-140); `None` si no le queda texto."""
-    return calidad_unidad("\n".join(b.texto for b in bloques if str(b.tipo) != "marca_agua"))
+    return calidad_unidad("\n".join(b.texto for b in bloques if b.tipo != TipoBloque.marca_agua))
 
 
 def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectura:

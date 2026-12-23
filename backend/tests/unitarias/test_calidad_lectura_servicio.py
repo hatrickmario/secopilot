@@ -26,6 +26,19 @@ def test_la_calidad_de_una_pagina_no_cuenta_las_marcas_de_agua() -> None:
     assert calidad_de_pagina([]) is None
 
 
+def test_una_marca_de_agua_leida_del_pdf_no_cambia_la_calidad() -> None:
+    contenedor = Contenedor.en_memoria(etapas={"lectura"})
+    licitacion_id = _licitacion(contenedor)
+    marcado = pliego_sint(1, marca_agua="XZQK-ZZT QRS")
+    _adjuntar(contenedor, licitacion_id, ("SINT-marca.pdf", marcado))
+
+    drenar(contenedor)
+
+    (leido,) = listar_documentos(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    assert leido.lectura is not None
+    assert leido.lectura.calidades == (1.0,)
+
+
 def test_la_lectura_guarda_una_calidad_por_pagina_y_nula_en_la_que_requiere_ocr() -> None:
     contenedor = Contenedor.en_memoria(etapas={"lectura"})
     licitacion_id = _licitacion(contenedor)

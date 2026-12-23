@@ -16,7 +16,7 @@ from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido
 from secopilot.servicios.repositorio import cargar, listar_documentos
 from secopilot.trabajos.worker import drenar
-from tests.fabricas.pdf import certificado_existencia_sint_a, certificado_experiencia_sint_a
+from tests.fabricas.pdf import certificado_existencia_sint_a, certificado_experiencia_sint_a, pliego_sint
 
 EMPRESA_A = OwnerId(UUID("00000000-0000-4000-8000-00000000000a"))
 EMPRESA_B = OwnerId(UUID("00000000-0000-4000-8000-00000000000b"))
@@ -323,3 +323,12 @@ def test_un_documento_vigente_conserva_sus_fragmentos_tras_el_cierre() -> None:
     _cargar(contenedor, EMPRESA_A, certificado_existencia_sint_a())
     drenar(contenedor)
     assert contenedor.indice.buscar("software", owner_id=EMPRESA_A).lexica
+
+
+def test_una_marca_de_agua_no_se_indexa() -> None:
+    contenedor = Contenedor.en_memoria()
+    _cargar(contenedor, EMPRESA_A, pliego_sint(1, "SINT certificado de software", marca_agua="SINT-BORRADOR"))
+    drenar(contenedor)
+    hits = contenedor.indice.buscar("software borrador", owner_id=EMPRESA_A).densa
+    assert hits
+    assert not [h for h in hits if "BORRADOR" in h.payload["texto"]]

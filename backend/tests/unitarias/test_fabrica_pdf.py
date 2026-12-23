@@ -176,3 +176,15 @@ def test_el_texto_de_calidad_media_queda_entre_los_dos_umbrales() -> None:
 
     assert calidad is not None
     assert 0.80 <= calidad < 0.90
+
+
+def test_la_marca_de_agua_y_la_inclinacion_cambian_el_pdf_y_sin_ellas_no() -> None:
+    base = pliego_sint(1, "SINT texto")
+    assert pliego_sint(1, "SINT texto", marca_agua=None, inclinacion_texto=0.0) == base
+    assert pliego_sint(1, "SINT texto", marca_agua="SINT-COPIA") != base
+    assert pliego_sint(1, "SINT texto", inclinacion_texto=2.0) != base
+
+
+def test_la_marca_de_agua_necesita_una_pagina_con_texto() -> None:
+    with pytest.raises(ValueError, match="marca"):
+        pliego_sint(1, paginas_sin_texto=[1], marca_agua="SINT-COPIA")
