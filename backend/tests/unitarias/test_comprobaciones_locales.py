@@ -9,6 +9,7 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -27,6 +28,7 @@ from secopilot.ia.modelo import ClienteSimulado, ClienteValidado, FalloModelo, P
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pliego_sint
+from tests.fabricas.zip import zip_corrupto, zip_sint
 from tests.rutas import RAIZ
 
 CODIGO = "CO1.NTC.10633812"
@@ -723,3 +725,44 @@ def test_sin_fijarlas_la_espera_y_el_intervalo_son_los_del_pliego_largo(raiz: Pa
 )
 def test_las_paginas_sin_extraer_se_informan_siempre(paginas: list[int] | None, texto: str) -> None:
     assert modulo._paginas_sin_extraer(paginas) == texto
+
+
+def test_la_rutina_de_zip_informa_de_cada_zip_en_los_dos_origenes_sin_nombres_internos(
+    contenedor: Contenedor, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contenedor.crear_cuenta("SINT-A", "SINT-clave-a", "empresa", empresa_id=uuid4())
+    carpeta = tmp_path / CODIGO / "1-Pliegos"
+    carpeta.mkdir(parents=True)
+    interno = zip_sint({"SINT-secreto.pdf": pliego_sint(1, "SINT anidado")})
+    (carpeta / "SINT-a.zip").write_bytes(zip_sint({"SINT-n.zip": interno, "SINT-x.rar": b"SINT", "desktop.ini": b"x"}))
+    (carpeta / "SINT-b.zip").write_bytes(zip_sint({"SINT-y.xls": b"SINT"}))
+    celda = f"{CODIGO}/1-Pliegos/SINT-a.zip` y `{CODIGO}/1-Pliegos/SINT-b.zip"
+    fila = modulo.Fila("S2-02-zip", "S2-02", "administración", celda, "-", "-")
+    monkeypatch.setattr(time, "sleep", lambda _: drenar(contenedor))
+    contexto = Contexto(tmp_path, ENTORNO_EMPRESA, _fabrica_cliente(contenedor))
+
+    (resultado,) = comprobar([fila], contexto)
+
+    assert resultado.estado == "ok", resultado.detalle
+    for origen in ("licitación", "repositorio"):
+        assert (
+            f"SINT-a.zip ({origen}): 1 documentos (1 de ZIP anidados); rechazados: 1 formato_no_admitido; "
+            "todos con su ruta interna: sí"
+        ) in resultado.detalle
+        assert f"SINT-b.zip ({origen}): 0 documentos (0 de ZIP anidados)" in resultado.detalle
+    assert "secreto" not in resultado.detalle
+    repetida = comprobar([fila], contexto)[0]
+    assert repetida.detalle == resultado.detalle, "repetirla reconoce los ZIP que ya estaban"
+
+
+def test_un_zip_ilegible_es_un_fallo_de_la_fila(
+    contenedor: Contenedor, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / CODIGO).mkdir()
+    (tmp_path / CODIGO / "SINT-roto.zip").write_bytes(zip_corrupto())
+    fila = modulo.Fila("S2-02-zip", "S2-02", "administración", f"{CODIGO}/SINT-roto.zip", "-", "-")
+    monkeypatch.setattr(time, "sleep", lambda _: drenar(contenedor))
+
+    (resultado,) = comprobar([fila], Contexto(tmp_path, ENTORNO, _fabrica_cliente(contenedor)))
+
+    assert (resultado.estado, resultado.detalle) == ("falla", "el ZIP quedó error_lectura: lectura:zip_ilegible")
