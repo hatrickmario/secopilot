@@ -537,7 +537,8 @@ def test_requisito_extraido_de_un_docx(cliente_admin: Any, contenedor: Any, lici
     documento_id = _guardar(cliente_admin, ruta, "SINT-pliego.docx", _zip(partes))
     worker = _importar("secopilot.trabajos.worker")
     worker.drenar(contenedor, etapas={"lectura"})
-    documento = _procesado(cliente_admin, ruta, documento_id)
+    documento = _documento(cliente_admin, ruta, documento_id)
+    assert documento["estado"] == "en_cola", "leído y con la extracción pendiente"
     (parrafo,) = [b for b in _bloques(cliente_admin, ruta, documento_id) if b["localizador"] == "párrafo 4"]
     assert _plano(parrafo["texto"]) == REQUISITO
     unidad = parrafo["pagina"]
@@ -631,7 +632,7 @@ def test_firma_que_no_coincide(cliente_admin: Any, contenedor: Any, ruta: str) -
         ("SINT-tarde.html", "firma_no_coincide"),
     ]
     assert _listado(cliente_admin, ruta) == []
-    assert contenedor.objetos.claves() == []
+    assert contenedor.objetos.claves() == set()
 
 
 @pytest.mark.fr("FR-05")
@@ -662,7 +663,7 @@ def test_html_rechazado_en_el_repositorio(cliente_admin: Any, cliente_sint_a: An
         ("SINT-Index.htm", "formato_no_admitido"),
     ]
     assert _listado(cliente_sint_a, RUTA_REPOSITORIO) == []
-    assert contenedor.objetos.claves() == []
+    assert contenedor.objetos.claves() == set()
     _guardar(cliente_admin, ruta, "SINT-Index.html", pagina)  # la licitación sí la admite
 
 
