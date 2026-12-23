@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from itertools import pairwise
 from math import atan2, cos, degrees, hypot, radians
-from typing import Any, Literal
+from typing import Any
 
 import pdfplumber
 from pdfminer.pdfdocument import PDFPasswordIncorrect
@@ -30,6 +30,9 @@ from pdfminer.pdfparser import PDFSyntaxError
 from pdfminer.psparser import PSException
 from pdfplumber.utils.exceptions import PdfminerException
 from pdfplumber.utils.text import extract_text, extract_words
+
+from secopilot.dominio.bloques import TipoBloque
+from secopilot.lectores.comun import BloqueLeido, Caja, Lectura, LecturaFallida, Unidad
 
 TOLERANCIA_LINEA_PT = 3.0
 SEPARACION_MAXIMA_LINEAS = 1.5  # en alturas de línea; con más hueco es otro párrafo
@@ -51,48 +54,6 @@ AJUSTES_TABLA: dict[str, Any] = {
 }
 CAUSA_ILEGIBLE = "lectura:pdf_ilegible"
 CAUSA_CIFRADO = "lectura:pdf_cifrado"
-
-TipoBloque = Literal["texto", "fila_tabla", "marca_agua"]
-
-
-class LecturaFallida(Exception):
-    """El PDF no se puede leer; `causa` es `lectura:pdf_ilegible` o `lectura:pdf_cifrado`."""
-
-    def __init__(self, causa: str) -> None:
-        super().__init__(causa)
-        self.causa = causa
-
-
-@dataclass(frozen=True)
-class Caja:
-    """Rectángulo en puntos PDF con el origen arriba a la izquierda."""
-
-    x0: float
-    y0: float
-    x1: float
-    y1: float
-
-
-@dataclass(frozen=True)
-class Bloque:
-    texto: str
-    pagina: int
-    caja: Caja
-    tipo: TipoBloque
-    orden: int
-
-
-@dataclass(frozen=True)
-class Pagina:
-    numero: int
-    requiere_ocr: bool
-    bloques: list[Bloque]
-
-
-@dataclass(frozen=True)
-class LecturaPdf:
-    paginas: list[Pagina]
-
 
 Encontrado = tuple[str, Caja, TipoBloque]  # un bloque al que aún le falta el orden
 
@@ -174,7 +135,7 @@ def _marcas_de_agua(caracteres: list[dict[str, Any]]) -> list[Encontrado]:
             max(c["x1"] for c in visibles),
             max(c["bottom"] for c in visibles),
         )
-        resultado.append((_texto_en_diagonal(linea), caja, "marca_agua"))
+        resultado.append((_texto_en_diagonal(linea), caja, TipoBloque.marca_agua))
     return sorted(resultado, key=_posicion)
 
 
@@ -276,7 +237,7 @@ def _bloques_de_texto(vista: _Vista, tablas: list[Any]) -> list[Encontrado]:
             max(w["x1"] for w in linea),
             max(w["bottom"] for w in linea),
         )
-        resultado.append((" ".join(w["text"] for w in linea), vista.a_pagina(caja), "texto"))
+        resultado.append((" ".join(w["text"] for w in linea), vista.a_pagina(caja), TipoBloque.texto))
     return resultado
 
 
@@ -344,7 +305,7 @@ def _filas_de_tabla(vistas: list[_Vista], tablas: list[Any]) -> list[Encontrado]
             textos = ["" if celda is None else _texto_de_celda(Caja(*celda), de_la_fila) for celda in fila.cells]
             if not any(textos):
                 continue
-            resultado.append((SEPARADOR_CELDAS.join(textos), Caja(*fila.bbox), "fila_tabla"))
+            resultado.append((SEPARADOR_CELDAS.join(textos), Caja(*fila.bbox), TipoBloque.fila_tabla))
     return resultado
 
 
@@ -358,7 +319,7 @@ def _encontrados(pagina: Any, caracteres: list[dict[str, Any]]) -> list[Encontra
     return _ordenar(derechos, [(vista, bloques) for vista, bloques in textos if vista.giro != 0])
 
 
-def _leer_pagina(pagina: Any) -> Pagina:
+def _leer_pagina(pagina: Any) -> Unidad:
     numero = int(pagina.page_number)
     rectos: list[dict[str, Any]] = []
     diagonales: list[dict[str, Any]] = []
@@ -367,11 +328,13 @@ def _leer_pagina(pagina: Any) -> Pagina:
     requiere_ocr = not any(_imprimible(c) for c in rectos)
     encontrados = [] if requiere_ocr else _encontrados(pagina, rectos)
     encontrados += _marcas_de_agua(diagonales)
-    bloques = [Bloque(texto, numero, caja, tipo, orden) for orden, (texto, caja, tipo) in enumerate(encontrados)]
-    return Pagina(numero, requiere_ocr, bloques)
+    bloques = [
+        BloqueLeido(texto, tipo, f"p. {numero}", caja, orden) for orden, (texto, caja, tipo) in enumerate(encontrados)
+    ]
+    return Unidad(numero, requiere_ocr, bloques)
 
 
-def leer_pdf(contenido: bytes) -> LecturaPdf:
+def leer_pdf(contenido: bytes) -> Lectura:
     """Lee el PDF página a página. `LecturaFallida` si está cifrado o no se puede abrir."""
     try:
         with pdfplumber.open(BytesIO(contenido)) as pdf:
@@ -383,4 +346,4 @@ def leer_pdf(contenido: bytes) -> LecturaPdf:
         raise LecturaFallida(CAUSA_ILEGIBLE) from None
     if not paginas:
         raise LecturaFallida(CAUSA_ILEGIBLE)
-    return LecturaPdf(paginas)
+    return Lectura(paginas)
