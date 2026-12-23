@@ -11,8 +11,9 @@ Fabián revisa los PR con HITL-3 y HITL-4.
 
 ## Historias
 
-Run: lo lanzó MJ el 23-dic en un hilo de la nube (P8 de `S2-plan.md`); `make grabar` se hará en su Mac por Remote Control; revisa y aprueba los PR con `hitl-approved` Fabián. `make grabar` lo lanza
-la sesión del run, con la autorización de MJ, solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
+Run: lo lanzó MJ el 23-dic en un hilo de la nube (P8 de `S2-plan.md`); revisa y aprueba los PR con `hitl-approved`
+Fabián. `make grabar` lo lanza la sesión del run en el Mac de MJ (Remote Control), con su autorización en cada caso y
+solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 
 | Lote | Orden | Historia | Change | Pts | Estado | PR | Bloqueo o paso humano |
 |---|---|---|---|---|---|---|---|
