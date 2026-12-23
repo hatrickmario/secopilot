@@ -1,6 +1,6 @@
 """Tablas `postulaciones` y `vinculos` y su repositorio sobre MariaDB (ADR-008 §3.4)."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -51,8 +51,8 @@ class VinculoFila(Base):
     """Fila de `vinculos`: un documento de la empresa como evidencia de un requisito de la licitación.
 
     `requisito_id` es clave foránea `ON DELETE RESTRICT`: un requisito vinculado no se puede borrar (EBI-141). El
-    servicio comprueba que es de la licitación. `orden` es la posición dentro de la petición que lo vinculó
-    (un `PUT` la reescribe).
+    servicio comprueba que es de la licitación. `orden` es la posición dentro de la petición que lo vinculó y
+    `creado_en`, su hora; un `PUT` reescribe los dos en toda la lista que guarda.
     """
 
     __tablename__ = "vinculos"
@@ -176,10 +176,11 @@ class PostulacionRepositorio:
         *,
         owner_id: OwnerId,
         creado_en: datetime,
+        conservados: Collection[UUID] = (),
     ) -> None:
         """Deja como evidencias del requisito exactamente `documento_ids` (sin repetidos), en ese orden, o no cambia nada.
 
-        `PostulacionEnviada` si ya se confirmó.
+        `PostulacionEnviada` si ya se confirmó y `EvidenciasCambiadas` si alguno de `conservados` ya no está.
         """
         valores = self._valores_vinculos(postulacion_id, requisito_id, documento_ids, owner_id, creado_en)
         tabla = Base.metadata.tables[VinculoFila.__tablename__]
@@ -193,6 +194,8 @@ class PostulacionRepositorio:
                     VinculoFila.owner_id == owner_id,
                 )
             ).all()
+            if not set(conservados) <= {documento_id for _, documento_id in actuales}:
+                raise EvidenciasCambiadas(postulacion_id)
             # Por clave primaria: borrar por rango bloquearía huecos del índice que usan otras postulaciones.
             sobran = [vinculo_id for vinculo_id, documento_id in actuales if documento_id not in set(documento_ids)]
             if sobran:
@@ -276,7 +279,7 @@ class PostulacionRepositorio:
             ]
         with self._fabrica.begin() as sesion:
             fila = self._bloquear_borrador(sesion, postulacion_id, owner_id)
-            if set(self._vinculos(sesion, postulacion_id, owner_id)) != set(vinculos):
+            if self._vinculos(sesion, postulacion_id, owner_id) != list(vinculos):
                 raise EvidenciasCambiadas(postulacion_id)
             fila.estado = EstadoPostulacion.enviada.value
             if resultados:

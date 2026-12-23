@@ -176,21 +176,30 @@ def asociar_evidencias(
     Los que salen de la lista se desvinculan y siguen en el repositorio. `DocumentoInexistente` si alguno no es de la
     empresa y `DocumentoNoVinculable` si alguno nuevo no está procesado e indexado.
     """
-    vinculados = _evidencias(contenedor, postulacion_id, requisito_id, owner_id)
     pedidos = list(dict.fromkeys(documento_ids))
-    for documento_id in pedidos:
-        if contenedor.documentos_empresa.obtener(documento_id, owner_id=owner_id) is None:
-            raise DocumentoInexistente(documento_id)
-    nuevos = [d for d in pedidos if d not in vinculados]
-    trabajos = _trabajos_del_repositorio(contenedor, owner_id)
-    for documento_id in nuevos:
-        propios = [t for t in trabajos if t.unidad_id == documento_id]
-        if not es_vinculable(propios):
-            raise DocumentoNoVinculable(documento_id, estado_documento(propios))
-    contenedor.postulaciones.reemplazar(
-        postulacion_id, requisito_id, pedidos, owner_id=owner_id, creado_en=contenedor.reloj()
-    )
-    return pedidos
+    while True:
+        vinculados = _evidencias(contenedor, postulacion_id, requisito_id, owner_id)
+        for documento_id in pedidos:
+            if contenedor.documentos_empresa.obtener(documento_id, owner_id=owner_id) is None:
+                raise DocumentoInexistente(documento_id)
+        nuevos = [d for d in pedidos if d not in vinculados]
+        trabajos = _trabajos_del_repositorio(contenedor, owner_id)
+        for documento_id in nuevos:
+            propios = [t for t in trabajos if t.unidad_id == documento_id]
+            if not es_vinculable(propios):
+                raise DocumentoNoVinculable(documento_id, estado_documento(propios))
+        try:
+            contenedor.postulaciones.reemplazar(
+                postulacion_id,
+                requisito_id,
+                pedidos,
+                owner_id=owner_id,
+                creado_en=contenedor.reloj(),
+                conservados=[d for d in pedidos if d in vinculados],
+            )
+        except EvidenciasCambiadas:  # otra petición quitó uno que no se validó por estar ya vinculado
+            continue
+        return pedidos
 
 
 def cargar_evidencias(

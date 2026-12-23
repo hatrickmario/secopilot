@@ -797,9 +797,13 @@ class PostulacionRepositorioMemoria:
         *,
         owner_id: OwnerId,
         creado_en: datetime,
+        conservados: Collection[UUID] = (),
     ) -> None:
         with self._cerrojo:
             self._exigir_borrador(postulacion_id, owner_id)
+            actuales = self.vinculos(postulacion_id, owner_id=owner_id)
+            if not set(conservados) <= {v.documento_id for v in actuales if v.requisito_id == requisito_id}:
+                raise EvidenciasCambiadas(postulacion_id)
             otros = [v for v in self._vinculos.get((owner_id, postulacion_id), []) if v.requisito_id != requisito_id]
             self._vinculos[(owner_id, postulacion_id)] = otros + [Vinculo(requisito_id, d) for d in documento_ids]
 
@@ -821,7 +825,7 @@ class PostulacionRepositorioMemoria:
     ) -> None:
         with self._cerrojo:
             self._exigir_borrador(postulacion_id, owner_id)
-            if set(self.vinculos(postulacion_id, owner_id=owner_id)) != set(vinculos):
+            if self.vinculos(postulacion_id, owner_id=owner_id) != list(vinculos):
                 raise EvidenciasCambiadas(postulacion_id)
             self._postulaciones = [
                 (dueno, replace(x, estado=EstadoPostulacion.enviada) if x.id == postulacion_id else x)

@@ -22,7 +22,7 @@ from secopilot.servicios.postulaciones import (
 from secopilot.servicios.repositorio import cargar, listar_documentos
 from secopilot.servicios.requisitos import RequisitoInexistente
 from secopilot.trabajos.worker import drenar
-from tests.fabricas.pdf import certificado_existencia_sint_a
+from tests.fabricas.pdf import certificado_existencia_sint_a, certificado_experiencia_sint_a
 from tests.unitarias.publicar import publicar_en_almacen
 from tests.unitarias.test_extraccion_servicio import AHORA, _propuesta, _salida
 from tests.unitarias.test_validacion_servicio import SI, _contenedor, _preparar
@@ -116,6 +116,44 @@ def test_el_mismo_archivo_dos_veces_en_una_peticion_se_asocia_una_vez() -> None:
     assert [(x.nombre, x.causa) for x in resultado.rechazadas] == [("SINT-c.txt", Causa.formato_no_admitido)]
     (requisito,) = obtener_postulacion(contenedor, postulacion_id, owner_id=EMPRESA).requisitos
     assert requisito.evidencias == [guardada.documento.documento.id]
+
+
+def test_un_put_quita_un_documento_y_anade_otro_a_la_vez() -> None:
+    contenedor, postulacion_id, requisito_id = _con_postulacion()
+    contenedor.etapas._activas = None  # con `indexacion`: el documento nuevo tiene que ser vinculable
+    (viejo,) = cargar_evidencias(contenedor, postulacion_id, requisito_id, [_pdf()], owner_id=EMPRESA).guardadas
+    archivo = ArchivoSubido("SINT-b.pdf", io.BytesIO(certificado_experiencia_sint_a()))
+    nuevo = cargar(contenedor, [archivo], owner_id=EMPRESA).guardados[0].documento.id
+    drenar(contenedor)
+
+    assert asociar_evidencias(contenedor, postulacion_id, requisito_id, [nuevo], owner_id=EMPRESA) == [nuevo]
+
+    (requisito,) = obtener_postulacion(contenedor, postulacion_id, owner_id=EMPRESA).requisitos
+    assert requisito.evidencias == [nuevo]
+    assert viejo.documento.documento.id in {x.documento.id for x in listar_documentos(contenedor, owner_id=EMPRESA)}
+
+
+def test_un_put_no_vuelve_a_vincular_sin_validar_lo_que_otro_put_quito(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor, postulacion_id, requisito_id = _con_postulacion()
+    archivos = [_pdf(), ArchivoSubido("SINT-b.pdf", io.BytesIO(certificado_experiencia_sint_a()))]
+    cargadas = cargar_evidencias(contenedor, postulacion_id, requisito_id, archivos, owner_id=EMPRESA)
+    uno, sin_indexar = [x.documento.documento.id for x in cargadas.guardadas]  # aquí no hay `indexacion`
+    drenar(contenedor)
+    original = contenedor.postulaciones.reemplazar
+    pendientes = [lambda: asociar_evidencias(contenedor, postulacion_id, requisito_id, [uno], owner_id=EMPRESA)]
+
+    def reemplazar(*a: Any, **k: Any) -> None:
+        if pendientes:  # otra petición lo quita entre la lectura y la escritura
+            pendientes.pop()()
+        original(*a, **k)
+
+    monkeypatch.setattr(contenedor.postulaciones, "reemplazar", reemplazar)
+
+    with pytest.raises(DocumentoNoVinculable):
+        asociar_evidencias(contenedor, postulacion_id, requisito_id, [uno, sin_indexar], owner_id=EMPRESA)
+
+    (requisito,) = obtener_postulacion(contenedor, postulacion_id, owner_id=EMPRESA).requisitos
+    assert requisito.evidencias == [uno]
 
 
 def test_reemplazar_no_toca_las_evidencias_de_otra_empresa() -> None:

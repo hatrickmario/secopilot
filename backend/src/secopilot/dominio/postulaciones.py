@@ -41,7 +41,7 @@ class PostulacionEnviada(Exception):
 
 
 class EvidenciasCambiadas(Exception):
-    """Las evidencias cambiaron mientras se confirmaba."""
+    """Las evidencias cambiaron entre su lectura y la escritura que depende de ellas."""
 
 
 class PostulacionExistente(Exception):
