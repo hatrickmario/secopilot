@@ -1,15 +1,17 @@
 """G2: DOCX, XLSX y la página HTML en los dos orígenes contra MariaDB, S3, la cola y Qdrant (EBI-47).
 
 Comprueba lo que G1 no puede: las columnas nuevas (caja nula, `localizador`, `seccion`, `formato`), la ida y vuelta por
-MariaDB y la bajada de la 0019 con documentos de los formatos nuevos.
+MariaDB, la bajada de la 0019 con documentos de los formatos nuevos y su subida con PDF y ZIP guardados.
 """
 
 import io
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 from uuid import UUID, uuid4
 
 from qdrant_client import QdrantClient
-from sqlalchemy import text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from alembic import command
@@ -27,8 +29,12 @@ from secopilot.servicios.repositorio import listar_documentos as listar_reposito
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.docx import docx_sint
 from tests.fabricas.html import pagina_proceso_sint
+from tests.fabricas.pdf import pliego_sint
 from tests.fabricas.xlsx import xlsx_sint
+from tests.fabricas.zip import zip_sint
 from tests.integracion.conftest import BASE_MIGRACIONES, configuracion_alembic, url_de_root
+from tests.integracion.test_extraccion_mariadb import LINEA, _salida
+from tests.integracion.test_extraccion_mariadb import _contenedor as _contenedor_extraccion
 from tests.integracion.test_indexacion_qdrant import cliente, coleccion
 from tests.integracion.test_lectura_mariadb import _adjuntar, _contenedor, _licitacion
 from tests.unitarias.test_almacen_trabajos_memoria import Reloj
@@ -78,22 +84,99 @@ def test_los_dos_origenes_guardan_los_mismos_bloques_y_se_indexan(
         assert all(b[4] and b[6] is None for b in bloques)
 
 
-def test_bajar_la_0019_con_documentos_de_los_formatos_nuevos(recrear_base: Callable[[str], None]) -> None:
+_BLOQUES = (
+    "SELECT d.nombre, b.pagina, b.orden, b.tipo, b.texto, b.caja_x0, b.caja_top, b.caja_x1, b.caja_bottom "
+    "FROM bloques b JOIN documentos d ON d.id = b.documento_id ORDER BY d.nombre, b.pagina, b.orden"
+)
+_REQUISITOS = (
+    "SELECT d.nombre, r.pagina, r.texto_literal FROM requisitos r JOIN documentos d ON d.id = r.documento_id "
+    "ORDER BY d.nombre, r.orden"
+)
+_DOCUMENTOS = "SELECT nombre, tipo_contenido, huella_sha256, tamano_bytes FROM documentos ORDER BY nombre"
+
+
+def _consultar(motor: Engine, consulta: str) -> list[tuple[Any, ...]]:
+    """Las filas, con la conexión ya cerrada: el DDL de la migración que sigue no debe esperar por ella."""
+    with motor.connect() as conexion:
+        return [tuple(fila) for fila in conexion.execute(text(consulta)).all()]
+
+
+@contextmanager
+def _base_al_dia(recrear_base: Callable[[str], None]) -> Iterator[tuple[Any, Engine]]:
+    """La base de migraciones recién creada en `head`, con su configuración de Alembic."""
     recrear_base(BASE_MIGRACIONES)
     destino = url_de_root(BASE_MIGRACIONES)
     config = configuracion_alembic(destino)
     motor = crear_motor(destino.render_as_string(hide_password=False))
     try:
         command.upgrade(config, "head")
+        yield config, motor
+    finally:
+        motor.dispose()
+
+
+def _guardar_pdf_con_requisito(motor: Engine) -> None:
+    """Un PDF de una página, leído y con su requisito extraído."""
+    contenedor = _contenedor_extraccion(crear_fabrica(motor), _salida(LINEA))
+    _adjuntar(contenedor, _licitacion(contenedor), ("SINT-p.pdf", pliego_sint(1, LINEA)))
+    drenar(contenedor)
+
+
+def test_bajar_la_0019_borra_los_formatos_nuevos_y_conserva_el_pdf(recrear_base: Callable[[str], None]) -> None:
+    with _base_al_dia(recrear_base) as (config, motor):
+        _guardar_pdf_con_requisito(motor)
+        documentos, bloques = _consultar(motor, _DOCUMENTOS), _consultar(motor, _BLOQUES)
+        requisitos = _consultar(motor, _REQUISITOS)
         contenedor = _contenedor(crear_fabrica(motor), Reloj())
         _adjuntar(contenedor, _licitacion(contenedor), *_archivos())
         drenar(contenedor)
+        assert len(_consultar(motor, _DOCUMENTOS)) == 4
 
         command.downgrade(config, "0018")
 
-        with motor.connect() as conexion:
-            for tabla in ("documentos", "bloques", "trabajos"):
-                assert conexion.execute(text(f"SELECT COUNT(*) FROM {tabla}")).scalar_one() == 0  # noqa: S608
+        assert _consultar(motor, _DOCUMENTOS) == documentos
+        assert _consultar(motor, _BLOQUES) == bloques
+        assert any(LINEA in fila[4] and fila[5] is not None for fila in bloques)
+        assert _consultar(motor, _REQUISITOS) == requisitos == [("SINT-p.pdf", 1, LINEA)]
+        for tabla in ("lecturas", "extracciones"):
+            assert _consultar(motor, f"SELECT COUNT(*) FROM {tabla}") == [(1,)]  # noqa: S608
+        assert _consultar(motor, "SELECT etapa FROM trabajos ORDER BY etapa") == [("extraccion",), ("lectura",)]
         command.upgrade(config, "head")
-    finally:
-        motor.dispose()
+
+
+def test_subir_de_la_0018_a_la_0019_con_pdf_y_zip_guardados(recrear_base: Callable[[str], None]) -> None:
+    with _base_al_dia(recrear_base) as (config, motor):
+        _guardar_pdf_con_requisito(motor)
+        contenedor = _contenedor(crear_fabrica(motor), Reloj())
+        zip_con_pdf = zip_sint({"SINT-hijo.pdf": pliego_sint(2, "SINT dentro del zip")})
+        _adjuntar(contenedor, _licitacion(contenedor), ("SINT-z.zip", zip_con_pdf))
+        drenar(contenedor)
+        command.downgrade(config, "0018")  # deja las filas con la forma que tienen en la 0018
+        documentos, bloques = _consultar(motor, _DOCUMENTOS), _consultar(motor, _BLOQUES)
+        requisitos = _consultar(motor, _REQUISITOS)
+        assert [fila[:2] for fila in documentos] == [
+            ("SINT-p.pdf", "archivo"),
+            ("SINT-z.zip", "zip"),
+            ("SINT-z.zip/SINT-hijo.pdf", "archivo"),
+        ]
+        assert {(fila[0], fila[1]) for fila in bloques} == {
+            ("SINT-p.pdf", 1),
+            ("SINT-z.zip/SINT-hijo.pdf", 1),
+            ("SINT-z.zip/SINT-hijo.pdf", 2),
+        }
+        assert requisitos == [("SINT-p.pdf", 1, LINEA)]
+
+        command.upgrade(config, "0019")
+
+        assert _consultar(motor, _DOCUMENTOS) == documentos
+        assert _consultar(motor, _BLOQUES) == bloques
+        assert _consultar(motor, _REQUISITOS) == requisitos
+        assert _consultar(motor, "SELECT nombre, formato FROM documentos ORDER BY nombre") == [
+            ("SINT-p.pdf", "pdf"),
+            ("SINT-z.zip", "zip"),
+            ("SINT-z.zip/SINT-hijo.pdf", "pdf"),
+        ]
+        localizadores = _consultar(motor, "SELECT pagina, localizador, seccion FROM bloques")
+        assert localizadores
+        assert all(localizador == f"p. {pagina}" and seccion is None for pagina, localizador, seccion in localizadores)
+        assert _consultar(motor, "SELECT localizador FROM requisitos") == [("p. 1",)]

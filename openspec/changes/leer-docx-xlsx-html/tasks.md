@@ -72,8 +72,21 @@ Lo que se aparta o concreta `## Public interface` (L3):
 
 - `lectores.comun.LecturaFallida` y `Caja` pasan de `pdf.py` a `comun.py`.
 - Topes contra archivos hostiles (causa `…_ilegible`), no previstos: 200 MB descomprimidos, 5.000 entradas y sin DTD en
-  DOCX y XLSX; 2.000.000 de celdas; 100.000 bloques, 1.000.000 de caracteres por bloque y 20.000.000 por documento;
-  HTML de 20 MB y 500 elementos anidados como mucho.
+  DOCX y XLSX; 200 hojas, ninguna parte repetida y 2.000.000 de celdas por libro (cuentan las dos pasadas y, como una,
+  cada fila sin celdas); 100.000 bloques, 1.000.000 de caracteres por bloque y 20.000.000 por documento; HTML de 20 MB,
+  500 elementos anidados, 200.000 elementos y 1.000.000 de atributos creados; `seccion` recortada a 200 caracteres.
+- El control de DTD mira toda parte de DOCX y XLSX salvo las que empiezan con la firma de un binario, sin fiarse de la
+  extensión, y rechaza una codificación XML declarada que no sea UTF-8, UTF-16, ASCII, ISO-8859-1 o windows-1252. Solo
+  pasa el `<!DOCTYPE svg>` sin subconjunto interno: un SVG que declare entidades deja el documento ilegible.
+- El recuento de registros del ZIP pasa de `servicios/zip.py` a `lectores/registros_zip.py`, para que lo usen los dos.
+- HTML: una fila con lista, tabla anidada o encabezado que empieza por un numeral es una pregunta con su texto propio, y
+  lo que cuelga de ella se lee aparte, como en un elemento de lista.
+- Fuera del Contact set: `backend/src/secopilot/ia/umbrales.py`, `frontend/src/etiquetas.ts` y
+  `docs/adr/ADR-008-backend-api.md`.
+- El endpoint de evidencias de una postulación también admite DOCX y XLSX.
+- Se adaptó `backend/tests/unitarias/test_lector_pdf.py` a `Lectura`.
+- **Pendiente de decidir:** `Cita` no lleva localizador (no está en `## Contracts changed`) y en DOCX y XLSX muestra el
+  número de unidad como si fuera una página.
 - XLSX: se leen las hojas ocultas; una hoja sin contenido no es una unidad; los tramos son de 200 filas con contenido;
   un booleano es `TRUE` o `FALSE`; un apóstrofo en el nombre de la hoja va doblado, como en Excel. Las hojas se recorren
   con `WorkSheetParser` de openpyxl (interno) para no rellenar hasta la dimensión que declara el archivo.
