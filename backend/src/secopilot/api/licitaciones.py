@@ -20,11 +20,19 @@ from secopilot.api.errores import (
     licitacion_publicada,
     publicacion_no_permitida,
 )
+from secopilot.api.json_exacto import RutaJsonExacto
 from secopilot.contrato.ejecuciones import Ejecucion
-from secopilot.contrato.licitaciones import Licitacion, LicitacionResumen, ListaLicitaciones, NuevaLicitacion
+from secopilot.contrato.licitaciones import (
+    CorreccionFicha,
+    Licitacion,
+    LicitacionResumen,
+    ListaLicitaciones,
+    NuevaLicitacion,
+)
 from secopilot.dominio.cuentas import OwnerId, Perfil
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.ejecuciones import consultar_ejecucion, ultima_ejecucion_id
+from secopilot.servicios.ficha import corregir_ficha
 from secopilot.servicios.licitaciones import (
     FichaNoCoincide,
     FuenteSecopNoDisponible,
@@ -37,7 +45,7 @@ from secopilot.servicios.licitaciones import (
 from secopilot.servicios.publicacion import PublicacionNoPermitida, publicar_licitacion
 from secopilot.servicios.sesiones import SesionActual
 
-router = APIRouter()
+router = APIRouter(route_class=RutaJsonExacto)  # el presupuesto no puede pasar por `float`
 
 
 def _declarar(perfil: str, extra: dict[int | str, dict[str, Any]]) -> dict[str, Any]:
@@ -113,6 +121,37 @@ def consultar(
         raise licitacion_no_encontrada()
     ultima = ultima_ejecucion_id(contenedor, licitacion_id) if sesion.cuenta.perfil is Perfil.ADMINISTRACION else None
     return Licitacion.desde_dominio(licitacion, ultima)
+
+
+@router.patch(
+    "/licitaciones/{licitacion_id}",
+    summary="Corregir la ficha de un borrador",
+    response_model=Licitacion,
+    **_declarar(
+        "administracion",
+        {
+            404: respuesta_problema("La licitación no existe"),
+            409: respuesta_problema("Ya está publicada (`licitacion-publicada`)"),
+        },
+    ),
+)
+def corregir(
+    licitacion_id: UUID,
+    cuerpo: CorreccionFicha,
+    owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Licitacion:
+    """Fija o borra (`null`) la fecha de cierre y el presupuesto oficial del usuario, sin perder los de SECOP II.
+
+    Un campo ausente no cambia.
+    """
+    try:
+        licitacion = corregir_ficha(contenedor, licitacion_id, cuerpo.cambios(), owner_id=owner_id)
+    except LicitacionInexistente:
+        raise licitacion_no_encontrada() from None
+    except LicitacionPublicada:
+        raise licitacion_publicada() from None
+    return Licitacion.desde_dominio(licitacion, ultima_ejecucion_id(contenedor, licitacion_id))
 
 
 @router.post(

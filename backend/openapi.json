@@ -213,6 +213,41 @@
         "title": "ConfirmarRequisito",
         "type": "object"
       },
+      "CorreccionFicha": {
+        "description": "Cuerpo de `PATCH /licitaciones/{l}`: al menos un campo. Un campo ausente no cambia; `null` borra la corrección.",
+        "properties": {
+          "fecha_cierre": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Con zona horaria.",
+            "title": "Fecha Cierre"
+          },
+          "presupuesto_oficial": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cadena decimal con punto, mayor que 0 y con 2 decimales como mucho.",
+            "title": "Presupuesto Oficial"
+          }
+        },
+        "title": "CorreccionFicha",
+        "type": "object"
+      },
       "CredencialesSesion": {
         "description": "Cuerpo de `POST /api/v1/sesion`.",
         "properties": {
@@ -871,6 +906,55 @@
         "title": "FalloAvance",
         "type": "object"
       },
+      "FechaCorregible": {
+        "description": "Una fecha corregible, siempre con zona.",
+        "properties": {
+          "efectivo": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Efectivo"
+          },
+          "sistema": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "En la ficha, el de SECOP II; en un documento, el del modelo o la regla.",
+            "title": "Sistema"
+          },
+          "usuario": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usuario"
+          }
+        },
+        "required": [
+          "sistema",
+          "usuario",
+          "efectivo"
+        ],
+        "title": "FechaCorregible",
+        "type": "object"
+      },
       "Ficha": {
         "description": "Los datos de FR-28 de un proceso de SECOP II. Cada dato que la fuente no informa es `null`.",
         "properties": {
@@ -995,6 +1079,52 @@
         "title": "FichasProceso",
         "type": "object"
       },
+      "ImporteCorregible": {
+        "description": "Un importe corregible; se serializa como cadena.",
+        "properties": {
+          "efectivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Efectivo"
+          },
+          "sistema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "En la ficha, el de SECOP II; en un documento, el del modelo o la regla.",
+            "title": "Sistema"
+          },
+          "usuario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usuario"
+          }
+        },
+        "required": [
+          "sistema",
+          "usuario",
+          "efectivo"
+        ],
+        "title": "ImporteCorregible",
+        "type": "object"
+      },
       "Licitacion": {
         "description": "Una licitación con su ficha.",
         "properties": {
@@ -1010,6 +1140,10 @@
           "estado": {
             "$ref": "#/components/schemas/EstadoLicitacion"
           },
+          "fecha_cierre": {
+            "$ref": "#/components/schemas/FechaCorregible",
+            "description": "`sistema` es la de SECOP II; la vigente es `efectivo`."
+          },
           "ficha": {
             "$ref": "#/components/schemas/Ficha"
           },
@@ -1017,6 +1151,10 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "presupuesto_oficial": {
+            "$ref": "#/components/schemas/ImporteCorregible",
+            "description": "`sistema` es el de SECOP II; el vigente es `efectivo`."
           },
           "publicada_en": {
             "anyOf": [
@@ -1049,6 +1187,8 @@
           "codigo",
           "estado",
           "ficha",
+          "fecha_cierre",
+          "presupuesto_oficial",
           "creada_en",
           "publicada_en"
         ],
@@ -1091,6 +1231,7 @@
                 "type": "null"
               }
             ],
+            "description": "La efectiva: la corregida si la hay; si no, la de SECOP II.",
             "title": "Fecha Cierre"
           },
           "id": {
@@ -2072,6 +2213,96 @@
         },
         "summary": "Consultar una licitación",
         "x-perfil": "cualquiera"
+      },
+      "patch": {
+        "description": "Fija o borra (`null`) la fecha de cierre y el presupuesto oficial del usuario, sin perder los de SECOP II.\n\nUn campo ausente no cambia.",
+        "operationId": "corregir_api_v1_licitaciones__licitacion_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorreccionFicha"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Licitacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Ya está publicada (`licitacion-publicada`)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Corregir la ficha de un borrador",
+        "x-perfil": "administracion"
       }
     },
     "/api/v1/licitaciones/{licitacion_id}/avance": {
