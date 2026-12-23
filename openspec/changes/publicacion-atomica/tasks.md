@@ -58,3 +58,5 @@ la comprobación y el `UPDATE`, en los dos órdenes. Además, la clave foránea 
 - `escribir_antes` deshace también si la anotación falla con un error, no solo si no afecta a ninguna fila.
 - El cierre de `extraccion` y `validacion` sobre una publicada queda `hecho` y `descartado` también si la etapa había
   fallado. `reencolar_vencidos` deja `hecho` el que agota intentos, sin evento (no pasa por `trabajos/cola.py`).
+- `cerrar` y `reencolar_vencidos` averiguan la licitación en una sesión aparte, antes de su transacción: una lectura sin
+  bloqueo dentro de ella fijaba la instantánea y MariaDB respondía 1020 (G2).

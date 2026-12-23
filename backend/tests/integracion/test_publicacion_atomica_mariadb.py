@@ -6,6 +6,7 @@ antes de delegar en la original.
 
 import io
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -17,8 +18,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.licitaciones import EstadoLicitacion
 from secopilot.dominio.publicacion import CondicionPublicacion
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario
+from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario
+from secopilot.persistencia.licitaciones import LicitacionRepositorio, bloquear_licitacion
 from secopilot.persistencia.requisitos import DecisionFila, RequisitoFila
+from secopilot.persistencia.trabajos import AlmacenTrabajosSql
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido
 from secopilot.servicios.licitaciones import LicitacionPublicada
@@ -32,6 +35,7 @@ from tests.integracion.test_extraccion_mariadb import _contenedor as _contenedor
 from tests.integracion.test_lectura_mariadb import _adjuntar, _licitacion
 from tests.integracion.test_postulaciones_mariadb import _contenedor as _contenedor_postulaciones
 from tests.integracion.test_postulaciones_mariadb import _publicada
+from tests.unitarias.test_almacen_trabajos_memoria import Reloj
 
 CUENTA = uuid4()
 SI, NO = {"respalda": True, "motivo": "SINT si"}, {"respalda": False, "motivo": "SINT duda"}
@@ -179,3 +183,81 @@ def test_la_clave_foranea_impide_borrar_un_requisito_vinculado(fabrica_cola: ses
 
     with pytest.raises(IntegrityError), fabrica_cola.begin() as sesion:
         sesion.execute(delete(RequisitoFila).where(RequisitoFila.id == requisito.id))
+
+
+def _trabajo_de(licitacion_id: UUID, etapa: Etapa) -> NuevoTrabajo:
+    return NuevoTrabajo(
+        TipoPropietario.administracion, OWNER_ADMINISTRACION, Ambito.licitacion, licitacion_id, etapa, uuid4()
+    )
+
+
+def _version_cambios(licitaciones: LicitacionRepositorio, licitacion_id: UUID) -> int:
+    licitacion = licitaciones.obtener(licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    assert licitacion is not None
+    return licitacion.version_cambios
+
+
+@pytest.mark.parametrize(
+    ("etapa", "confirma"),
+    [(Etapa.lectura, "siguiente"), (Etapa.extraccion, "siguiente"), (Etapa.extraccion, "licitacion")],
+)
+def test_cerrar_admite_lo_que_otra_sesion_confirma_tras_la_lectura_previa(
+    etapa: Etapa, confirma: str, fabrica_cola: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regresión del error 1020: la lectura previa de `cerrar` no fija la instantánea de la transacción que escribe."""
+    licitaciones = LicitacionRepositorio(fabrica_cola)
+    licitacion_id = _licitacion(_contenedor_postulaciones(fabrica_cola))
+    almacen = AlmacenTrabajosSql(fabrica_cola, Reloj())
+    almacen.encolar(_trabajo_de(licitacion_id, etapa))
+    trabajo = almacen.reclamar({etapa})
+    assert trabajo is not None
+    assert trabajo.token_reclamo is not None
+    siguiente = _trabajo_de(licitacion_id, Etapa.validacion)
+    antes = _version_cambios(licitaciones, licitacion_id)
+    otras: list[object] = []
+    lectura_previa = almacen._licitacion_de_requisitos
+
+    def leer_y_dejar_que_otra_confirme(*args: Any) -> UUID | None:
+        leida = lectura_previa(*args)
+        if confirma == "siguiente":
+            otras.append(almacen.encolar(siguiente))
+        else:
+            otras.append(licitaciones.anotar_cambio(licitacion_id, owner_id=OWNER_ADMINISTRACION))
+        return leida
+
+    monkeypatch.setattr(almacen, "_licitacion_de_requisitos", leer_y_dejar_que_otra_confirme)
+
+    cierre = almacen.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, None, [siguiente])
+
+    assert cierre is Cierre.escrito
+    assert len(otras) == 1
+    assert len(almacen.listar_ambito_global(Ambito.licitacion, licitacion_id)) == 2  # sin duplicar la siguiente
+    propias = 1 if etapa is Etapa.extraccion else 0
+    ajenas = 1 if confirma == "licitacion" else 0
+    assert _version_cambios(licitaciones, licitacion_id) == antes + propias + ajenas
+
+
+def test_reencolar_vencidos_admite_una_licitacion_que_cambia_tras_la_lectura_previa(
+    fabrica_cola: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    licitaciones = LicitacionRepositorio(fabrica_cola)
+    licitacion_id = _licitacion(_contenedor_postulaciones(fabrica_cola))
+    reloj = Reloj()
+    almacen = AlmacenTrabajosSql(fabrica_cola, reloj)
+    identificador = almacen.encolar(_trabajo_de(licitacion_id, Etapa.extraccion))
+    assert almacen.reclamar({Etapa.extraccion}) is not None
+    reloj.ahora += timedelta(seconds=61)
+    antes = _version_cambios(licitaciones, licitacion_id)
+
+    def otra_confirma_y_bloquear(sesion: Session, objetivo: UUID) -> EstadoLicitacion | None:
+        assert licitaciones.anotar_cambio(objetivo, owner_id=OWNER_ADMINISTRACION)
+        return bloquear_licitacion(sesion, objetivo)
+
+    monkeypatch.setattr("secopilot.persistencia.trabajos.bloquear_licitacion", otra_confirma_y_bloquear)
+
+    assert almacen.reencolar_vencidos(60, 1) == 1
+
+    trabajo = almacen.obtener(identificador)
+    assert trabajo is not None
+    assert trabajo.estado is EstadoTrabajo.fallido
+    assert _version_cambios(licitaciones, licitacion_id) == antes + 2  # la de la otra sesión y la del fallo

@@ -230,7 +230,7 @@ def _ronda_de_cierre(almacen: AlmacenTrabajosSql) -> None:
         ]
     )
 
-    assert cierre is True
+    assert cierre is Cierre.escrito
     assert isinstance(primero, UUID)
     assert primero == segundo
     assert [(t.etapa, t.id) for t in _todos(almacen) if t.unidad_id == unidad][1] == (Etapa.clasificacion, primero)

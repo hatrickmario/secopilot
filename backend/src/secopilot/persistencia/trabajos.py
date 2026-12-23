@@ -276,12 +276,13 @@ class AlmacenTrabajosSql:
         una `extraccion` o `validacion` de una licitación ya publicada: queda `hecho` sin escribir en los requisitos.
         """
         ahora = self._ahora()
+        licitacion_id = None
+        if estado is not EstadoTrabajo.pendiente and not isinstance(
+            resultado, ResultadoLectura | ResultadoIndexacion | ResultadoValoracion
+        ):
+            licitacion_id = self._licitacion_de_requisitos(trabajo_id)
         with self._fabrica.begin() as sesion:
-            licitacion_id, cierre = None, Cierre.escrito
-            if estado is not EstadoTrabajo.pendiente and not isinstance(
-                resultado, ResultadoLectura | ResultadoIndexacion | ResultadoValoracion
-            ):
-                licitacion_id = self._licitacion_de_requisitos(sesion, trabajo_id)
+            cierre = Cierre.escrito
             # Se bloquea antes que el documento y el trabajo: mismo orden en todas las transacciones.
             if licitacion_id is not None and bloquear_licitacion(sesion, licitacion_id) is EstadoLicitacion.publicada:
                 estado, causa, siguientes, resultado = EstadoTrabajo.hecho, None, (), None
@@ -323,17 +324,20 @@ class AlmacenTrabajosSql:
                 insertar_trabajo(sesion, nuevo, self._ahora())
             return cierre
 
-    @staticmethod
-    def _licitacion_de_requisitos(sesion: Session, trabajo_id: UUID) -> UUID | None:
-        """La licitación cuyos requisitos escribe el cierre de ese trabajo, o `None` si es otra etapa."""
-        fila = sesion.execute(
-            select(TrabajoFila.ambito_id).where(
-                TrabajoFila.id == trabajo_id,
-                TrabajoFila.ambito == Ambito.licitacion.value,
-                TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_REQUISITOS]),
-            )
-        ).first()
-        return fila[0] if fila is not None else None
+    def _licitacion_de_requisitos(self, trabajo_id: UUID) -> UUID | None:
+        """La licitación cuyos requisitos escribe el cierre de ese trabajo, o `None` si es otra etapa.
+
+        Lee en su propia sesión, antes de la transacción de escritura: una lectura sin bloqueo dentro de ella fijaría
+        su instantánea y MariaDB respondería 1020 al bloquear o escribir lo que otra confirmó después. Las columnas
+        que consulta no cambian en la vida del trabajo.
+        """
+        consulta = select(TrabajoFila.ambito_id).where(
+            TrabajoFila.id == trabajo_id,
+            TrabajoFila.ambito == Ambito.licitacion.value,
+            TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_REQUISITOS]),
+        )
+        with self._fabrica() as sesion:
+            return sesion.execute(consulta).scalar_one_or_none()
 
     @staticmethod
     def _al_fallar(sesion: Session, fila: TrabajoFila, causa: str | None) -> None:
@@ -405,9 +409,12 @@ class AlmacenTrabajosSql:
             )
             .distinct()
         )
+        # En su propia sesión, por lo mismo que en `_licitacion_de_requisitos`. Con `limite` fijo, los vencidos de esas
+        # licitaciones solo pueden dejar de serlo entre esta lectura y la transacción: no aparece ninguno nuevo.
+        with self._fabrica() as sesion:
+            licitaciones = sorted(sesion.execute(agotadas).scalars())
         with self._fabrica.begin() as sesion:
             # Las licitaciones se bloquean antes que los trabajos, como en `cerrar`, y en orden.
-            licitaciones = sorted(sesion.execute(agotadas).scalars())
             estados = {x: bloquear_licitacion(sesion, x) for x in licitaciones}
             filas = sesion.execute(consulta).scalars().all()
             for fila in filas:
