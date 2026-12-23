@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from secopilot.dominio.cuentas import OwnerId
@@ -77,6 +78,9 @@ def test_quitar_reemplaza_la_lista_y_no_toca_la_postulacion_enviada_de_otra_empr
     confirmar_postulacion(contenedor, de_a, owner_id=empresa_a)
     de_b, (primero, segundo), (uno, otro) = _preparada(contenedor, licitacion_id, empresa_b)
     asociar_evidencias(contenedor, de_b, segundo, [uno], owner_id=empresa_b)
+    with pytest.raises(PostulacionEnviada):  # aún en borrador: para otra empresa no hay nada que reemplazar
+        contenedor.postulaciones.reemplazar(de_b, primero, [], owner_id=empresa_a, creado_en=contenedor.reloj())
+    assert _evidencias(contenedor, de_b, empresa_b) == [[uno, otro], [uno]]
 
     assert asociar_evidencias(contenedor, de_b, primero, [otro, uno], owner_id=empresa_b) == [otro, uno]
     assert _evidencias(contenedor, de_b, empresa_b) == [[otro, uno], [uno]]  # el orden pedido queda guardado
@@ -93,6 +97,74 @@ def test_quitar_reemplaza_la_lista_y_no_toca_la_postulacion_enviada_de_otra_empr
     with pytest.raises(PostulacionEnviada):
         contenedor.postulaciones.reemplazar(de_a, primero, [], owner_id=empresa_a, creado_en=contenedor.reloj())
     assert _evidencias(contenedor, de_a, empresa_a) == [documentos_a, []]
+
+
+def test_quitar_y_anadir_a_la_vez_y_un_fallo_al_insertar_no_borra(
+    fabrica_cola: sessionmaker[Session],
+) -> None:
+    empresa = OwnerId(uuid4())
+    contenedor = _contenedor(fabrica_cola)
+    postulacion_id, (primero, _), (uno, otro) = _preparada(contenedor, _publicada(contenedor), empresa)
+    asociar_evidencias(contenedor, postulacion_id, primero, [uno], owner_id=empresa)
+
+    asociar_evidencias(contenedor, postulacion_id, primero, [otro], owner_id=empresa)
+    assert _evidencias(contenedor, postulacion_id, empresa) == [[otro], []]
+
+    with pytest.raises(IntegrityError):  # el documento no existe: falla la inserción, ya hecho el borrado
+        contenedor.postulaciones.reemplazar(
+            postulacion_id, primero, [uuid4()], owner_id=empresa, creado_en=contenedor.reloj()
+        )
+    assert _evidencias(contenedor, postulacion_id, empresa) == [[otro], []]
+
+
+@pytest.mark.parametrize("cambio", ["reordenar", "sustituir"])
+def test_cambiar_sin_variar_el_numero_de_vinculos_entre_la_lectura_y_la_confirmacion(
+    fabrica_cola: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, cambio: str
+) -> None:
+    empresa = OwnerId(uuid4())
+    contenedor = _contenedor(fabrica_cola)
+    postulacion_id, (primero, _), (uno, otro) = _preparada(contenedor, _publicada(contenedor), empresa)
+    if cambio == "sustituir":
+        asociar_evidencias(contenedor, postulacion_id, primero, [uno], owner_id=empresa)
+    despues = [otro, uno] if cambio == "reordenar" else [otro]
+    _antes_de(
+        monkeypatch,
+        contenedor.postulaciones,
+        "confirmar",
+        lambda: asociar_evidencias(contenedor, postulacion_id, primero, despues, owner_id=empresa),
+    )
+
+    confirmar_postulacion(contenedor, postulacion_id, owner_id=empresa)
+
+    assert _fijados(contenedor, postulacion_id, empresa) == [tuple(despues), ()]
+
+
+def test_lo_que_otra_peticion_quita_no_se_vuelve_a_vincular_sin_validar(
+    fabrica_cola: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    empresa = OwnerId(uuid4())
+    contenedor = _contenedor(fabrica_cola)
+    postulacion_id, (primero, _), (uno, otro) = _preparada(contenedor, _publicada(contenedor), empresa)
+    _antes_de(
+        monkeypatch,
+        contenedor.postulaciones,
+        "reemplazar",
+        lambda: asociar_evidencias(contenedor, postulacion_id, primero, [uno], owner_id=empresa),
+    )
+    llamadas: list[list[UUID]] = []
+    original = contenedor.postulaciones.reemplazar
+
+    def reemplazar(*args: Any, **kwargs: Any) -> None:
+        llamadas.append(list(kwargs["conservados"]))
+        original(*args, **kwargs)
+
+    monkeypatch.setattr(contenedor.postulaciones, "reemplazar", reemplazar)
+
+    # `otro` sigue procesado: al reintentar pasa la validación como documento nuevo.
+    asociar_evidencias(contenedor, postulacion_id, primero, [uno, otro], owner_id=empresa)
+
+    assert llamadas[-1] == [uno]
+    assert _evidencias(contenedor, postulacion_id, empresa) == [[uno, otro], []]
 
 
 def test_quitar_entre_la_lectura_y_la_confirmacion_no_fija_lo_quitado(
