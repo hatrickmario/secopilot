@@ -6,8 +6,9 @@ Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) el 26-dic.
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
 Actualizado: 2026-12-23, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: MJ autorizó el 23-dic `make grabar` para EBI-145 (#133); con la grabación, Fabián revisa ese PR (HITL-3).
-El run sigue con EBI-142 (#134) y EBI-146 (lote 1). Un ingeniero lanza `make e2e-navegador` para EBI-153 y EBI-154.
+Próxima acción: el lote 1 espera a personas. (1) Fabián revisa la grabación de EBI-145 (#133,
+HITL-3). (2) Evaluación local de EBI-140 (#141) y EBI-155 (#142) y `hitl-approved` (HITL-4). EBI-47 empieza
+con EBI-155 fusionada. Un ingeniero lanza `make e2e-navegador` para EBI-153 y EBI-154 y la fila `S2-02-zip`.
 
 ## Historias
 
@@ -19,15 +20,15 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 |---|---|---|---|---|---|---|---|
 | 1 | 1 | EBI-147 · Unificar la subida | `unificar-subida` | 3 | merged | [#128](https://github.com/hatrickmario/secopilot/pull/128) | — |
 | 1 | 2 | EBI-141 · Publicación atómica | `publicacion-atomica` | 5 | merged | [#130](https://github.com/hatrickmario/secopilot/pull/130) | — |
-| 1 | 3 | EBI-145 · Valoración con la extracción real | `valoracion-extraccion-real` | 2 | awaiting-human | [#133](https://github.com/hatrickmario/secopilot/pull/133) | Grabación autorizada por MJ (23-dic, solo lo que falta); después, HITL-3 de Fabián |
-| 1 | 4 | EBI-142 · Quitar una evidencia ilegible | `quitar-evidencia` | 3 | in-review | [#134](https://github.com/hatrickmario/secopilot/pull/134) | Empezó con EBI-145 en espera de una persona; no depende de ella |
-| 1 | 5 | EBI-146 · Prueba «página rechazada» | `extraer-requisitos` | 1 | todo | — | Historia de solo pruebas (P22) |
-| 1 | 6 | EBI-149 · Pruebas pendientes de S1 | `pruebas-pendientes-s1` | 3 | todo | — | Aceptación de solo pruebas (P22); rojo en unitarias |
-| 1 | 7 | EBI-150 · Limpieza de salud | `limpieza-salud` | 1 | todo | — | Historia de solo pruebas (P22) |
-| 1 | 8 | S2-07 · EBI-81 · Corregir la ficha | `corregir-ficha` | 3 | todo | — | — |
-| 1 | 9 | S2-02 · EBI-46 · Descomprimir ZIP | `descomprimir-zip` | 8 | todo | — | Fila `S2-02-zip` |
-| 1 | 10 | EBI-140 · Marcas de agua | `marcas-de-agua` | 5 | todo | — | HITL-4 |
-| 1 | 11 | S2-04c · EBI-155 · Calidad de lectura | `calidad-lectura` | 5 | todo | — | HITL-4; fila `S2-04c-calidad` |
+| 1 | 3 | EBI-145 · Valoración con la extracción real | `valoracion-extraccion-real` | 2 | awaiting-human | [#133](https://github.com/hatrickmario/secopilot/pull/133) | Grabada el 23-dic con la autorización de MJ. Falta HITL-3 de Fabián |
+| 1 | 4 | EBI-142 · Quitar una evidencia ilegible | `quitar-evidencia` | 3 | merged | [#134](https://github.com/hatrickmario/secopilot/pull/134) | — |
+| 1 | 5 | EBI-146 · Prueba «página rechazada» | `extraer-requisitos` | 1 | merged | [#136](https://github.com/hatrickmario/secopilot/pull/136) | — |
+| 1 | 6 | EBI-149 · Pruebas pendientes de S1 | `pruebas-pendientes-s1` | 3 | merged | [#138](https://github.com/hatrickmario/secopilot/pull/138) | — |
+| 1 | 7 | EBI-150 · Limpieza de salud | `limpieza-salud` | 1 | merged | [#139](https://github.com/hatrickmario/secopilot/pull/139) | — |
+| 1 | 8 | S2-07 · EBI-81 · Corregir la ficha | `corregir-ficha` | 3 | merged | [#137](https://github.com/hatrickmario/secopilot/pull/137) | — |
+| 1 | 9 | S2-02 · EBI-46 · Descomprimir ZIP | `descomprimir-zip` | 8 | merged | [#140](https://github.com/hatrickmario/secopilot/pull/140) | Falta la fila `S2-02-zip` (ingeniero) |
+| 1 | 10 | EBI-140 · Marcas de agua | `marcas-de-agua` | 5 | awaiting-human | [#141](https://github.com/hatrickmario/secopilot/pull/141) | HITL-4: evaluación local `S1-06-extraccion` y `hitl-approved` |
+| 1 | 11 | S2-04c · EBI-155 · Calidad de lectura | `calidad-lectura` | 5 | awaiting-human | [#142](https://github.com/hatrickmario/secopilot/pull/142) | HITL-4: filas `S2-04c-calidad` y `S1-06-extraccion`, y `hitl-approved` |
 | 1 | 12 | S2-03 · EBI-47 · DOCX, XLSX y HTML | `leer-docx-xlsx-html` | 8 | todo | — | HITL-4; fila `S2-03-formatos` |
 | 1 | 13 | S2-04 · EBI-48 · OCR en segundo plano | `ocr-segundo-plano` | 8 | todo | — | HITL-4; `make ocr` y fila `S2-04-ocr` |
 | 1 | 14 | EBI-135 · Normalizar tablas | `normalizar-tablas` | 8 | todo | — | HITL-4; `make grabar` (agente) |
@@ -54,7 +55,7 @@ Fuera del run:
 
 Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 
-- 23-dic, MJ: autoriza `make grabar` para EBI-145, solo la valoración que falta (dos llamadas). La grabación de
+- 23-dic, MJ: autoriza `make grabar` para EBI-145, una vez y solo lo que falta. Lanzada en su Mac; la grabación de
   experiencia no se repite.
 
 ## Pendiente de decidir
@@ -65,6 +66,9 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
   lote 1 no termina antes del close del 26-dic. Decidir entre aplicar ya la línea de corte (S2-08b y S2-09 al Sprint
   3), mover el close o aceptar que se queden más historias fuera.
 
+- Lista de palabras legibles de EBI-155 (hallazgo 17): ampliarla antes de fusionar #142 o recalibrar en el close.
+- Texto en diagonal legítimo (hallazgo 16): aceptar la regla del ángulo o afinarla.
+
 ## Pendiente para el close
 
 - Corregir `S2-plan.md` §4.2: `publicar` lee `version_cambios` antes de comprobar las condiciones, no después (EBI-141).
@@ -73,7 +77,14 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
   cómo localizarlos.
 - Aplicar las `## Desviaciones` de cada `tasks.md` a su `design.md` y specs (L3).
 - Recalibrar `calidad_lectura_umbral` con la fila `S2-04c-calidad` (P3).
-- Archivar `extraer-requisitos` cuando EBI-146 esté fusionada.
+- Archivar `extraer-requisitos` (EBI-146 ya está fusionada).
+- Corregir `S2-plan.md` §4.2 y §4.11 y el design de `corregir-ficha`: el patrón es escribir con el borrador bloqueado y
+  subir `version_cambios` en la misma transacción, sin `deshacer` (EBI-81). Vale para S2-05 y S2-08.
+- Matizar la spec `leer-pdf`: una página sin texto puede tener bloques `marca_agua` (EBI-140), y la descripción de la ruta
+  de bloques en `api/documentos.py`.
+- Llevar al design de `descomprimir-zip` las decisiones de sus Desviaciones: entradas cifradas, evidencias sin `.zip` y
+  tope previo de registros.
+- ADR-009: falta `secopilot.pagina_propuesta` en la lista de atributos (EBI-149).
 
 ## Lecciones del run
 
