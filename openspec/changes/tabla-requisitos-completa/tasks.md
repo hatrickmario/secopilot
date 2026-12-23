@@ -56,8 +56,14 @@ none
 - Al recargar tras una decisión se conserva la tabla anterior hasta que llega la nueva. «Cargando propuestas…» sale en
   la primera carga y al cambiar de filtro. Si falla la carga de un filtro, sale el aviso de error sin recuento ni tabla.
 - Cambiar de filtro abandona el formulario de descarte abierto (la tabla se desmonta mientras carga).
-- Tras «Confirmar», el foco va al encabezado de propuestas, como al descartar, salvo que ya esté en otro control. No
-  se envían dos decisiones a la vez sobre la misma propuesta.
+- Tras «Confirmar», el foco va a la fila (no al botón) de la siguiente pendiente; si no hay siguiente, a la última
+  pendiente anterior, y si no queda ninguna, al encabezado de propuestas. No mueve la página ni quita el foco a otro
+  control. Tras descartar sigue yendo al encabezado (EBI-153). No se envían dos decisiones a la vez sobre la misma
+  propuesta.
+- `listarRequisitos` vuelve a la primera página si entre páginas cambia `total`, se repite un `id` o llega una página
+  vacía antes de tiempo. Al tercer intento fallido falla, y la pantalla avisa «No se pudieron cargar las propuestas.»
+  (en una recarga conserva la tabla anterior). Límite: un cambio que deje `total` igual y sin repetidos (un alta y una
+  baja entre dos páginas) puede no detectarse; un cursor en la API lo resolvería (posible en S3-07).
 - `sembrar_licitacion_con_requisitos` con `n` distinto de 250 y sin `estados` mantiene las proporciones; si `estados`
   no suma `n`, lanza `ValueError`.
 - `test_requisitos_total.py` borra al terminar el borrador que siembra: la base de G3 es de toda la sesión y

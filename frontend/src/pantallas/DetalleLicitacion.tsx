@@ -152,14 +152,18 @@ export function DetalleLicitacion({ id }: { id: string }) {
     decidir(requisito, () => descartarRequisito(id, requisito.id, motivo), "No se pudo descartar el requisito.");
 
   async function confirmar(requisito: Requisito, boton: HTMLButtonElement) {
+    const fila = boton.closest("tr");
     const confirmada = await decidir(
       requisito,
       () => confirmarRequisito(id, requisito.id),
       "No se pudo confirmar el requisito.",
     );
-    // El botón desaparece con la propuesta confirmada: el foco va al encabezado, salvo que ya esté en otro control.
-    if (confirmada && (document.activeElement === boton || document.activeElement === document.body)) {
-      tituloPropuestas.current?.focus();
+    // El botón desaparece con la propuesta confirmada: el foco va a la fila de otra pendiente (no a su botón, para que
+    // una tecla mantenida no la confirme) o al encabezado, salvo que ya esté en otro control. Sin mover la página.
+    // La fila cuenta como origen: Safari no enfoca el botón al pulsarlo, sino ella.
+    if (confirmada && [boton, fila, document.body].some((origen) => origen === document.activeElement)) {
+      const destino = (fila && otraFilaPendiente(fila)) ?? tituloPropuestas.current;
+      destino?.focus({ preventScroll: true });
     }
   }
 
@@ -277,6 +281,15 @@ export function DetalleLicitacion({ id }: { id: string }) {
   );
 }
 
+/** La fila de la siguiente propuesta pendiente; si no la hay, la de la última pendiente anterior. */
+function otraFilaPendiente(fila: HTMLTableRowElement): HTMLElement | undefined {
+  const filas = Array.from(fila.parentElement?.querySelectorAll<HTMLElement>('tr[data-fila="propuesta"]') ?? []);
+  const posicion = filas.indexOf(fila);
+  if (posicion < 0) return undefined;
+  const pendiente = (otra: HTMLElement) => otra.dataset.pendiente === "true";
+  return filas.slice(posicion + 1).find(pendiente) ?? filas.slice(0, posicion).reverse().find(pendiente);
+}
+
 function notasDe(d: Documento): string {
   const notas: string[] = [];
   if (d.causa_fallo) notas.push(`Causa: ${d.causa_fallo}`);
@@ -378,7 +391,7 @@ function TablaPropuestas({
         <tbody>
           {requisitos.map((r) => (
             <Fragment key={r.id}>
-              <tr data-fila="propuesta">
+              <tr data-fila="propuesta" data-pendiente={r.estado_revision === "pendiente_revision"} tabIndex={-1}>
                 <td>{r.texto_literal}</td>
                 <td>{etiqueta(r.tipo)}</td>
                 <td>{etiqueta(r.categoria)}</td>

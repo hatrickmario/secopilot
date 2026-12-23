@@ -61,19 +61,25 @@ describe("cliente de la API", () => {
     quitar();
   });
 
-  it("corta la carga de propuestas cuando una página llega vacía", async () => {
-    const llamadas = simular(json({ elementos: [{ id: "a" }], total: 3 }), json({ elementos: [], total: 3 }));
-    await expect(listarRequisitos("L1")).resolves.toEqual({ elementos: [{ id: "a" }], total: 3 });
-    expect(llamadas.map((l) => new URL(l.url, "http://x").searchParams.get("desplazamiento"))).toEqual(["0", "1"]);
+  const desplazamientos = (llamadas: Llamada[]) =>
+    llamadas.map((l) => new URL(l.url, "http://x").searchParams.get("desplazamiento"));
+  const pagina = (total: number, ...ids: string[]) => json({ elementos: ids.map((id) => ({ id })), total });
+
+  it.each([
+    ["cambia el total", pagina(2, "c")],
+    ["se repite una propuesta", pagina(3, "a")],
+    ["llega vacía antes de tiempo", pagina(3)],
+  ])("vuelve a la primera página si %s", async (_caso, segunda) => {
+    const llamadas = simular(pagina(3, "a", "b"), segunda, pagina(2, "b", "c"));
+    await expect(listarRequisitos("L1")).resolves.toEqual({ elementos: [{ id: "b" }, { id: "c" }], total: 2 });
+    expect(desplazamientos(llamadas)).toEqual(["0", "2", "0"]);
   });
 
-  it("devuelve el total de la última página si cambia a media carga", async () => {
-    const llamadas = simular(
-      json({ elementos: [{ id: "a" }], total: 3 }),
-      json({ elementos: [{ id: "b" }], total: 2 }),
-    );
-    await expect(listarRequisitos("L1")).resolves.toEqual({ elementos: [{ id: "a" }, { id: "b" }], total: 2 });
-    expect(llamadas).toHaveLength(2);
+  it("falla, sin devolver una lista parcial, si la lista cambia en los tres intentos", async () => {
+    const intento = () => [pagina(3, "a"), pagina(4, "b")];
+    const llamadas = simular(...intento(), ...intento(), ...intento());
+    await expect(listarRequisitos("L1")).rejects.toThrow("cambió mientras se cargaba");
+    expect(desplazamientos(llamadas)).toEqual(["0", "1", "0", "1", "0", "1"]);
   });
 
   it("confirma un requisito con un PATCH", async () => {

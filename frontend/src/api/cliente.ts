@@ -240,19 +240,40 @@ async function leerAvanceDe(clave: string): Promise<Avance> {
   return avance;
 }
 
-/**
- * Todas las propuestas de la licitación (o las de un estado), pidiendo páginas de 200 hasta reunir `total`. Una página
- * vacía corta la carga: si el total cambia a mitad, no se pide sin fin.
- */
-export async function listarRequisitos(id: string, estado?: EstadoRevision): Promise<Lista<Requisito>> {
+const INTENTOS_DE_CARGA = 3;
+
+/** Una pasada por las páginas de 200, o `null` si la lista cambió entre una y otra. */
+async function recorrerRequisitos(id: string, estado?: EstadoRevision): Promise<Lista<Requisito> | null> {
   const elementos: Requisito[] = [];
+  const vistos = new Set<string>();
+  let total: number | undefined;
   for (;;) {
     const consulta = new URLSearchParams({ limite: "200", desplazamiento: String(elementos.length) });
     if (estado) consulta.set("estado_revision", estado);
     const pagina = await json<Lista<Requisito>>(`${ruta(id)}/requisitos?${consulta}`);
-    elementos.push(...pagina.elementos);
-    if (pagina.elementos.length === 0 || elementos.length >= pagina.total) return { elementos, total: pagina.total };
+    total ??= pagina.total;
+    if (pagina.total !== total) return null;
+    for (const requisito of pagina.elementos) {
+      if (vistos.has(requisito.id)) return null;
+      vistos.add(requisito.id);
+      elementos.push(requisito);
+    }
+    if (elementos.length >= total) return { elementos, total };
+    if (pagina.elementos.length === 0) return null;
   }
+}
+
+/**
+ * Todas las propuestas de la licitación (o las de un estado). Si la lista cambia entre páginas (otro `total`, un `id`
+ * repetido o una página vacía antes de tiempo), el desplazamiento puede omitir propuestas: se empieza de nuevo y, al
+ * agotar los intentos, se falla en vez de devolver una lista incompleta.
+ */
+export async function listarRequisitos(id: string, estado?: EstadoRevision): Promise<Lista<Requisito>> {
+  for (let intento = 0; intento < INTENTOS_DE_CARGA; intento++) {
+    const lista = await recorrerRequisitos(id, estado);
+    if (lista) return lista;
+  }
+  throw new Error("La lista de propuestas cambió mientras se cargaba.");
 }
 
 export const confirmarRequisito = (id: string, requisitoId: string) =>
