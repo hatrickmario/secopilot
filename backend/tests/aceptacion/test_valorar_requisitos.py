@@ -8,10 +8,13 @@ Supuestos de interfaz que fija este archivo, además de los del design:
 - `contenedor.valorador = ValoradorModelo(ReordenadorDeterminista())` (`secopilot.servicios.valorador`,
   `secopilot.ia.reordenador`). Los módulos se importan dentro de la prueba; si aún no existen, el contenedor conserva
   `ValoradorFijo({})` y la prueba falla por aserción (el resultado queda `no_analizado`).
-- La extracción y la validación del pliego se preparan con `ClienteSimulado` (como `licitacion_publicada_s1`, pero con
-  la categoría `experiencia` en el requisito de experiencia, que el helper común no fija). Solo la valoración usa el
-  `ClienteReproductor` o un cliente propio: cada prueba con `usa_modelo` necesita una única grabación nueva, la suya
-  (`prompt_id="valoracion"`).
+- Sin `usa_modelo`, la extracción y la validación del pliego se preparan con `ClienteSimulado` (como
+  `licitacion_publicada_s1`, pero con la categoría `experiencia` en el requisito de experiencia, que el helper común no
+  fija), y la valoración usa un cliente propio.
+- Con `usa_modelo` (EBI-145, change `valoracion-extraccion-real`), la licitación se publica con
+  `_licitacion_publicada_grabada`: la extracción y la validación se reproducen siempre de `backend/tests/grabaciones`,
+  también en `make grabar`, y solo la valoración usa el cliente del entorno. Así la petición de valoración es la misma
+  que hace el recorrido de empresa de G3.
 - Cada requisito con evidencias hace una sola llamada con `prompt_id="valoracion"`. Los fragmentos de evidencia van
   en el mensaje de usuario como `<evidencia id="E1" pagina="1">texto</evidencia>`, con etiquetas por posición `E1` a
   `E6`; ni el `documento_id` ni ningún UUID entran en la petición (la huella de la grabación sería inestable).
@@ -24,8 +27,7 @@ Supuestos de interfaz que fija este archivo, además de los del design:
 - La experiencia queda siempre `incierto` con el motivo «faltan subcondiciones por valorar».
 - Con 8 documentos vinculados (más de 6 fragmentos) la petición lleva exactamente los 6 fragmentos de la empresa,
   etiquetados `E1` a `E6`.
-- Los escenarios con `usa_modelo` reproducen `backend/tests/grabaciones`; seguirán en rojo hasta que una persona
-  grabe (`make grabar`).
+- Los escenarios con `usa_modelo` siguen en rojo mientras falte la grabación de su valoración (`make grabar`).
 """
 
 import importlib
@@ -178,6 +180,24 @@ def _licitacion_publicada(contenedor: Any, cliente_admin: Any) -> str:
     ]
     contenedor.cliente_modelo = _validado(ClienteSimulado(respuestas))
 
+    licitacion_id = _borrador_procesado(contenedor, cliente_admin)
+    sembrado = [
+        r
+        for r in _requisitos(cliente_admin, licitacion_id)
+        if _normalizado(r["texto_literal"]) == REQUISITO_SEMBRADO_S1_07
+    ]
+    assert len(sembrado) == 1, "debe haber un requisito de sembrado"
+    descarte = cliente_admin.patch(
+        f"{RUTA_LICITACIONES}/{licitacion_id}/requisitos/{sembrado[0]['id']}",
+        json={"accion": "descartar", "motivo": "SINT no aplica a esta contratación"},
+    )
+    assert descarte.status_code == 200, f"el descarte devolvió {descarte.status_code}"
+    _publicar(cliente_admin, licitacion_id)
+    return licitacion_id
+
+
+def _borrador_procesado(contenedor: Any, cliente_admin: Any) -> str:
+    """Crea el borrador, adjunta `pliego_sint_s1()` y drena la cola con el `cliente_modelo` del contenedor."""
     consulta = cliente_admin.get("/api/v1/secop/procesos", params={"codigo": CODIGO_DEMO})
     assert consulta.status_code == 200, f"la consulta del proceso devolvió {consulta.status_code}"
     creada = cliente_admin.post(
@@ -189,19 +209,57 @@ def _licitacion_publicada(contenedor: Any, cliente_admin: Any) -> str:
     subida = cliente_admin.post(f"{RUTA_LICITACIONES}/{licitacion_id}/documentos", files=partes)
     assert subida.status_code == 201, f"la subida devolvió {subida.status_code}"
     _drenar(contenedor)
+    return licitacion_id
 
-    listado = cliente_admin.get(f"{RUTA_LICITACIONES}/{licitacion_id}/requisitos", params={"limite": 100})
+
+def _requisitos(cliente: Any, licitacion_id: str) -> list[dict[str, Any]]:
+    listado = cliente.get(f"{RUTA_LICITACIONES}/{licitacion_id}/requisitos", params={"limite": 100})
     assert listado.status_code == 200, f"la ruta de requisitos devolvió {listado.status_code}"
-    sembrado = [r for r in listado.json()["elementos"] if _normalizado(r["texto_literal"]) == REQUISITO_SEMBRADO_S1_07]
-    assert len(sembrado) == 1, "debe haber un requisito de sembrado"
-    descarte = cliente_admin.patch(
-        f"{RUTA_LICITACIONES}/{licitacion_id}/requisitos/{sembrado[0]['id']}",
-        json={"accion": "descartar", "motivo": "SINT no aplica a esta contratación"},
-    )
-    assert descarte.status_code == 200, f"el descarte devolvió {descarte.status_code}"
+    return list(listado.json()["elementos"])
+
+
+def _publicar(cliente_admin: Any, licitacion_id: str) -> None:
     publicada = cliente_admin.post(f"{RUTA_LICITACIONES}/{licitacion_id}/publicar")
     assert publicada.status_code == 200, f"la publicación devolvió {publicada.status_code}"
+
+
+def _licitacion_publicada_grabada(contenedor: Any, cliente_admin: Any) -> str:
+    """Publica `pliego_sint_s1()` con la extracción y la validación grabadas; devuelve el id de la licitación.
+
+    La validación grabada respalda también el requisito sembrado de S1-07: no queda pendiente y no se puede descartar
+    (409), así que se publica con los tres requisitos, como en el recorrido de G3.
+
+    El cliente es siempre el reproductor, diga lo que diga `SECOPILOT_CLIENTE_MODELO`: `make grabar` no debe volver a
+    grabar la extracción ni la validación.
+    """
+    modelo = importlib.import_module("secopilot.ia.modelo")
+    config = importlib.import_module("secopilot.config").Config(cliente_modelo="reproducir")
+    contenedor.cliente_modelo = modelo.crear_cliente_modelo(config)
+
+    licitacion_id = _borrador_procesado(contenedor, cliente_admin)
+    # Si faltara una grabación habría menos requisitos, o alguno quedaría sin validar y `confirmar-pendientes` lo
+    # taparía. Los tres salen de la extracción grabada y la validación grabada respalda los tres.
+    extraidos = {
+        _normalizado(r["texto_literal"]): (r["categoria"], r["estado_revision"])
+        for r in _requisitos(cliente_admin, licitacion_id)
+    }
+    assert extraidos == {
+        _normalizado(texto): (categoria, "validado_automaticamente")
+        for texto, categoria in (
+            (REQUISITO_EXISTENCIA_S1_11, "juridica"),
+            (REQUISITO_EXPERIENCIA_S1_11, "experiencia"),
+            (REQUISITO_SEMBRADO_S1_07, "documental"),
+        )
+    }, f"la extracción o la validación grabadas no se reprodujeron: {extraidos}"
+    confirmados = cliente_admin.post(f"{RUTA_LICITACIONES}/{licitacion_id}/requisitos/confirmar-pendientes")
+    assert confirmados.status_code == 200, f"confirmar-pendientes devolvió {confirmados.status_code}"
+    _publicar(cliente_admin, licitacion_id)
     return licitacion_id
+
+
+@pytest.fixture
+def publicada_grabada(contenedor: Any, cliente_admin: Any) -> str:
+    return _licitacion_publicada_grabada(contenedor, cliente_admin)
 
 
 @pytest.fixture
@@ -331,14 +389,14 @@ EXISTENCIA = [("SINT-existencia.pdf", certificado_existencia_sint_a())]
 EXPERIENCIA = [("SINT-experiencia.pdf", certificado_experiencia_sint_a())]
 
 
-# --- Escenarios con grabación (rojos hasta que una persona grabe) ------------------------------------------------
+# --- Escenarios con grabación (rojos mientras falte la de la valoración) -----------------------------------------
 
 
 @pytest.mark.fr("FR-14")
 @pytest.mark.scenario("valorar-requisitos:existencia-y-representacion-legal")
 @pytest.mark.usa_modelo
-def test_existencia_y_representacion_legal(cliente_sint_a: Any, contenedor: Any, publicada: str) -> None:
-    preparada = _preparar(cliente_sint_a, contenedor, publicada, existencia=EXISTENCIA)
+def test_existencia_y_representacion_legal(cliente_sint_a: Any, contenedor: Any, publicada_grabada: str) -> None:
+    preparada = _preparar(cliente_sint_a, contenedor, publicada_grabada, existencia=EXISTENCIA)
     contenedor.cliente_modelo = _cliente_reproductor()
     _instalar_valorador(contenedor)
 
@@ -357,8 +415,8 @@ def test_existencia_y_representacion_legal(cliente_sint_a: Any, contenedor: Any,
 @pytest.mark.fr("FR-13")
 @pytest.mark.scenario("valorar-requisitos:objeto-de-la-experiencia")
 @pytest.mark.usa_modelo
-def test_objeto_de_la_experiencia(cliente_sint_a: Any, contenedor: Any, publicada: str) -> None:
-    preparada = _preparar(cliente_sint_a, contenedor, publicada, experiencia=EXPERIENCIA)
+def test_objeto_de_la_experiencia(cliente_sint_a: Any, contenedor: Any, publicada_grabada: str) -> None:
+    preparada = _preparar(cliente_sint_a, contenedor, publicada_grabada, experiencia=EXPERIENCIA)
     contenedor.cliente_modelo = _cliente_reproductor()
     _instalar_valorador(contenedor)
 
@@ -373,6 +431,25 @@ def test_objeto_de_la_experiencia(cliente_sint_a: Any, contenedor: Any, publicad
     assert objeto["cita"] is not None, "la subcondición cita el contrato"
     _afirmar_cita_en(objeto["cita"], preparada.documentos["SINT-experiencia.pdf"], TEXTOS_EXPERIENCIA)
     assert resultado["cita_requisito"]["texto"]
+
+
+@pytest.mark.fr("FR-14")
+@pytest.mark.scenario("valoracion-extraccion-real:valoracion-sobre-la-extraccion-grabada")
+@pytest.mark.usa_modelo
+def test_valoracion_extraccion_real(cliente_sint_a: Any, contenedor: Any, publicada_grabada: str) -> None:
+    preparada = _preparar(cliente_sint_a, contenedor, publicada_grabada, existencia=EXISTENCIA)
+    contenedor.cliente_modelo = _cliente_reproductor()
+    _instalar_valorador(contenedor)
+
+    resultado = _valorar(cliente_sint_a, contenedor, preparada)[preparada.existencia_id]
+
+    assert "grabacion_faltante" not in (resultado["motivo"] or ""), f"motivo: {resultado['motivo']}"
+    assert resultado["estado"] in ESTADOS_VALORADOS, f"estado: {resultado['estado']} (motivo {resultado['motivo']})"
+    assert resultado["origen"] == "ia"
+    assert resultado["explicacion"], "la valoración lleva explicación"
+    assert resultado["cita_requisito"]["texto"], "la valoración lleva la cita del requisito"
+    assert resultado["cita_evidencia"] is not None, "la valoración lleva la cita de la evidencia"
+    _afirmar_cita_en(resultado["cita_evidencia"], preparada.documentos["SINT-existencia.pdf"], [TEXTO_EXISTENCIA])
 
 
 # --- Estado citado, con un cliente que responde ---------------------------------------------------------------------
