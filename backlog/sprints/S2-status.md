@@ -6,8 +6,8 @@ Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) el 26-dic.
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
 Actualizado: 2026-12-23, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: el lote 1 espera a personas. (1) MJ confirma por escrito `make grabar` para EBI-145 (#133) y Fabián
-revisa ese PR (HITL-3). (2) Evaluación local de EBI-140 (#141) y EBI-155 (#142) y `hitl-approved` (HITL-4). EBI-47 empieza
+Próxima acción: el lote 1 espera a personas. (1) Fabián revisa la grabación de EBI-145 (#133,
+HITL-3). (2) Evaluación local de EBI-140 (#141) y EBI-155 (#142) y `hitl-approved` (HITL-4). EBI-47 empieza
 con EBI-155 fusionada. Un ingeniero lanza `make e2e-navegador` para EBI-153 y EBI-154 y la fila `S2-02-zip`.
 
 ## Historias
@@ -20,7 +20,7 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 |---|---|---|---|---|---|---|---|
 | 1 | 1 | EBI-147 · Unificar la subida | `unificar-subida` | 3 | merged | [#128](https://github.com/hatrickmario/secopilot/pull/128) | — |
 | 1 | 2 | EBI-141 · Publicación atómica | `publicacion-atomica` | 5 | merged | [#130](https://github.com/hatrickmario/secopilot/pull/130) | — |
-| 1 | 3 | EBI-145 · Valoración con la extracción real | `valoracion-extraccion-real` | 2 | awaiting-human | [#133](https://github.com/hatrickmario/secopilot/pull/133) | MJ eligió «Grabar solo lo que falta» en la tarjeta (23-dic); falta su confirmación escrita para lanzarla en su Mac. Después, HITL-3 de Fabián |
+| 1 | 3 | EBI-145 · Valoración con la extracción real | `valoracion-extraccion-real` | 2 | awaiting-human | [#133](https://github.com/hatrickmario/secopilot/pull/133) | Grabada el 23-dic con la autorización de MJ. Falta HITL-3 de Fabián |
 | 1 | 4 | EBI-142 · Quitar una evidencia ilegible | `quitar-evidencia` | 3 | merged | [#134](https://github.com/hatrickmario/secopilot/pull/134) | — |
 | 1 | 5 | EBI-146 · Prueba «página rechazada» | `extraer-requisitos` | 1 | merged | [#136](https://github.com/hatrickmario/secopilot/pull/136) | — |
 | 1 | 6 | EBI-149 · Pruebas pendientes de S1 | `pruebas-pendientes-s1` | 3 | merged | [#138](https://github.com/hatrickmario/secopilot/pull/138) | — |
@@ -55,8 +55,8 @@ Fuera del run:
 
 Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 
-- 23-dic, MJ: elige en la tarjeta «Grabar solo lo que falta» para EBI-145 (dos llamadas; la grabación de experiencia no
-  se repite). La orden aún no se ha lanzado: falta su confirmación escrita.
+- 23-dic, MJ: autoriza `make grabar` para EBI-145, una vez y solo lo que falta. Lanzada en su Mac; la grabación de
+  experiencia no se repite.
 
 ## Pendiente de decidir
 
