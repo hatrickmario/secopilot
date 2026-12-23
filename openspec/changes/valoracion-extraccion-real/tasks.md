@@ -3,7 +3,7 @@
 - [x] 1.1 (tester) `_licitacion_publicada_grabada` y los dos escenarios con `usa_modelo` sobre la extracción grabada;
   prueba del escenario nuevo; evidencia de rojo (falta la grabación)
 - [x] 1.2 (tester) Comprobar la categoría de la extracción grabada para los requisitos de S1-11b (Decisions)
-- [ ] 1.3 `make grabar PRUEBA=…` por la sesión del run con la autorización de MJ (P7, §4.11); commit `Role: dev` con
+- [x] 1.3 `make grabar PRUEBA=…` por la sesión del run con la autorización de MJ (P7, §4.11); commit `Role: dev` con
   las grabaciones nuevas y sin las que nadie reproduce
 - [x] 1.4 (dev) G3 de empresa exige estados exactos: quitar el `TODO(HITL-4)` de `test_flujo_empresa.py`
 - [ ] 1.5 PR con `hitl-approved` (HITL-3 por `backend/tests/grabaciones/**`)
