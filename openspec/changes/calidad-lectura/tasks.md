@@ -5,7 +5,7 @@
 - [x] 1.3 La etapa `lectura` calcula la calidad por página en los dos orígenes; migración de la columna en `lecturas`
 - [x] 1.4 `Documento.calidad`, `calidades` y `paginas_lectura_deficiente`; `Requisito.lectura_deficiente` (migración
   en `requisitos`); regenerar `backend/openapi.json`
-- [ ] 1.5 Extracción: marcar `lectura_deficiente`; validación: no llamar al modelo y dejar `pendiente_revision` con
+- [x] 1.5 Extracción: marcar `lectura_deficiente`; validación: no llamar al modelo y dejar `pendiente_revision` con
   motivo `lectura_deficiente`
 - [ ] 1.6 Fábrica `paginas_degradadas` y `TEXTO_CALIDAD_MEDIA` en `backend/tests/fabricas/pdf.py`
 - [ ] 1.7 Rutina `S2-04c-calidad` en `harness/comprobaciones_locales.py`: espera al final de la `lectura` (no a la

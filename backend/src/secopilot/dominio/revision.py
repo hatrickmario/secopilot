@@ -10,6 +10,8 @@ from secopilot.dominio.trabajos import TipoPropietario
 
 MOTIVO_VALIDACION_FALLIDA = "validación fallida"
 MOTIVO_AUSENTE = "el agente no dio un motivo"
+# La cita viene de una página mal leída: la revisa administración, diga lo que diga el agente (FR-05, FR-30).
+MOTIVO_LECTURA_DEFICIENTE = "lectura_deficiente"
 
 
 @dataclass(frozen=True)

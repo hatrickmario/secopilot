@@ -1,5 +1,7 @@
 """Etapa `validacion` (FR-30): un agente comprueba si la fuente respalda cada requisito extraído.
 
+Un requisito con «Lectura deficiente» (FR-05) no se envía al agente: queda pendiente de revisión.
+
 Hay un trabajo por requisito. La etapa no escribe: devuelve el `ResultadoValidacion` y `cerrar` lo guarda. Si el trabajo
 termina `fallido`, por el motivo que sea, el almacén de trabajos deja el requisito `pendiente_revision` en la misma
 transacción (ADR-008 §3.7).
@@ -8,7 +10,13 @@ transacción (ADR-008 §3.7).
 from typing import TYPE_CHECKING, Any
 
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.revision import RespuestaValidacion, ResultadoValidacion, estado_tras_validacion
+from secopilot.dominio.requisitos import EstadoRevision, Requisito
+from secopilot.dominio.revision import (
+    MOTIVO_LECTURA_DEFICIENTE,
+    RespuestaValidacion,
+    ResultadoValidacion,
+    estado_tras_validacion,
+)
 from secopilot.dominio.trabajos import Trabajo
 from secopilot.ia.modelo import ClienteModelo
 from secopilot.ia.validacion import SalidaValidacion, cargar_sistema, peticion_de_requisito
@@ -24,6 +32,24 @@ def validar_requisito(contenedor: "Contenedor", trabajo: Trabajo, modelo: Client
     requisito = contenedor.requisitos.obtener(trabajo.unidad_id, ambito_id=trabajo.ambito_id, owner_id=propietario)
     if requisito is None:
         raise EtapaFallida(ResultadoValidacion.causa_retirado)
+    if requisito.lectura_deficiente:
+        estado, motivo = EstadoRevision.pendiente_revision, MOTIVO_LECTURA_DEFICIENTE
+    else:
+        estado, motivo = _preguntar_al_agente(contenedor, requisito, modelo)
+    return ResultadoValidacion(
+        tipo_propietario=trabajo.tipo_propietario,
+        owner_id=propietario,
+        ambito_id=trabajo.ambito_id,
+        documento_id=requisito.documento_id,
+        requisito_id=requisito.id,
+        estado=estado,
+        motivo=motivo,
+    )
+
+
+def _preguntar_al_agente(
+    contenedor: "Contenedor", requisito: Requisito, modelo: ClienteModelo
+) -> tuple[EstadoRevision, str]:
     respuesta = modelo.completar_json(
         peticion_de_requisito(
             cargar_sistema(contenedor.directorio_prompts),
@@ -35,16 +61,7 @@ def validar_requisito(contenedor: "Contenedor", trabajo: Trabajo, modelo: Client
         )
     )
     salida = SalidaValidacion.model_validate(respuesta.datos)
-    estado, motivo = estado_tras_validacion(RespuestaValidacion(salida.respalda, salida.motivo))
-    return ResultadoValidacion(
-        tipo_propietario=trabajo.tipo_propietario,
-        owner_id=propietario,
-        ambito_id=trabajo.ambito_id,
-        documento_id=requisito.documento_id,
-        requisito_id=requisito.id,
-        estado=estado,
-        motivo=motivo,
-    )
+    return estado_tras_validacion(RespuestaValidacion(salida.respalda, salida.motivo))
 
 
 def etapa_validacion(contexto: Any, trabajo: Trabajo) -> ResultadoValidacion:
