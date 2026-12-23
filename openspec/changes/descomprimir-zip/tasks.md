@@ -1,21 +1,21 @@
 ## 1. Tareas
 
-- [ ] 1.1 `servicios/zip.py`: `expandir` con rutas inseguras, enlaces, límites por entrada y totales, anidados y
+- [x] 1.1 `servicios/zip.py`: `expandir` con rutas inseguras, enlaces, límites por entrada y totales, anidados y
   archivos ignorados (100 % de ramas en las reglas puras que extraiga a `dominio/`)
-- [ ] 1.2 Causas `zip_ruta_insegura`, `zip_limite_excedido` y `zip_ilegible` en `dominio/documentos.py` y en el
+- [x] 1.2 Causas `zip_ruta_insegura`, `zip_limite_excedido` y `zip_ilegible` en `dominio/documentos.py` y en el
   contrato; `nombre_con_ruta`
-- [ ] 1.3 Migración: `documentos` y `documentos_empresa` con `tipo_contenido`, `origen_zip_id` y `ruta_interna`;
+- [x] 1.3 Migración: `documentos` y `documentos_empresa` con `tipo_contenido`, `origen_zip_id` y `ruta_interna`;
   `nombre` y `ruta_interna` a `String(1000)`; tabla `rechazos_zip` (`documento_id`, `ruta_interna`, `causa`,
   `existente_id`, propietario). Columnas nuevas con valor por defecto o nulas (S2-plan §4.11)
-- [ ] 1.4 `servicios/subida.py`: admitir `.zip` por extensión y firma en los dos destinos
-- [ ] 1.5 Etapa `lectura` de un documento ZIP: expandir, subir los hijos, devolver `ResultadoExpansion`;
+- [x] 1.4 `servicios/subida.py`: admitir `.zip` por extensión y firma en los dos destinos
+- [x] 1.5 Etapa `lectura` de un documento ZIP: expandir, subir los hijos, devolver `ResultadoExpansion`;
   `AlmacenTrabajos.cerrar` lo escribe con `SELECT … FOR UPDATE` del estado de la licitación y encola la `lectura` de
   cada hijo; publicada: `hecho` sin escribir, evento `secopilot.escritura_descartada` y borrado de los objetos. El ZIP
   no encadena más etapas
-- [ ] 1.6 Campos nuevos de `Documento` en la API; regenerar `backend/openapi.json`
-- [ ] 1.7 Fábricas `backend/tests/fabricas/zip.py` con las firmas del `design.md`
-- [ ] 1.9 ADR-008: §3.5 (campos de `Documento`) y §3.12 (orden de comprobaciones por entrada)
-- [ ] 1.8 Rutina `S2-02-zip` en `harness/comprobaciones_locales.py` (la fila ya está en
+- [x] 1.6 Campos nuevos de `Documento` en la API; regenerar `backend/openapi.json`
+- [x] 1.7 Fábricas `backend/tests/fabricas/zip.py` con las firmas del `design.md`
+- [x] 1.9 ADR-008: §3.5 (campos de `Documento`) y §3.12 (orden de comprobaciones por entrada)
+- [x] 1.8 Rutina `S2-02-zip` en `harness/comprobaciones_locales.py` (la fila ya está en
   `eval/comprobaciones-locales.md`): adjunta `07. Cotizaciones.zip` y `FORMATOS.zip` de CO1.NTC.10040840 y da, por ZIP,
   documentos creados, rechazados por causa y si cada uno lleva su ruta interna (valores agregados)
 
@@ -73,4 +73,19 @@ Comprobación local (ingeniero): fila `S2-02-zip`, con `make comprobar-local`.
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- **`existente_id`.** Un `duplicado` de un archivo que ya estaba en el destino dice su id, también en una licitación. El
+  repetido dentro del mismo ZIP lo lleva a `null`: `ArchivoDeZip` no tiene id. El que aparece entre la expansión y el
+  cierre lo lleva siempre.
+- **`zip_ilegible`** es también la causa de una entrada cifrada o con un método de compresión distinto de *stored* y
+  *deflate* (`bzip2` y `lzma` descomprimen sin tope de memoria).
+- **Nombres.** Sin la marca de UTF-8, un nombre se lee como UTF-8 si sus bytes lo son y, si no, como cp437. Un ZIP con
+  un nombre marcado como UTF-8 que no lo es no se puede abrir entero: es `zip_ilegible`.
+- **Descomprimido total.** Cuenta los bytes leídos: de una entrada que se corta por razón o por tamaño, lo leído hasta
+  el corte. Por lo mismo, una entrada que pasa del límite por archivo antes de llegar a la razón es `tamano_excedido`.
+- **Directorio central.** Antes de abrir un ZIP se cuentan sus registros; con más de 10 veces el límite de entradas
+  (más 100), carpetas incluidas, el ZIP entero es `zip_limite_excedido`.
+- **Evidencias.** La carga de evidencias de una postulación sigue rechazando `.zip` (`formato_no_admitido`) y un ZIP
+  del repositorio no se puede vincular (409 `documento-no-vinculable`): no tiene fragmentos.
+- **Publicar.** Un ZIP no es un documento vigente; mientras no se ha expandido sigue contando como en proceso.
+- **Descarga.** `Content-Disposition` de un archivo que salió de un ZIP lleva solo su nombre de archivo, sin la ruta.
+- **Tipos del frontend** (`frontend/src/api/cliente.ts`): fuera del Contact set, solo tipos.
