@@ -60,3 +60,9 @@ la comprobación y el `UPDATE`, en los dos órdenes. Además, la clave foránea 
   fallado. `reencolar_vencidos` deja `hecho` el que agota intentos, sin evento (no pasa por `trabajos/cola.py`).
 - `cerrar` y `reencolar_vencidos` averiguan la licitación en una sesión aparte, antes de su transacción: una lectura sin
   bloqueo dentro de ella fijaba la instantánea y MariaDB respondía 1020 (G2).
+- `escribir_en_borrador` añade `escribio` (por defecto, siempre): con `escribir_antes`, un archivo rechazado no anota
+  nada y solo vuelve a exigir el borrador. `confirmar-pendientes` sin pendientes tampoco anota.
+- La reparación de un duplicado sin trabajo, que sigue dentro de `guardar`, anota el cambio antes de encolar.
+- La migración 0015 para antes del primer DDL si hay vínculos sin requisito (no lo comprueba con `--sql`).
+- Fuera del Contact set: `DetalleLicitacion.tsx` vuelve a leer documentos, avance y requisitos tras
+  `cambios_concurrentes`, con su prueba `DetalleLicitacion.test.tsx`.

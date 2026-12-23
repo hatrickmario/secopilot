@@ -193,7 +193,7 @@ Administración no tiene ninguna ruta hacia el repositorio, las postulaciones ni
 
 1. **Reclamar** (transacción corta): `SELECT … FOR UPDATE SKIP LOCKED` sobre un trabajo `pendiente`. Pasa a `en_curso`, suma 1 a `intentos` y recibe un `token_reclamo` nuevo. Si InnoDB aborta la transacción por interbloqueo (error 1213), se repite hasta 3 veces con una espera corta y algo de azar (#106, EBI-143).
 2. **Procesar**, sin transacción abierta.
-3. **Cerrar** (una transacción): la función de la etapa devuelve su resultado (`ResultadoEtapa`, en `secopilot.dominio.resultados`: hoy los de `lectura`, `extraccion`, `validacion`, `indexacion` y `valoracion`) y `cerrar(..., resultado=)` lo escribe junto con el estado del trabajo con `UPDATE … WHERE id = ? AND token_reclamo = ?`. Si afecta a 0 filas, el trabajo se reencoló mientras tanto: se revierte y el resultado se descarta. Así ningún resultado se escribe dos veces.
+3. **Cerrar** (una transacción): la función de la etapa devuelve su resultado (`ResultadoEtapa`, en `secopilot.dominio.resultados`: hoy los de `lectura`, `extraccion`, `validacion`, `indexacion` y `valoracion`) y `cerrar(..., resultado=)` lo escribe junto con el estado del trabajo con `UPDATE … WHERE id = ? AND token_reclamo = ?`. Si afecta a 0 filas, el trabajo se reencoló mientras tanto: se revierte y el resultado se descarta. Así ningún resultado se escribe dos veces. En una licitación publicada, `extraccion` y `validacion` no escriben ni encolan: el trabajo queda `hecho` (`Cierre.descartado`) y deja el evento `secopilot.escritura_descartada` (EBI-141).
 
 **Registro de etapas.** Cada etapa de producto se registra en `Contenedor.__init__` con `trabajos.etapas.registrar_etapa(registro, etapa, funcion)`. `Contenedor.en_memoria(etapas=…)` activa solo las que pide cada prueba. Falta un parámetro para la versión del prompt de la etapa (hallazgo 23 de S1).
 
@@ -218,8 +218,8 @@ Como mucho hay 6 peticiones HTTP al modelo por llamada a `ClienteModelo`, y 12 s
 |---|---|---|
 | `lectura` | Documento `error_lectura`, con causa | No produce requisitos ni evidencias |
 | `clasificacion` | Documento `sin_clasificar` | No produce requisitos; el usuario puede fijar su rol a mano y reintentar |
-| `extraccion` | Documento `extraccion_fallida` | Faltan los requisitos de ese documento |
-| `validacion` | Requisito `pendiente_revision` | Nunca queda validado por defecto: lo resuelve administración |
+| `extraccion` | Documento `extraccion_fallida` | Faltan los requisitos de ese documento. En una publicada no cambia nada |
+| `validacion` | Requisito `pendiente_revision` | Nunca queda validado por defecto: lo resuelve administración. En una publicada no cambia nada |
 | `indexacion` | Documento `indexacion_fallida` | No se puede vincular como evidencia hasta reintentar |
 | `valoracion` | Requisito "No analizado", con causa | Cuenta como brecha según las reglas del dominio |
 | `resumen` | Resumen no disponible | — |
