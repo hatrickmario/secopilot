@@ -11,7 +11,14 @@ from uuid import UUID
 
 from secopilot.dominio.bloques import Bloque, ResumenLectura
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
-from secopilot.dominio.documentos import Causa, Documento, DocumentoEmpresa, clave_objeto
+from secopilot.dominio.documentos import (
+    Causa,
+    Documento,
+    DocumentoEmpresa,
+    RechazadoZip,
+    TipoContenido,
+    clave_objeto,
+)
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoDocumento,
@@ -44,6 +51,16 @@ class DocumentoConEstado:
     causa_fallo: str | None = None
     requisitos_descartados: int | None = None
     paginas_sin_extraer: tuple[int, ...] | None = None
+    rechazados: tuple[RechazadoZip, ...] | None = None  # solo en un ZIP ya expandido
+
+
+def rechazados_de(
+    documento: Documento | DocumentoEmpresa, estado: EstadoDocumento, rechazos: dict[UUID, list[RechazadoZip]]
+) -> tuple[RechazadoZip, ...] | None:
+    """Lo que rechazó un ZIP expandido (su único trabajo, `lectura`, hecho); `None` en lo demás."""
+    if documento.tipo_contenido is not TipoContenido.zip or estado is not EstadoDocumento.procesado:
+        return None
+    return tuple(rechazos.get(documento.id, ()))
 
 
 @dataclass(frozen=True)
@@ -87,18 +104,21 @@ def listar_documentos(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: 
     )
     lecturas = contenedor.bloques.resumenes(licitacion_id, owner_id=owner_id)
     extracciones = contenedor.requisitos.resumenes(licitacion_id, owner_id=owner_id)
+    rechazos = contenedor.documentos.rechazados(licitacion_id, owner_id=owner_id)
     resultado: list[DocumentoConEstado] = []
     for documento in contenedor.documentos.listar(licitacion_id, owner_id=owner_id):
         propios = [t for t in trabajos if t.unidad_id == documento.id]
         extraccion = extracciones.get(documento.id)
+        estado = estado_documento(propios)
         resultado.append(
             DocumentoConEstado(
                 documento,
-                estado_documento(propios),
+                estado,
                 lecturas.get(documento.id),
                 causa_fallo_documento(propios),
                 extraccion.descartados if extraccion is not None else None,
                 extraccion.paginas_sin_extraer if extraccion is not None else None,
+                rechazados_de(documento, estado, rechazos),
             )
         )
     return resultado

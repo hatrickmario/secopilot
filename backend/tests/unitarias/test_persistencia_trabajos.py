@@ -299,3 +299,37 @@ def test_reclamar_no_reintenta_otros_errores(error: Exception) -> None:
         almacen.reclamar({Etapa.lectura})
 
     assert fabrica.transacciones == 1
+
+
+class _SesionActualiza(_Sesion):
+    def execute(self, consulta: Any) -> Any:
+        return type("_R", (), {"rowcount": 1})()
+
+
+def _en_punto_de_salvaguarda() -> OperationalError:
+    """Si el 1213 salta dentro de un `SAVEPOINT`, deshacerlo falla con 1305 y el interbloqueo queda de contexto."""
+    error = OperationalError("ROLLBACK TO SAVEPOINT", {}, Exception(1305, "SAVEPOINT does not exist"))
+    error.__context__ = _interbloqueo()
+    return error
+
+
+@pytest.mark.parametrize("error", [_interbloqueo(), _en_punto_de_salvaguarda()])
+def test_cerrar_repite_la_transaccion_abortada_por_interbloqueo(error: Exception) -> None:
+    fabrica = _FabricaQueFalla(_SesionActualiza(), fallos=2, error=error)
+    esperas: list[float] = []
+    almacen = AlmacenTrabajosSql(fabrica, lambda: AHORA, esperar=esperas.append)  # type: ignore[arg-type]
+
+    assert almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.pendiente) is Cierre.escrito
+
+    assert (fabrica.transacciones, len(esperas)) == (3, 2)
+
+
+@pytest.mark.parametrize(("codigo", "transacciones"), [(1213, 3), (2013, 1)])
+def test_cerrar_deja_subir_lo_que_no_se_arregla_repitiendo(codigo: int, transacciones: int) -> None:
+    fabrica = _FabricaQueFalla(_SesionActualiza(), fallos=99, error=_interbloqueo(codigo))
+    almacen = AlmacenTrabajosSql(fabrica, lambda: AHORA, esperar=lambda _: None)  # type: ignore[arg-type]
+
+    with pytest.raises(OperationalError):
+        almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.pendiente)
+
+    assert fabrica.transacciones == transacciones

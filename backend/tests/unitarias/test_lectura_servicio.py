@@ -5,10 +5,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from secopilot.dominio.bloques import ResultadoLectura, TipoBloque
+from secopilot.dominio.bloques import TipoBloque
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, Perfil
 from secopilot.dominio.documentos import clave_objeto
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, Cierre, EstadoDocumento, EstadoTrabajo, Etapa, Trabajo
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, adjuntar, listar_bloques, listar_documentos
@@ -119,7 +120,7 @@ def test_el_resultado_de_un_worker_vencido_se_descarta_entero() -> None:
     licitacion_id = _licitacion(contenedor)
     (documento_id,) = _adjuntar(contenedor, licitacion_id, ("SINT-a.pdf", pliego_sint(2)))
 
-    def lenta(contexto: Contexto, trabajo: Trabajo) -> ResultadoLectura:
+    def lenta(contexto: Contexto, trabajo: Trabajo) -> ResultadoEtapa:
         resultado = etapa_lectura(contexto, trabajo)
         reloj.ahora += timedelta(seconds=contenedor.umbrales.latido_vencimiento_s + 1)
         assert cola.reencolar_vencidos(contexto.contenedor) == 1  # otro proceso la reencola mientras se ejecuta

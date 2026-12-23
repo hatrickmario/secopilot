@@ -6,9 +6,24 @@ from pydantic import BaseModel, Field
 
 from secopilot.dominio.bloques import Bloque as BloqueDominio
 from secopilot.dominio.bloques import ResumenLectura, TipoBloque
-from secopilot.dominio.documentos import Causa, DocumentoEmpresa
+from secopilot.dominio.documentos import Causa, DocumentoEmpresa, TipoContenido
 from secopilot.dominio.documentos import Documento as DocumentoDominio
+from secopilot.dominio.documentos import RechazadoZip as RechazadoZipDominio
 from secopilot.dominio.trabajos import EstadoDocumento
+
+
+class RechazadoZip(BaseModel):
+    """Una entrada de un ZIP que no se convirtió en documento, con su causa."""
+
+    ruta_interna: str = Field(description="Ruta dentro del ZIP; vacía si se rechaza el ZIP entero por un límite.")
+    causa: Causa
+    existente_id: UUID | None = Field(
+        default=None, description="Solo en `duplicado`: el documento que ya estaba en el destino, si se conoce."
+    )
+
+    @classmethod
+    def desde_dominio(cls, rechazo: RechazadoZipDominio) -> "RechazadoZip":
+        return cls(ruta_interna=rechazo.ruta_interna, causa=rechazo.causa, existente_id=rechazo.existente_id)
 
 
 class Documento(BaseModel):
@@ -30,7 +45,7 @@ class Documento(BaseModel):
     )
     causa_fallo: str | None = Field(
         default=None,
-        description="Solo si falló una etapa: `lectura:pdf_ilegible` o `lectura:pdf_cifrado` con estado `error_lectura`; "
+        description="Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado` o `lectura:zip_ilegible` con estado `error_lectura`; "
         "`modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con "
         "`indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
     )
@@ -44,6 +59,19 @@ class Documento(BaseModel):
         description="Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos "
         "hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
     )
+    tipo_contenido: TipoContenido = Field(
+        default=TipoContenido.archivo,
+        description="`zip` es solo un contenedor: sin bloques ni requisitos; cuentan los documentos que salen de él.",
+    )
+    origen_zip_id: UUID | None = Field(default=None, description="El documento ZIP del que sale; `null` si se subió.")
+    ruta_interna: str | None = Field(
+        default=None,
+        description="Ruta dentro del ZIP adjuntado, sin su nombre; los ZIP anidados van separados por `/`.",
+    )
+    rechazados: list[RechazadoZip] | None = Field(
+        default=None,
+        description="Solo en un ZIP ya expandido (vacía si no rechazó nada); `null` en lo demás.",
+    )
 
     @classmethod
     def desde_dominio(
@@ -54,6 +82,7 @@ class Documento(BaseModel):
         causa_fallo: str | None = None,
         requisitos_descartados: int | None = None,
         paginas_sin_extraer: tuple[int, ...] | None = None,
+        rechazados: tuple[RechazadoZipDominio, ...] | None = None,
     ) -> "Documento":
         return cls(
             id=documento.id,
@@ -67,6 +96,10 @@ class Documento(BaseModel):
             causa_fallo=causa_fallo,
             requisitos_descartados=requisitos_descartados,
             paginas_sin_extraer=list(paginas_sin_extraer) if paginas_sin_extraer is not None else None,
+            tipo_contenido=documento.tipo_contenido,
+            origen_zip_id=documento.origen_zip_id,
+            ruta_interna=documento.ruta_interna,
+            rechazados=[RechazadoZip.desde_dominio(x) for x in rechazados] if rechazados is not None else None,
         )
 
 

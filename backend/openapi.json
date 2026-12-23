@@ -141,7 +141,10 @@
           "duplicado",
           "formato_no_admitido",
           "firma_no_coincide",
-          "tamano_excedido"
+          "tamano_excedido",
+          "zip_ruta_insegura",
+          "zip_limite_excedido",
+          "zip_ilegible"
         ],
         "title": "Causa",
         "type": "string"
@@ -332,7 +335,7 @@
                 "type": "null"
               }
             ],
-            "description": "Solo si falló una etapa: `lectura:pdf_ilegible` o `lectura:pdf_cifrado` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
+            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado` o `lectura:zip_ilegible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
             "title": "Causa Fallo"
           },
           "estado": {
@@ -362,6 +365,19 @@
           "nombre": {
             "title": "Nombre",
             "type": "string"
+          },
+          "origen_zip_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El documento ZIP del que sale; `null` si se subió.",
+            "title": "Origen Zip Id"
           },
           "paginas": {
             "anyOf": [
@@ -405,6 +421,21 @@
             "description": "Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
             "title": "Paginas Sin Extraer"
           },
+          "rechazados": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RechazadoZip"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en un ZIP ya expandido (vacía si no rechazó nada); `null` en lo demás.",
+            "title": "Rechazados"
+          },
           "requisitos_descartados": {
             "anyOf": [
               {
@@ -417,9 +448,26 @@
             "description": "Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; `null` mientras no se han extraído los requisitos.",
             "title": "Requisitos Descartados"
           },
+          "ruta_interna": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ruta dentro del ZIP adjuntado, sin su nombre; los ZIP anidados van separados por `/`.",
+            "title": "Ruta Interna"
+          },
           "tamano_bytes": {
             "title": "Tamano Bytes",
             "type": "integer"
+          },
+          "tipo_contenido": {
+            "$ref": "#/components/schemas/TipoContenido",
+            "default": "archivo",
+            "description": "`zip` es solo un contenedor: sin bloques ni requisitos; cuentan los documentos que salen de él."
           }
         },
         "required": [
@@ -474,7 +522,7 @@
                 "type": "null"
               }
             ],
-            "description": "Solo si falló una etapa: `lectura:pdf_ilegible` o `lectura:pdf_cifrado` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
+            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado` o `lectura:zip_ilegible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
             "title": "Causa Fallo"
           },
           "estado": {
@@ -508,6 +556,19 @@
           "nombre": {
             "title": "Nombre",
             "type": "string"
+          },
+          "origen_zip_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El documento ZIP del que sale; `null` si se subió.",
+            "title": "Origen Zip Id"
           },
           "paginas": {
             "anyOf": [
@@ -551,6 +612,21 @@
             "description": "Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
             "title": "Paginas Sin Extraer"
           },
+          "rechazados": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RechazadoZip"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en un ZIP ya expandido (vacía si no rechazó nada); `null` en lo demás.",
+            "title": "Rechazados"
+          },
           "requisitos_descartados": {
             "anyOf": [
               {
@@ -563,9 +639,26 @@
             "description": "Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; `null` mientras no se han extraído los requisitos.",
             "title": "Requisitos Descartados"
           },
+          "ruta_interna": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ruta dentro del ZIP adjuntado, sin su nombre; los ZIP anidados van separados por `/`.",
+            "title": "Ruta Interna"
+          },
           "tamano_bytes": {
             "title": "Tamano Bytes",
             "type": "integer"
+          },
+          "tipo_contenido": {
+            "$ref": "#/components/schemas/TipoContenido",
+            "default": "archivo",
+            "description": "`zip` es solo un contenedor: sin bloques ni requisitos; cuentan los documentos que salen de él."
           }
         },
         "required": [
@@ -1594,6 +1687,38 @@
         "title": "Rechazado",
         "type": "object"
       },
+      "RechazadoZip": {
+        "description": "Una entrada de un ZIP que no se convirtió en documento, con su causa.",
+        "properties": {
+          "causa": {
+            "$ref": "#/components/schemas/Causa"
+          },
+          "existente_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en `duplicado`: el documento que ya estaba en el destino, si se conoce.",
+            "title": "Existente Id"
+          },
+          "ruta_interna": {
+            "description": "Ruta dentro del ZIP; vacía si se rechaza el ZIP entero por un límite.",
+            "title": "Ruta Interna",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ruta_interna",
+          "causa"
+        ],
+        "title": "RechazadoZip",
+        "type": "object"
+      },
       "Requisito": {
         "description": "Una propuesta de requisito con su texto literal y el lugar del documento donde está.",
         "properties": {
@@ -2004,6 +2129,15 @@
           "fila_tabla"
         ],
         "title": "TipoBloque",
+        "type": "string"
+      },
+      "TipoContenido": {
+        "description": "Si el documento es un archivo o un ZIP que solo contiene a otros.",
+        "enum": [
+          "archivo",
+          "zip"
+        ],
+        "title": "TipoContenido",
         "type": "string"
       },
       "TipoRequisito": {
@@ -2476,7 +2610,7 @@
         "x-perfil": "administracion"
       },
       "post": {
-        "description": "Guarda cada PDF tal cual, con su huella SHA-256, y lo deja en cola para la lectura.\n\nMultipart con uno o más campos `archivos`. Un rechazo (`duplicado`, `formato_no_admitido`, `firma_no_coincide`,\n`tamano_excedido`) no afecta a los demás archivos ni a los ya adjuntados; si se rechazan todos, la respuesta sigue\nsiendo 201 con `guardados` vacío. Los límites son los de `prompts/umbrales.yaml`.",
+        "description": "Guarda cada PDF tal cual, con su huella SHA-256, y lo deja en cola para la lectura.\n\nUn `.zip` se guarda como contenedor (`tipo_contenido = zip`) y el worker lo expande: cada archivo admitido es un\ndocumento; lo que no se admite queda en `rechazados` del ZIP.\n\nMultipart con uno o más campos `archivos`. Un rechazo (`duplicado`, `formato_no_admitido`, `firma_no_coincide`,\n`tamano_excedido`) no afecta a los demás archivos ni a los ya adjuntados; si se rechazan todos, la respuesta sigue\nsiendo 201 con `guardados` vacío. Los límites son los de `prompts/umbrales.yaml`.",
         "operationId": "adjuntar_documentos_api_v1_licitaciones__licitacion_id__documentos_post",
         "parameters": [
           {
@@ -4100,7 +4234,7 @@
         "x-perfil": "empresa"
       },
       "post": {
-        "description": "Guarda cada PDF tal cual en el repositorio de la empresa de la sesión, con su huella SHA-256, y lo deja en cola.\n\nMultipart con uno o más campos `archivos`, con las mismas comprobaciones y causas de rechazo que la subida de una\nlicitación (`duplicado` es por repositorio: el mismo PDF en dos empresas no es un duplicado). Si se rechazan todos, la\nrespuesta sigue siendo 201 con `guardados` vacío.",
+        "description": "Guarda cada PDF tal cual en el repositorio de la empresa de la sesión, con su huella SHA-256, y lo deja en cola.\n\nUn `.zip` se guarda como contenedor y el worker lo expande, como en una licitación.\n\nMultipart con uno o más campos `archivos`, con las mismas comprobaciones y causas de rechazo que la subida de una\nlicitación (`duplicado` es por repositorio: el mismo PDF en dos empresas no es un duplicado). Si se rechazan todos, la\nrespuesta sigue siendo 201 con `guardados` vacío.",
         "operationId": "cargar_documentos_api_v1_repositorio_documentos_post",
         "requestBody": {
           "content": {

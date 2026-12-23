@@ -547,12 +547,69 @@ def rutina_valoracion(contexto: Contexto, fila: Fila) -> str:
     return f"{por_requisito}. {len(documentos)} documentos vinculados; licitación {publicacion}; {postulacion}"
 
 
+def _rutas_zip(celda: str) -> list[str]:
+    """Las rutas de una celda «`a.zip` y `b.zip`» (sin las comillas de los extremos, que ya quitó `leer_filas`)."""
+    return [r.strip("` ") for r in re.split(r"`\s+y\s+`", celda)]
+
+
+def _expandido(contexto: Contexto, cliente: httpx.Client, ruta: str, zip_id: UUID) -> tuple[Documento, list[Documento]]:
+    """El ZIP cuando termina su expansión, con los documentos que salieron de él."""
+    limite = time.monotonic() + contexto.espera_s
+    while True:
+        documentos = _documentos(cliente, ruta)
+        adjunto = next((d for d in documentos if d.id == zip_id), None)
+        if adjunto is None:
+            raise ComprobacionFallida("el ZIP ya no está")
+        if adjunto.rechazados is not None:
+            return adjunto, [d for d in documentos if d.origen_zip_id == zip_id]
+        if adjunto.causa_fallo is not None:
+            raise ComprobacionFallida(f"el ZIP quedó {adjunto.estado.value}: {adjunto.causa_fallo}")
+        if time.monotonic() >= limite:
+            raise ComprobacionFallida(f"el ZIP sigue {adjunto.estado.value} al agotarse la espera")
+        time.sleep(contexto.intervalo_s)
+
+
+def _resumen_zip(nombre: str, adjunto: Documento, hijos: Sequence[Documento]) -> str:
+    """Valores agregados: cuántos documentos, rechazados por causa y si todos llevan su ruta interna en el nombre."""
+    causas = Counter(r.causa.value for r in adjunto.rechazados or [])
+    rechazos = ", ".join(f"{n} {causa}" for causa, n in sorted(causas.items())) or "ninguno"
+    con_ruta = all(d.ruta_interna and d.nombre.endswith(d.ruta_interna) for d in hijos)
+    anidados = sum(1 for d in hijos if ".zip/" in (d.ruta_interna or "").lower())
+    return (
+        f"{nombre}: {len(hijos)} documentos ({anidados} de ZIP anidados); rechazados: {rechazos}; "
+        f"todos con su ruta interna: {'sí' if con_ruta else 'no'}"
+    )
+
+
+def rutina_zip(contexto: Contexto, fila: Fila) -> str:
+    """S2-02-zip: adjunta los ZIP de la fila a su borrador y los carga en `SINT-A`, y espera a que se expandan.
+
+    No compara con el esperado, que cambia con S2-03: informa de los recuentos de cada ZIP en los dos orígenes.
+    """
+    partes: list[str] = []
+    for relativo in _rutas_zip(fila.archivo):
+        de_la_ruta = replace(fila, archivo=relativo)
+        nombre = contexto.archivo(relativo).name
+        adjunto = _adjuntar(contexto, de_la_ruta)
+        admin = contexto.cliente("admin")
+        en_licitacion = _expandido(contexto, admin, adjunto.ruta_licitacion, adjunto.documento.id)
+        (cargado,), _ = _cargar_repositorio(contexto, de_la_ruta)
+        empresa = contexto.cliente("SINT-A")
+        en_repositorio = _expandido(contexto, empresa, RUTA_REPOSITORIO, cargado.id)
+        partes.append(
+            f"{_resumen_zip(f'{nombre} (licitación)', *en_licitacion)}. "
+            f"{_resumen_zip(f'{nombre} (repositorio)', *en_repositorio)}"
+        )
+    return ". ".join(partes)
+
+
 # Del `Id` de la fila a su rutina. Cada historia añade la suya; una fila sin rutina se salta.
 RUTINAS: dict[str, Rutina] = {
     "S1-04-sha": rutina_sha,
     "S1-06-extraccion": rutina_extraccion,
     "S1-09a-repositorio": rutina_repositorio,
     "S1-11b-valoracion": rutina_valoracion,
+    "S2-02-zip": rutina_zip,
 }
 
 
