@@ -1,0 +1,265 @@
+"""Flujo de subida común a los documentos de una licitación y al repositorio de una empresa (FR-02, FR-03).
+
+Orden por archivo: formato, tamaño y firma (sin leer más de la ventana de la firma), huella y duplicado, objeto, fila
+y trabajo `lectura`. El destino solo decide dónde va la fila y el objeto, en qué ámbito y versión se encola, qué
+documento de dominio se construye y si un `duplicado` dice cuál era el que ya estaba.
+"""
+
+import hashlib
+import logging
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import BinaryIO
+from uuid import UUID, uuid4
+
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.documentos import (
+    VENTANA_FIRMA,
+    Causa,
+    Documento,
+    DocumentoEmpresa,
+    DocumentoExistente,
+    causa_de_rechazo,
+    clave_objeto,
+    clave_objeto_empresa,
+    nombre_base,
+)
+from secopilot.dominio.licitaciones import en_utc
+from secopilot.dominio.trabajos import Ambito, EstadoDocumento, Etapa, NuevoTrabajo, TipoPropietario
+from secopilot.servicios.contenedor import Contenedor
+from secopilot.servicios.documentos import ArchivoSubido, DocumentoConEstado, RechazoArchivo, ResultadoAdjuntar
+from secopilot.servicios.ejecuciones import abrir_ejecucion
+
+registro = logging.getLogger(__name__)
+
+MB = 1024 * 1024
+TROZO = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class DestinoLicitacion:
+    """Los documentos que administración adjunta a una licitación."""
+
+    licitacion_id: UUID
+
+    def clave(self, documento_id: UUID, owner_id: OwnerId) -> str:
+        return clave_objeto(self.licitacion_id, documento_id)
+
+    def documento(self, nombre: str, huella: str, tamano: int, creado_en: datetime) -> Documento:
+        return Documento(
+            id=uuid4(),
+            licitacion_id=self.licitacion_id,
+            nombre=nombre,
+            huella_sha256=huella,
+            tamano_bytes=tamano,
+            creado_en=creado_en,
+        )
+
+    def crear(self, contenedor: Contenedor, documento: Documento | DocumentoEmpresa, owner_id: OwnerId) -> None:
+        assert isinstance(documento, Documento)  # noqa: S101 - lo construye este destino
+        contenedor.documentos.crear(documento, owner_id=owner_id)
+
+    def eliminar(self, contenedor: Contenedor, documento_id: UUID, owner_id: OwnerId) -> None:
+        contenedor.documentos.eliminar(documento_id, licitacion_id=self.licitacion_id, owner_id=owner_id)
+
+    def buscar(self, contenedor: Contenedor, huella: str, owner_id: OwnerId) -> Documento | None:
+        return contenedor.documentos.obtener_por_huella(self.licitacion_id, huella, owner_id=owner_id)
+
+    def trabajo_lectura(self, contenedor: Contenedor, documento_id: UUID, owner_id: OwnerId) -> NuevoTrabajo:
+        """En el ámbito de la licitación, con su versión de extracción (S1-12b)."""
+        licitacion = contenedor.licitaciones.obtener(self.licitacion_id, owner_id=owner_id)
+        assert licitacion is not None  # noqa: S101 - `adjuntar` ya lo comprobó
+        return NuevoTrabajo(
+            tipo_propietario=TipoPropietario.administracion,
+            owner_id=owner_id,
+            ambito=Ambito.licitacion,
+            ambito_id=self.licitacion_id,
+            etapa=Etapa.lectura,
+            unidad_id=documento_id,
+            version_ambito=licitacion.version_extraccion,
+        )
+
+    def id_existente(self, existente: Documento | DocumentoEmpresa) -> UUID | None:
+        """El rechazo por `duplicado` de una licitación no dice qué documento ya estaba."""
+        return None
+
+
+@dataclass(frozen=True)
+class DestinoRepositorio:
+    """El repositorio de la empresa (`owner_id`); `version` es la de la carga, calculada una vez por llamada."""
+
+    version: int
+
+    def clave(self, documento_id: UUID, owner_id: OwnerId) -> str:
+        return clave_objeto_empresa(owner_id, documento_id)
+
+    def documento(self, nombre: str, huella: str, tamano: int, creado_en: datetime) -> DocumentoEmpresa:
+        return DocumentoEmpresa(
+            id=uuid4(), nombre=nombre, huella_sha256=huella, tamano_bytes=tamano, creado_en=creado_en
+        )
+
+    def crear(self, contenedor: Contenedor, documento: Documento | DocumentoEmpresa, owner_id: OwnerId) -> None:
+        assert isinstance(documento, DocumentoEmpresa)  # noqa: S101 - lo construye este destino
+        contenedor.documentos_empresa.crear(documento, owner_id=owner_id)
+
+    def eliminar(self, contenedor: Contenedor, documento_id: UUID, owner_id: OwnerId) -> None:
+        contenedor.documentos_empresa.eliminar(documento_id, owner_id=owner_id)
+
+    def buscar(self, contenedor: Contenedor, huella: str, owner_id: OwnerId) -> DocumentoEmpresa | None:
+        return contenedor.documentos_empresa.obtener_por_huella(huella, owner_id=owner_id)
+
+    def trabajo_lectura(self, contenedor: Contenedor, documento_id: UUID, owner_id: OwnerId) -> NuevoTrabajo:
+        """En el ámbito `repositorio` de la empresa (su id es el de la empresa)."""
+        return NuevoTrabajo(
+            tipo_propietario=TipoPropietario.empresa,
+            owner_id=owner_id,
+            ambito=Ambito.repositorio,
+            ambito_id=owner_id,
+            etapa=Etapa.lectura,
+            unidad_id=documento_id,
+            version_ambito=self.version,
+        )
+
+    def id_existente(self, existente: Documento | DocumentoEmpresa) -> UUID | None:
+        return existente.id
+
+
+DestinoSubida = DestinoLicitacion | DestinoRepositorio
+
+
+@dataclass(frozen=True)
+class DocumentoGuardado:
+    """Un documento con su objeto y su fila ya escritos, y la clave del objeto."""
+
+    documento: Documento | DocumentoEmpresa
+    clave: str
+
+
+def subir(
+    contenedor: Contenedor, destino: DestinoSubida, archivos: Sequence[ArchivoSubido], *, owner_id: OwnerId
+) -> ResultadoAdjuntar:
+    """Guarda cada archivo admitido; los demás se rechazan con su causa sin afectar al resto ni a lo ya subido."""
+    guardados: list[DocumentoConEstado] = []
+    rechazados: list[RechazoArchivo] = []
+    for archivo in archivos:
+        resultado = guardar(contenedor, destino, archivo, owner_id=owner_id)
+        if isinstance(resultado, RechazoArchivo):
+            rechazados.append(resultado)
+            continue
+        encolar_lectura(contenedor, destino, resultado, owner_id=owner_id)
+        guardados.append(DocumentoConEstado(resultado.documento, EstadoDocumento.en_cola))
+    return ResultadoAdjuntar(guardados, rechazados)
+
+
+def guardar(
+    contenedor: Contenedor, destino: DestinoSubida, archivo: ArchivoSubido, *, owner_id: OwnerId
+) -> DocumentoGuardado | RechazoArchivo:
+    """Valida, deduplica y escribe el objeto y la fila, sin encolar; no deja el objeto huérfano si algo falla.
+
+    Un duplicado al que le falta el trabajo `lectura` lo recupera aquí.
+    """
+    umbrales = contenedor.umbrales
+    nombre = nombre_base(archivo.nombre)
+    tamano, inicio = _medir_archivo(archivo.contenido)
+    causa = causa_de_rechazo(nombre, umbrales.formatos_admitidos, inicio, tamano, umbrales.subida_max_archivo_mb * MB)
+    if causa is not None:
+        return RechazoArchivo(nombre, causa)
+    huella = _huella_contenido(archivo.contenido)
+    existente = _reparar_duplicado(contenedor, destino, huella, owner_id)
+    if existente is not None:
+        return RechazoArchivo(nombre, Causa.duplicado, destino.id_existente(existente))
+
+    documento = destino.documento(nombre, huella, tamano, en_utc(contenedor.reloj()))
+    clave = destino.clave(documento.id, owner_id)
+    contenedor.objetos.guardar(clave, archivo.contenido, owner_id=owner_id)
+    try:
+        destino.crear(contenedor, documento, owner_id)
+    except DocumentoExistente:
+        # otra petición subió el mismo contenido entre la comprobación y la inserción
+        _borrar_objeto(contenedor, clave, owner_id)
+        existente = _reparar_duplicado(contenedor, destino, huella, owner_id)
+        existente_id = destino.id_existente(existente) if existente is not None else None
+        return RechazoArchivo(nombre, Causa.duplicado, existente_id)
+    except Exception:
+        _borrar_objeto(contenedor, clave, owner_id)
+        raise
+    return DocumentoGuardado(documento, clave)
+
+
+def encolar_lectura(
+    contenedor: Contenedor, destino: DestinoSubida, guardado: DocumentoGuardado, *, owner_id: OwnerId
+) -> None:
+    """Abre la ejecución y encola el trabajo `lectura`; si falla, deshace lo guardado y sale el error original."""
+    try:
+        _encolar(contenedor, destino, guardado.documento.id, owner_id)
+    except Exception:
+        # Sin trabajo, el documento quedaría «En cola» para siempre y reintentar daría `duplicado`.
+        deshacer(contenedor, destino, guardado, owner_id=owner_id)
+        raise
+
+
+def deshacer(contenedor: Contenedor, destino: DestinoSubida, guardado: DocumentoGuardado, *, owner_id: OwnerId) -> None:
+    """Borra la fila y el objeto de lo guardado. Cada paso se intenta aunque el otro falle.
+
+    No toca la cola: solo vale mientras no hay trabajo `lectura` (antes de `encolar_lectura` o cuando esta falló).
+    """
+    documento_id = guardado.documento.id
+    _limpiar(f"borrar el documento {documento_id}", lambda: destino.eliminar(contenedor, documento_id, owner_id))
+    _borrar_objeto(contenedor, guardado.clave, owner_id)
+
+
+def _medir_archivo(contenido: BinaryIO) -> tuple[int, bytes]:
+    """El tamaño real y los primeros bytes (la ventana de la firma); deja el cursor al principio."""
+    contenido.seek(0, 2)
+    tamano = contenido.tell()
+    contenido.seek(0)
+    inicio = contenido.read(VENTANA_FIRMA)
+    contenido.seek(0)
+    return tamano, inicio
+
+
+def _huella_contenido(contenido: BinaryIO) -> str:
+    resumen = hashlib.sha256()
+    while trozo := contenido.read(TROZO):
+        resumen.update(trozo)
+    contenido.seek(0)
+    return resumen.hexdigest()
+
+
+def _limpiar(descripcion: str, accion: Callable[[], None]) -> None:
+    """Ejecuta una compensación: si falla, lo registra y sigue, para que salga el error que la provocó."""
+    try:
+        accion()
+    except Exception:
+        registro.exception("No se pudo %s al compensar una subida fallida", descripcion)
+
+
+def _borrar_objeto(contenedor: Contenedor, clave: str, owner_id: OwnerId) -> None:
+    _limpiar(f"borrar el objeto {clave}", lambda: contenedor.objetos.eliminar(clave, owner_id=owner_id))
+
+
+def _reparar_duplicado(
+    contenedor: Contenedor, destino: DestinoSubida, huella: str, owner_id: OwnerId
+) -> Documento | DocumentoEmpresa | None:
+    """El documento del destino con esa huella, o `None`; si no tiene trabajo `lectura`, lo encola sin compensar.
+
+    Cubre el documento que un fallo anterior dejó sin trabajo (`encolar` es idempotente por huella de trabajo).
+    """
+    existente = destino.buscar(contenedor, huella, owner_id)
+    if existente is None:
+        return None
+    nuevo = destino.trabajo_lectura(contenedor, existente.id, owner_id)
+    trabajos = contenedor.trabajos.listar_ambito(
+        nuevo.ambito, nuevo.ambito_id, tipo_propietario=nuevo.tipo_propietario, owner_id=owner_id
+    )
+    if not any(t.etapa is Etapa.lectura and t.unidad_id == existente.id for t in trabajos):
+        _encolar(contenedor, destino, existente.id, owner_id)
+    return existente
+
+
+def _encolar(contenedor: Contenedor, destino: DestinoSubida, documento_id: UUID, owner_id: OwnerId) -> None:
+    """Un trabajo `lectura` por documento y la ejecución de su versión."""
+    nuevo = destino.trabajo_lectura(contenedor, documento_id, owner_id)
+    abrir_ejecucion(contenedor, nuevo)  # idempotente: solo el primer trabajo de la versión la abre
+    contenedor.trabajos.encolar(nuevo)  # lo último: si falla, no queda un trabajo de un documento que se va a borrar
