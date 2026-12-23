@@ -3,20 +3,20 @@
 Objetivo: cualquier proceso del dataset entra completo en el borrador: ZIP, todos los formatos, páginas escaneadas,
 proyecto y definitivo, adendas cargadas al crear y la ficha completa de SECOP II (`S2-plan.md`).
 Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) el 26-dic.
-Estado: planning fusionado el 23-dic (#122, HITL-1 de MJ); el run aún no ha empezado.
-Actualizado: 2026-12-23, por Fabián con la sesión del planning (Claude Code). Fuente de verdad: Linear y GitHub; si
+Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
+Actualizado: 2026-12-23, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: Fabián saca EBI-153 y EBI-154 de *Triage* (HITL-2). Después, MJ hace `git pull` en `master` y lanza
-`/sprint-run 2`.
+Próxima acción: el run sigue con EBI-147 (lote 1) y EBI-153 (lote 2). MJ autoriza `make grabar` cuando llegue EBI-145;
+Fabián revisa los PR con HITL-3 y HITL-4.
 
 ## Historias
 
-Run: lo lanza MJ (P8 de `S2-plan.md`); revisa y aprueba los PR con `hitl-approved` Fabián. `make grabar` lo lanza
+Run: lo lanzó MJ el 23-dic en un hilo de la nube (P8 de `S2-plan.md`); `make grabar` se hará en su Mac por Remote Control; revisa y aprueba los PR con `hitl-approved` Fabián. `make grabar` lo lanza
 la sesión del run, con la autorización de MJ, solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 
 | Lote | Orden | Historia | Change | Pts | Estado | PR | Bloqueo o paso humano |
 |---|---|---|---|---|---|---|---|
-| 1 | 1 | EBI-147 · Unificar la subida | `unificar-subida` | 3 | todo | — | — |
+| 1 | 1 | EBI-147 · Unificar la subida | `unificar-subida` | 3 | in-progress (intento 1) | — | — |
 | 1 | 2 | EBI-141 · Publicación atómica | `publicacion-atomica` | 5 | todo | — | — |
 | 1 | 3 | EBI-145 · Valoración con la extracción real | `valoracion-extraccion-real` | 2 | todo | — | `make grabar` (agente); HITL-3 de la grabación |
 | 1 | 4 | EBI-142 · Quitar una evidencia ilegible | `quitar-evidencia` | 3 | todo | — | — |
@@ -34,8 +34,8 @@ la sesión del run, con la autorización de MJ, solo para EBI-145, EBI-135 y S2-
 | 1 | 16 | S2-06 · EBI-79 · Precedencia y avisos | `precedencia-documentos` | 5 | todo | — | — |
 | 1 | 17 | S2-08 · EBI-84 · Agregar, retirar, reemplazar y reintentar | `operar-documentos` | 8 | todo | — | — |
 | 1 | 18 | S2-08b · EBI-156 · Reextraer | `reextraer-documento` | 5 | todo | — | — |
-| 2 | 1 | EBI-153 · Formulario de «Descartar» | `formulario-descartar` | 2 | todo | — | Sale de *Triage* (Fabián) |
-| 2 | 2 | EBI-154 · Tabla con más de 200 requisitos | `tabla-requisitos-completa` | 3 | todo | — | Sale de *Triage* (Fabián) |
+| 2 | 1 | EBI-153 · Formulario de «Descartar» | `formulario-descartar` | 2 | in-progress (intento 1) | — | — |
+| 2 | 2 | EBI-154 · Tabla con más de 200 requisitos | `tabla-requisitos-completa` | 3 | todo | — | — |
 | 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | todo | — | Empieza con S2-08b fusionada |
 | 3 | 1 | S2-10 · EBI-102 · Harness: precedencia y OCR | `harness-precedencia` | 5 | todo | — | Empieza con S2-06 fusionada; `make eval CONJUNTO=dev` espera a S2-11 |
 
