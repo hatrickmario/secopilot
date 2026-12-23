@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   adjuntarDocumentos,
@@ -34,6 +34,7 @@ export function DetalleLicitacion({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const trabajabaAntes = useRef(false);
+  const tituloPropuestas = useRef<HTMLHeadingElement>(null);
 
   const refrescarDocumentos = useCallback(() => {
     listarDocumentos(id)
@@ -183,7 +184,9 @@ export function DetalleLicitacion({ id }: { id: string }) {
       <PanelAvance avance={avance} />
 
       <section aria-label="Propuestas">
-        <h2>Propuestas de requisitos</h2>
+        <h2 ref={tituloPropuestas} tabIndex={-1}>
+          Propuestas de requisitos
+        </h2>
         <label>
           <input type="checkbox" checked={soloPendientes} onChange={(e) => setSoloPendientes(e.target.checked)} />
           Solo pendientes
@@ -198,7 +201,12 @@ export function DetalleLicitacion({ id }: { id: string }) {
             </button>
           </p>
         )}
-        <TablaPropuestas requisitos={requisitos} editable={editable} alDescartar={descartar} />
+        <TablaPropuestas
+          requisitos={requisitos}
+          editable={editable}
+          alDescartar={descartar}
+          alConfirmarDescarte={() => tituloPropuestas.current?.focus()}
+        />
       </section>
     </main>
   );
@@ -244,24 +252,46 @@ function TablaPropuestas({
   requisitos,
   editable,
   alDescartar,
+  alConfirmarDescarte,
 }: {
   requisitos: Requisito[] | null;
   editable: boolean;
   alDescartar: (requisito: Requisito, motivo: string) => Promise<boolean>;
+  alConfirmarDescarte: () => void;
 }) {
   const [descartando, setDescartando] = useState<Requisito | null>(null);
   const [motivo, setMotivo] = useState("");
+  const botonDeOrigen = useRef<HTMLButtonElement | null>(null);
 
   if (requisitos === null) return <p>Cargando propuestas…</p>;
+
+  // Si una recarga deja la propuesta fuera de la lista o ya no pendiente, el descarte se abandona. Se ajusta durante
+  // el render para que el formulario no llegue a pintarse ni reaparezca (con su foco) cuando la propuesta vuelva.
+  if (descartando && !requisitos.some((r) => r.id === descartando.id && r.estado_revision === "pendiente_revision")) {
+    setDescartando(null);
+  }
+
+  function abrirDescarte(requisito: Requisito, boton: HTMLButtonElement) {
+    botonDeOrigen.current = boton;
+    if (requisito.id !== descartando?.id) setMotivo("");
+    setDescartando(requisito);
+  }
+
+  function cancelarDescarte() {
+    setDescartando(null);
+    botonDeOrigen.current?.focus();
+  }
 
   async function confirmarDescarte(evento: FormEvent) {
     evento.preventDefault();
     if (!descartando || !motivo.trim()) return;
     if (await alDescartar(descartando, motivo.trim())) {
       setDescartando(null);
-      setMotivo("");
+      alConfirmarDescarte();
     }
   }
+
+  const columnas = editable ? 7 : 6;
 
   return (
     <>
@@ -279,40 +309,52 @@ function TablaPropuestas({
         </thead>
         <tbody>
           {requisitos.map((r) => (
-            <tr key={r.id}>
-              <td>{r.texto_literal}</td>
-              <td>{etiqueta(r.tipo)}</td>
-              <td>{etiqueta(r.categoria)}</td>
-              <td>{r.pagina}</td>
-              <td>{r.documento_nombre}</td>
-              <td title={r.motivo_descarte ?? r.motivo_revision ?? undefined}>{etiqueta(r.estado_revision)}</td>
-              {editable && (
-                <td>
-                  {r.estado_revision === "pendiente_revision" && (
-                    <button type="button" onClick={() => setDescartando(r)}>
-                      Descartar
-                    </button>
-                  )}
-                </td>
+            <Fragment key={r.id}>
+              <tr data-fila="propuesta">
+                <td>{r.texto_literal}</td>
+                <td>{etiqueta(r.tipo)}</td>
+                <td>{etiqueta(r.categoria)}</td>
+                <td>{r.pagina}</td>
+                <td>{r.documento_nombre}</td>
+                <td title={r.motivo_descarte ?? r.motivo_revision ?? undefined}>{etiqueta(r.estado_revision)}</td>
+                {editable && (
+                  <td>
+                    {r.estado_revision === "pendiente_revision" && (
+                      <button type="button" onClick={(e) => abrirDescarte(r, e.currentTarget)}>
+                        Descartar
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+              {editable && descartando?.id === r.id && (
+                <tr data-fila="formulario">
+                  <td colSpan={columnas}>
+                    <form aria-label="Descartar requisito" onSubmit={confirmarDescarte}>
+                      <p>{descartando.texto_literal}</p>
+                      <label>
+                        Motivo del descarte
+                        <textarea
+                          autoFocus
+                          value={motivo}
+                          onChange={(e) => setMotivo(e.target.value)}
+                          maxLength={2000}
+                          required
+                        />
+                      </label>
+                      <button type="submit">Confirmar descarte</button>
+                      <button type="button" onClick={cancelarDescarte}>
+                        Cancelar
+                      </button>
+                    </form>
+                  </td>
+                </tr>
               )}
-            </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>
       {requisitos.length === 0 && <p>No hay propuestas que mostrar.</p>}
-      {editable && descartando && (
-        <form aria-label="Descartar requisito" onSubmit={confirmarDescarte}>
-          <p>{descartando.texto_literal}</p>
-          <label>
-            Motivo del descarte
-            <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={2000} required />
-          </label>
-          <button type="submit">Confirmar descarte</button>
-          <button type="button" onClick={() => setDescartando(null)}>
-            Cancelar
-          </button>
-        </form>
-      )}
     </>
   );
 }

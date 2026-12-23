@@ -17,10 +17,11 @@ function filaDe(tabla: HTMLElement, texto: string): HTMLElement {
   return fila;
 }
 
+/** Solo las propuestas: la fila del formulario de descarte (`data-fila="formulario"`) no cuenta. */
 function filasDeDatos(tabla: HTMLElement): HTMLElement[] {
   return within(tabla)
     .getAllByRole("row")
-    .filter((f) => within(f).queryAllByRole("cell").length > 0);
+    .filter((f) => f.getAttribute("data-fila") === "propuesta");
 }
 
 // Sin `describe`: Vitest antepone su nombre al del caso en el JUnit y el check trace busca `[<change>:<slug>]` al
