@@ -129,6 +129,8 @@ def _celdas(fila: Any, origen: dict[int, str]) -> list[str]:
         texto = _texto(celda)
         if vertical is not None and vertical.get(qn("w:val")) != "restart":
             texto = texto or origen.get(columna, "")
+            if texto:
+                origen.setdefault(columna, texto)
         else:
             origen[columna] = texto
         largo += len(SEPARADOR_CELDAS) + len(texto)

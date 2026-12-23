@@ -361,6 +361,19 @@ def test_docx_la_celda_combinada_en_vertical_sale_en_cada_fila() -> None:
     ]
 
 
+def test_docx_una_vertical_sin_inicio_toma_como_origen_su_primer_texto() -> None:
+    sigue = "<w:vMerge/>"
+    cuerpo = (
+        f"<w:tbl><w:tr>{_celda('a')}{_celda('SINT grupo', sigue)}</w:tr>"
+        f"<w:tr>{_celda('b')}{_celda('', sigue)}</w:tr></w:tbl>"
+    )
+
+    assert _textos(leer_docx(_docx_con_cuerpo(cuerpo))) == [
+        ("tabla 1, fila 1", "a | SINT grupo"),
+        ("tabla 1, fila 2", "b | SINT grupo"),
+    ]
+
+
 def test_xlsx_distingue_el_valor_vacio_del_ausente() -> None:
     celdas = (
         b'<row r="9"><c r="A9" t="str"><f>""</f><v></v></c><c r="B9" t="str"><f>""</f><v/></c>'
