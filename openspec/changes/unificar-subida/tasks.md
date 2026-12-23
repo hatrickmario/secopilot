@@ -1,9 +1,9 @@
 ## 1. Tareas
 
-- [ ] 1.1 `servicios/subida.py` con `DestinoSubida`, `subir` y sus fases `guardar`, `encolar_lectura` y `deshacer`, extraídos de `documentos.adjuntar` y `repositorio.cargar`
-- [ ] 1.2 `documentos.adjuntar` y `repositorio.cargar` delegan en `subir` sin cambiar su firma
-- [ ] 1.3 Quitar las funciones privadas duplicadas (`_guardar`, `_compensar`, `_reparar_duplicado`, `_encolar_lectura`)
-- [ ] 1.4 Unitarias de `subir` con los dos destinos (compensación, duplicado sin trabajo, carrera en la inserción)
+- [x] 1.1 `servicios/subida.py` con `DestinoSubida`, `subir` y sus fases `guardar`, `encolar_lectura` y `deshacer`, extraídos de `documentos.adjuntar` y `repositorio.cargar`
+- [x] 1.2 `documentos.adjuntar` y `repositorio.cargar` delegan en `subir` sin cambiar su firma
+- [x] 1.3 Quitar las funciones privadas duplicadas (`_guardar`, `_compensar`, `_reparar_duplicado`, `_encolar_lectura`)
+- [x] 1.4 Unitarias de `subir` con los dos destinos (compensación, duplicado sin trabajo, carrera en la inserción)
 
 ## 2. Lista de pruebas
 
@@ -32,4 +32,11 @@ none
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- `deshacer` borra la fila y el objeto, no el trabajo: `AlmacenTrabajos` no tiene borrado y la persistencia está fuera
+  del Contact set. No hace falta hoy ni en EBI-141 (`publicacion-atomica` encola después de anotar): siempre se llama
+  sin trabajo creado.
+- Además de las cuatro cosas de `## Decisions`, el destino decide si el rechazo por `duplicado` trae el `documento_id`
+  (solo el repositorio, como antes).
+- Si falla el encolado al reparar un duplicado sin trabajo, `guardar` no compensa: el documento ya estaba (como antes).
+- `documentos.adjuntar` importa `subida` dentro de la función: `subida` usa los tipos de `documentos`, que no cambian
+  de módulo.
