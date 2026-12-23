@@ -158,10 +158,12 @@ def escribir_expansion(sesion: Session, resultado: ResultadoExpansion) -> set[UU
     Un hijo cuya huella llegó al destino entre la expansión y el cierre queda como rechazo `duplicado`: se inserta
     en un punto de salvaguarda, y la restricción de huella deshace solo esa fila. Las lecturas llevan `FOR UPDATE`
     (ver `insertar_trabajo`).
+
+    Se insertan por orden de huella: así dos ZIP del mismo destino con archivos comunes toman los bloqueos del índice
+    único en el mismo orden. Dentro de un ZIP no hay huellas repetidas; los rechazos conservan el orden del ZIP.
     """
-    omitidos: set[UUID] = set()
-    rechazados = list(resultado.rechazados)
-    for hijo in resultado.hijos:
+    repetidos: dict[UUID, UUID | None] = {}  # id del hijo que no se creó -> id del que ya estaba
+    for hijo in sorted(resultado.hijos, key=lambda h: h.documento.huella_sha256):
         documento = hijo.documento
         fila = (
             a_fila(documento, resultado.owner_id)
@@ -174,17 +176,24 @@ def escribir_expansion(sesion: Session, resultado: ResultadoExpansion) -> set[UU
         except IntegrityError as error:
             if not _es_huella_repetida(error):
                 raise
-            omitidos.add(documento.id)
-            existente = sesion.execute(
+            repetidos[documento.id] = sesion.execute(
                 select(DocumentoFila.id)
                 .where(
                     DocumentoFila.tipo_propietario == resultado.tipo_propietario.value,
+                    DocumentoFila.owner_id == resultado.owner_id,
                     DocumentoFila.ambito_id == resultado.ambito_id,
                     DocumentoFila.huella_sha256 == documento.huella_sha256,
                 )
                 .with_for_update()
             ).scalar_one_or_none()
-            rechazados.append(RechazadoZip(documento.ruta_interna or "", Causa.duplicado, existente))
+    rechazados = [
+        *resultado.rechazados,
+        *(
+            RechazadoZip(h.documento.ruta_interna or "", Causa.duplicado, repetidos[h.documento.id])
+            for h in resultado.hijos
+            if h.documento.id in repetidos
+        ),
+    ]
     sesion.add_all(
         RechazoZipFila(
             id=uuid4(),
@@ -200,7 +209,7 @@ def escribir_expansion(sesion: Session, resultado: ResultadoExpansion) -> set[UU
         for orden, rechazo in enumerate(rechazados)
     )
     sesion.flush()
-    return omitidos
+    return set(repetidos)
 
 
 class DocumentoRepositorio:
