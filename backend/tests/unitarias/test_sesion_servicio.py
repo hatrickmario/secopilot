@@ -453,4 +453,5 @@ def test_el_problema_vive_en_contrato() -> None:
         "detail",
         "condiciones_incumplidas",  # extensión de `publicacion-no-permitida` (S1-08)
         "estado",  # extensión de `documento-no-vinculable` (S1-10)
+        "documento_ids",  # extensión de `evidencia-ilegible` (EBI-142)
     }

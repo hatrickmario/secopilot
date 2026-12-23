@@ -343,22 +343,6 @@ def test_un_documento_sin_procesar_no_se_vincula(cliente_sint_a: Any, publicada:
 
 @pytest.mark.fr("FR-31")
 @pytest.mark.scenario("abrir-postulacion:asociar-un-documento-del-repositorio")
-def test_no_se_puede_quitar_un_vinculo_existente(cliente_sint_a: Any, contenedor: Any, publicada: str) -> None:
-    primero = _documento_procesado(cliente_sint_a, contenedor, "SINT-existencia.pdf", _existencia())
-    segundo = _documento_procesado(cliente_sint_a, contenedor, "SINT-experiencia.pdf", _experiencia())
-    postulacion_id = _postulacion(cliente_sint_a, publicada)
-    requisito_id = _id_de_existencia(cliente_sint_a, publicada)
-    assert _vincular(cliente_sint_a, postulacion_id, requisito_id, [primero]).status_code == 200
-
-    _problema(_vincular(cliente_sint_a, postulacion_id, requisito_id, []), 409, "quitar-no-disponible")
-    _problema(_vincular(cliente_sint_a, postulacion_id, requisito_id, [segundo]), 409, "quitar-no-disponible")
-
-    esperado = [primero]
-    assert _evidencias(_leer(cliente_sint_a, postulacion_id))[_normalizado(REQUISITO_EXISTENCIA_S1_11)] == esperado
-
-
-@pytest.mark.fr("FR-31")
-@pytest.mark.scenario("abrir-postulacion:asociar-un-documento-del-repositorio")
 def test_requisito_que_no_es_de_la_licitacion_o_no_esta_activo(
     cliente_admin: Any, cliente_sint_a: Any, contenedor: Any, publicada: str
 ) -> None:

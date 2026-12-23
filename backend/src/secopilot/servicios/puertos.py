@@ -311,6 +311,24 @@ class RepositorioPostulaciones(Protocol):
         """
         ...
 
+    def reemplazar(
+        self,
+        postulacion_id: UUID,
+        requisito_id: UUID,
+        documento_ids: Sequence[UUID],
+        *,
+        owner_id: OwnerId,
+        creado_en: datetime,
+        conservados: Collection[UUID] = (),
+    ) -> None:
+        """Deja como evidencias del requisito exactamente `documento_ids` (sin repetidos), en ese orden, o no cambia nada.
+
+        Las que no estén en la lista se desvinculan: gana la última escritura. `conservados` son las que el llamante da
+        por vinculadas; `EvidenciasCambiadas` si alguna ya no lo está. `PostulacionEnviada` si ya se confirmó: sus
+        evidencias no cambian.
+        """
+        ...
+
     def confirmar(
         self,
         postulacion_id: UUID,
@@ -324,7 +342,8 @@ class RepositorioPostulaciones(Protocol):
     ) -> None:
         """Deja la postulación `enviada`, fija sus requisitos y evidencias y encola los `trabajos`. Todo o nada.
 
-        `PostulacionEnviada` si ya lo estaba y `EvidenciasCambiadas` si sus vínculos ya no son los de `vinculos`.
+        `PostulacionEnviada` si ya lo estaba y `EvidenciasCambiadas` si sus vínculos ya no son los de `vinculos`, en
+        ese orden.
         """
         ...
 

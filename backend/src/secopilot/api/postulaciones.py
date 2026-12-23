@@ -15,11 +15,11 @@ from secopilot.api.documentos import CUERPO_MULTIPART, archivos_subidos
 from secopilot.api.errores import (
     documento_no_encontrado,
     documento_no_vinculable,
+    evidencia_ilegible,
     evidencias_en_proceso,
     licitacion_no_encontrada,
     postulacion_enviada,
     postulacion_no_encontrada,
-    quitar_no_disponible,
     requisito_no_encontrado,
 )
 from secopilot.contrato.documentos import Documento, Rechazado
@@ -42,10 +42,10 @@ from secopilot.servicios.licitaciones import LicitacionInexistente
 from secopilot.servicios.postulaciones import (
     DocumentoInexistente,
     DocumentoNoVinculable,
+    EvidenciaIlegible,
     EvidenciasEnProceso,
     PostulacionConRequisitos,
     PostulacionInexistente,
-    QuitarNoDisponible,
     abrir_postulacion,
     asociar_evidencias,
     cargar_evidencias,
@@ -147,7 +147,7 @@ def consultar(
 
 @router.put(
     RUTA_EVIDENCIAS,
-    summary="Asociar documentos del repositorio a un requisito",
+    summary="Reemplazar las evidencias de un requisito",
     response_model=Evidencias,
     **_declarar(
         {
@@ -156,8 +156,8 @@ def consultar(
                 "también si es de otra empresa)"
             ),
             409: respuesta_problema(
-                "Un documento no está procesado e indexado (`documento-no-vinculable`, con su `estado`) o la lista deja "
-                "fuera uno ya asociado (`quitar-no-disponible`), o la postulación ya se confirmó (`postulacion-enviada`)"
+                "Un documento nuevo no está procesado e indexado (`documento-no-vinculable`, con su `estado`) o la "
+                "postulación ya se confirmó (`postulacion-enviada`)"
             ),
         }
     ),
@@ -169,7 +169,7 @@ def asociar(
     owner_id: OwnerId = Depends(empresa_actual),  # noqa: B008
     contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
 ) -> Evidencias:
-    """Recibe la lista completa de evidencias del requisito. Si algo falla no se guarda ninguna. Todavía no quita."""
+    """Recibe la lista completa: los documentos que omite se desvinculan y siguen en el repositorio. Todo o nada."""
     try:
         guardadas = asociar_evidencias(
             contenedor, postulacion_id, requisito_id, cuerpo.documento_ids, owner_id=owner_id
@@ -182,8 +182,6 @@ def asociar(
         raise requisito_no_encontrado() from None
     except DocumentoInexistente:
         raise documento_no_encontrado() from None
-    except QuitarNoDisponible:
-        raise quitar_no_disponible() from None
     except DocumentoNoVinculable as error:
         raise documento_no_vinculable(error.estado) from None
     return Evidencias(documento_ids=guardadas)
@@ -249,7 +247,8 @@ async def cargar(
         {
             404: respuesta_problema(NO_EXISTE),
             409: respuesta_problema(
-                "Ya se confirmó (`postulacion-enviada`) o alguna evidencia no está procesada (`evidencias-en-proceso`)"
+                "Ya se confirmó (`postulacion-enviada`), alguna evidencia falló al leerse o indexarse "
+                "(`evidencia-ilegible`, con `documento_ids`) o alguna aún se está procesando (`evidencias-en-proceso`)"
             ),
         }
     ),
@@ -266,6 +265,8 @@ def confirmar(
         raise postulacion_no_encontrada() from None
     except PostulacionEnviada:
         raise postulacion_enviada() from None
+    except EvidenciaIlegible as error:
+        raise evidencia_ilegible(error.documento_ids) from None
     except EvidenciasEnProceso:
         raise evidencias_en_proceso() from None
 
