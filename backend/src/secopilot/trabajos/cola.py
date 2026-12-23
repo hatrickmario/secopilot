@@ -21,8 +21,10 @@ from secopilot.dominio.trabajos import (
     Trabajo,
     etapa_siguiente,
 )
+from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.ejecuciones import abrir_ejecucion
+from secopilot.servicios.zip import limpiar_expansion
 
 F = TypeVar("F", bound=Callable[..., object])
 
@@ -90,6 +92,9 @@ def cerrar(
 ) -> Cierre:
     """Cierra con el `token_reclamo` del trabajo. Si queda `hecho`, escribe su `resultado` y encola la etapa siguiente.
 
+    Tras expandir un ZIP se encola la `lectura` de cada uno de sus archivos, y nada más para el ZIP. Lo que se subió
+    y no quedó escrito (licitación publicada, ZIP retirado, duplicado o cierre fallido) se borra.
+
     Tras `extraccion` la unidad cambia: se encola una `validacion` por requisito extraído.
 
     El resultado, el estado y la etapa siguiente van en la misma transacción que comprueba el token (ADR-008 §3.7).
@@ -99,8 +104,11 @@ def cerrar(
     assert trabajo.token_reclamo is not None  # noqa: S101 - un trabajo reclamado siempre lo trae
     siguientes: list[NuevoTrabajo] = []
     if estado is EstadoTrabajo.hecho:
-        siguiente = etapa_siguiente(trabajo.ambito, trabajo.etapa, contenedor.etapas.activas())
-        unidades = [(siguiente, trabajo.unidad_id)] if siguiente is not None else []
+        if isinstance(resultado, ResultadoExpansion):  # el ZIP no encadena: se lee cada uno de sus archivos
+            unidades = [(Etapa.lectura, hijo.documento.id) for hijo in resultado.hijos]
+        else:
+            siguiente = etapa_siguiente(trabajo.ambito, trabajo.etapa, contenedor.etapas.activas())
+            unidades = [(siguiente, trabajo.unidad_id)] if siguiente is not None else []
         if isinstance(resultado, ResultadoExtraccion) and Etapa.validacion in contenedor.etapas.activas():
             unidades += [(Etapa.validacion, requisito.id) for requisito in resultado.requisitos]
         for etapa, unidad_id in unidades:
@@ -117,7 +125,11 @@ def cerrar(
                     traceparent=trabajo.traceparent,
                 )
             )
-    cierre = contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, estado, causa, siguientes, resultado)
+    try:
+        cierre = contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, estado, causa, siguientes, resultado)
+    finally:
+        if isinstance(resultado, ResultadoExpansion):
+            limpiar_expansion(contenedor, resultado)  # lo subido que no quedó escrito
     if cierre is Cierre.descartado:
         _avisar_descarte(contenedor, trabajo)
     return cierre

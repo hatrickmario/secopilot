@@ -1,11 +1,11 @@
 """Tablas `postulaciones` y `vinculos` y su repositorio sobre MariaDB (ADR-008 §3.4)."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint, Uuid, func, insert, select
+from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint, Uuid, delete, func, insert, select
 from sqlalchemy.dialects import mysql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
@@ -51,7 +51,8 @@ class VinculoFila(Base):
     """Fila de `vinculos`: un documento de la empresa como evidencia de un requisito de la licitación.
 
     `requisito_id` es clave foránea `ON DELETE RESTRICT`: un requisito vinculado no se puede borrar (EBI-141). El
-    servicio comprueba que es de la licitación. `orden` es la posición dentro de la petición que lo vinculó.
+    servicio comprueba que es de la licitación. `orden` es la posición dentro de la petición que lo vinculó y
+    `creado_en`, su hora; un `PUT` reescribe los dos en toda la lista que guarda.
     """
 
     __tablename__ = "vinculos"
@@ -159,7 +160,61 @@ class PostulacionRepositorio:
 
         `PostulacionEnviada` si ya se confirmó.
         """
-        valores = [
+        valores = self._valores_vinculos(postulacion_id, requisito_id, documento_ids, owner_id, creado_en)
+        if not valores:
+            return
+        tabla = Base.metadata.tables[VinculoFila.__tablename__]
+        with self._fabrica.begin() as sesion:
+            self._bloquear_borrador(sesion, postulacion_id, owner_id)
+            sesion.execute(mysql.insert(tabla).values(valores).on_duplicate_key_update(id=tabla.c.id))
+
+    def reemplazar(
+        self,
+        postulacion_id: UUID,
+        requisito_id: UUID,
+        documento_ids: Sequence[UUID],
+        *,
+        owner_id: OwnerId,
+        creado_en: datetime,
+        conservados: Collection[UUID] = (),
+    ) -> None:
+        """Deja como evidencias del requisito exactamente `documento_ids` (sin repetidos), en ese orden, o no cambia nada.
+
+        `PostulacionEnviada` si ya se confirmó y `EvidenciasCambiadas` si alguno de `conservados` ya no está.
+        """
+        valores = self._valores_vinculos(postulacion_id, requisito_id, documento_ids, owner_id, creado_en)
+        tabla = Base.metadata.tables[VinculoFila.__tablename__]
+        with self._fabrica.begin() as sesion:
+            # Primera sentencia de la transacción: una lectura anterior fijaría la instantánea (error 1020).
+            self._bloquear_borrador(sesion, postulacion_id, owner_id)
+            actuales = sesion.execute(
+                select(VinculoFila.id, VinculoFila.documento_id).where(
+                    VinculoFila.postulacion_id == postulacion_id,
+                    VinculoFila.requisito_id == requisito_id,
+                    VinculoFila.owner_id == owner_id,
+                )
+            ).all()
+            if not set(conservados) <= {documento_id for _, documento_id in actuales}:
+                raise EvidenciasCambiadas(postulacion_id)
+            # Por clave primaria: borrar por rango bloquearía huecos del índice que usan otras postulaciones.
+            sobran = [vinculo_id for vinculo_id, documento_id in actuales if documento_id not in set(documento_ids)]
+            if sobran:
+                sesion.execute(delete(VinculoFila).where(VinculoFila.id.in_(sobran)))
+            if valores:
+                nuevo = mysql.insert(tabla).values(valores)
+                sesion.execute(
+                    nuevo.on_duplicate_key_update(orden=nuevo.inserted.orden, creado_en=nuevo.inserted.creado_en)
+                )
+
+    @staticmethod
+    def _valores_vinculos(
+        postulacion_id: UUID,
+        requisito_id: UUID,
+        documento_ids: Sequence[UUID],
+        owner_id: OwnerId,
+        creado_en: datetime,
+    ) -> list[dict[str, Any]]:
+        return [
             {
                 "id": uuid4(),
                 "tipo_propietario": TipoPropietario.empresa.value,
@@ -172,16 +227,10 @@ class PostulacionRepositorio:
             }
             for orden, documento_id in enumerate(documento_ids)
         ]
-        if not valores:
-            return
-        tabla = Base.metadata.tables[VinculoFila.__tablename__]
-        with self._fabrica.begin() as sesion:
-            self._bloquear_borrador(sesion, postulacion_id, owner_id)
-            sesion.execute(mysql.insert(tabla).values(valores).on_duplicate_key_update(id=tabla.c.id))
 
     @staticmethod
     def _bloquear_borrador(sesion: Session, postulacion_id: UUID, owner_id: OwnerId) -> PostulacionFila:
-        """La fila, bloqueada hasta el commit: asociar y confirmar a la vez van uno detrás del otro."""
+        """La fila, bloqueada hasta el commit: asociar, quitar y confirmar a la vez van uno detrás del otro."""
         fila = (
             sesion.execute(
                 select(PostulacionFila)
@@ -230,7 +279,7 @@ class PostulacionRepositorio:
             ]
         with self._fabrica.begin() as sesion:
             fila = self._bloquear_borrador(sesion, postulacion_id, owner_id)
-            if set(self._vinculos(sesion, postulacion_id, owner_id)) != set(vinculos):
+            if self._vinculos(sesion, postulacion_id, owner_id) != list(vinculos):
                 raise EvidenciasCambiadas(postulacion_id)
             fila.estado = EstadoPostulacion.enviada.value
             if resultados:

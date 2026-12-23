@@ -1,5 +1,7 @@
 """Confirmación y etapa `valoracion` en memoria: lo que la aceptación no puede provocar por la API (EBI-98)."""
 
+import io
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
@@ -10,8 +12,10 @@ from secopilot.dominio.cumplimiento import EstadoCumplimiento, OrigenResultado, 
 from secopilot.dominio.postulaciones import VERSION_INICIAL, EstadoPostulacion, PostulacionEnviada
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario
 from secopilot.servicios.contenedor import Contenedor
+from secopilot.servicios.documentos import ArchivoSubido
 from secopilot.servicios.etapas import EtapaFallida
 from secopilot.servicios.postulaciones import (
+    asociar_evidencias,
     cargar_evidencias,
     confirmar_postulacion,
     listar_resultados,
@@ -19,6 +23,7 @@ from secopilot.servicios.postulaciones import (
 )
 from secopilot.servicios.valoracion import ValoradorFijo, valorar_requisito
 from secopilot.trabajos.worker import drenar
+from tests.fabricas.pdf import certificado_experiencia_sint_a
 from tests.unitarias.test_postulaciones_servicio import EMPRESA, _con_postulacion, _pdf
 
 
@@ -52,6 +57,89 @@ def test_si_las_evidencias_cambian_al_confirmar_se_vuelve_a_leer(monkeypatch: py
 
     assert viejas == []
     assert _resultado(contenedor, postulacion_id).documento_ids == (documento_id,)
+
+
+def test_si_se_quita_una_evidencia_al_confirmar_no_se_fija(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor, postulacion_id, requisito_id, _ = _con_evidencia()
+    original = contenedor.postulaciones.confirmar
+    llamadas: list[int] = []
+
+    def confirmar(*a: Any, **k: Any) -> None:
+        if not llamadas:  # otra petición la quita entre la lectura y la confirmación
+            asociar_evidencias(contenedor, postulacion_id, requisito_id, [], owner_id=EMPRESA)
+        llamadas.append(1)
+        original(*a, **k)
+
+    monkeypatch.setattr(contenedor.postulaciones, "confirmar", confirmar)
+
+    confirmar_postulacion(contenedor, postulacion_id, owner_id=EMPRESA)
+
+    assert len(llamadas) == 2
+    assert _resultado(contenedor, postulacion_id).documento_ids == ()
+
+
+def _dos_evidencias() -> tuple[Contenedor, UUID, UUID, list[UUID]]:
+    contenedor, postulacion_id, requisito_id = _con_postulacion()
+    archivos = [_pdf(), ArchivoSubido("SINT-b.pdf", io.BytesIO(certificado_experiencia_sint_a()))]
+    cargadas = cargar_evidencias(contenedor, postulacion_id, requisito_id, archivos, owner_id=EMPRESA)
+    drenar(contenedor)
+    return contenedor, postulacion_id, requisito_id, [x.documento.documento.id for x in cargadas.guardadas]
+
+
+def _antes_de_confirmar(monkeypatch: pytest.MonkeyPatch, contenedor: Contenedor, accion: Callable[[], object]) -> None:
+    """`accion` es otra petición que llega entre la lectura y la primera escritura de la confirmación."""
+    original = contenedor.postulaciones.confirmar
+    pendientes = [accion]
+
+    def confirmar(*a: Any, **k: Any) -> None:
+        if pendientes:
+            pendientes.pop()()
+        original(*a, **k)
+
+    monkeypatch.setattr(contenedor.postulaciones, "confirmar", confirmar)
+
+
+def test_si_se_reordenan_las_evidencias_al_confirmar_se_fija_el_orden_nuevo(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor, postulacion_id, requisito_id, (uno, otro) = _dos_evidencias()
+    _antes_de_confirmar(
+        monkeypatch,
+        contenedor,
+        lambda: asociar_evidencias(contenedor, postulacion_id, requisito_id, [otro, uno], owner_id=EMPRESA),
+    )
+
+    confirmar_postulacion(contenedor, postulacion_id, owner_id=EMPRESA)
+
+    assert _resultado(contenedor, postulacion_id).documento_ids == (otro, uno)
+
+
+def test_si_se_cambia_un_documento_por_otro_al_confirmar_se_fija_el_nuevo(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor, postulacion_id, requisito_id, (uno, otro) = _dos_evidencias()
+    asociar_evidencias(contenedor, postulacion_id, requisito_id, [uno], owner_id=EMPRESA)
+    _antes_de_confirmar(
+        monkeypatch,
+        contenedor,
+        # Por el repositorio: sin la etapa `indexacion` el servicio no deja asociar un documento nuevo.
+        lambda: contenedor.postulaciones.reemplazar(
+            postulacion_id, requisito_id, [otro], owner_id=EMPRESA, creado_en=contenedor.reloj()
+        ),
+    )
+
+    confirmar_postulacion(contenedor, postulacion_id, owner_id=EMPRESA)
+
+    assert _resultado(contenedor, postulacion_id).documento_ids == (otro,)
+
+
+def test_quitar_no_alcanza_a_una_postulacion_confirmada_a_la_vez() -> None:
+    contenedor, postulacion_id, requisito_id, documento_id = _con_evidencia()
+    confirmar_postulacion(contenedor, postulacion_id, owner_id=EMPRESA)
+
+    with pytest.raises(PostulacionEnviada):  # la comprobación previa del servicio no lo vio
+        contenedor.postulaciones.reemplazar(
+            postulacion_id, requisito_id, [], owner_id=EMPRESA, creado_en=contenedor.reloj()
+        )
+
+    (requisito,) = obtener_postulacion(contenedor, postulacion_id, owner_id=EMPRESA).requisitos
+    assert requisito.evidencias == [documento_id]
 
 
 def test_no_se_asocia_si_se_confirma_entre_la_comprobacion_y_la_escritura() -> None:

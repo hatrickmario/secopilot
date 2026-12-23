@@ -370,3 +370,18 @@ def test_sin_vinculos_huerfanos_la_migracion_sigue(monkeypatch: pytest.MonkeyPat
 
     assert op.ddl == ["add_column", "create_index", "create_foreign_key"]
     assert len(op.consultas) == 1
+
+
+def test_descomprimir_zip_anade_columnas_nulas_o_con_valor_y_los_rechazos_caen_con_su_zip() -> None:
+    subir = _ddl("0016:0017")
+    bajar = _ddl("0017:0016", bajar=True)
+
+    assert re.search(r"ADD COLUMN tipo_contenido VARCHAR\(10\) NOT NULL DEFAULT 'archivo'", subir)
+    assert "ADD COLUMN ruta_interna VARCHAR(1000)" in subir
+    assert "MODIFY nombre VARCHAR(1000) NOT NULL" in subir
+    assert "FOREIGN KEY(documento_id) REFERENCES documentos (id) ON DELETE CASCADE" in subir
+    assert bajar.index("DELETE FROM trabajos") < bajar.index("DELETE FROM documentos")
+    assert bajar.index("DELETE FROM documentos") < bajar.index("MODIFY nombre VARCHAR(255) NOT NULL")
+    for borrado in ("vinculos_fijados", "vinculos"):
+        assert bajar.index(f"DELETE FROM {borrado} WHERE") < bajar.index("DELETE FROM documentos")  # noqa: S608
+    assert bajar.index("DELETE FROM documentos") < bajar.index("DROP TABLE rechazos_zip")

@@ -28,9 +28,20 @@ export interface OpcionesApi {
   /** Sesión de administración abierta al empezar. */
   conSesion?: boolean;
   /** `nueva`: no hay licitación; `procesada`: borrador con el pliego procesado y sus propuestas;
-   *  `larga`: como `procesada`, con 250 propuestas (formulario-descartar; ignora `limite`). */
+   *  `larga`: como `procesada`, con 250 propuestas (formulario-descartar). */
   licitacion?: "nueva" | "procesada" | "larga";
+  /** Con `larga` o `procesada`: propuestas que sustituyen a las del fixture. */
+  requisitos?: object[];
+  /** Número (desde 1) de la página de propuestas que no llega hasta que la prueba llama a `soltarPagina()`. */
+  retenerPagina?: number;
+  /** Se llama antes de armar cada página de propuestas: permite cambiar la lista entre páginas o, devolviendo una
+   *  promesa, retener la respuesta. */
+  antesDeServirPagina?: (peticion: { estado: string | null; desplazamiento: number }) => void | Promise<void>;
+  /** Se llama antes de aplicar cada PATCH de un requisito: una promesa lo deja en vuelo; una `Response` lo rechaza. */
+  antesDeDecidir?: () => void | Promise<void> | Response;
 }
+
+const ESTADOS_REVISION = ["validado_automaticamente", "pendiente_revision", "confirmado", "descartado"];
 
 const copia = <T>(valor: T): T => JSON.parse(JSON.stringify(valor)) as T;
 
@@ -58,13 +69,17 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
   let documentos: Json[] = [];
   let requisitos: Json[] = [];
   let avanceIndice = -1; // -1: sin documentos ni trabajos
+  let soltarPagina = () => {};
+  const paginaSuelta = new Promise<void>((resolver) => {
+    soltarPagina = resolver;
+  });
 
   if (opciones.licitacion === "procesada" || opciones.licitacion === "larga") {
     const larga = opciones.licitacion === "larga";
     licitacion = copia(licitacionFija);
     const paginas = larga ? 25 : 3;
     documentos = [{ ...copia(documentoFijo), estado: "procesado", paginas, paginas_sin_extraer: [] }];
-    requisitos = copia(larga ? requisitosLargos.elementos : requisitosFijos.elementos) as Json[];
+    requisitos = copia(opciones.requisitos ?? (larga ? requisitosLargos.elementos : requisitosFijos.elementos)) as Json[];
     avanceIndice = avances.length - 1;
   }
 
@@ -158,8 +173,24 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
     }
     if (resto === "/requisitos" && metodo === "GET") {
       const estado = consulta.get("estado_revision");
-      const elementos = estado ? requisitos.filter((r) => r.estado_revision === estado) : requisitos;
-      return json({ elementos, total: elementos.length });
+      // Como `backend/openapi.json`: `limite` de 1 a 200 (50 por defecto), `desplazamiento` desde 0, `total` de todos
+      // los que cumplen el filtro y el orden estable por documento y orden de aparición (el del fixture).
+      const limite = Number(consulta.get("limite") ?? 50);
+      const desplazamiento = Number(consulta.get("desplazamiento") ?? 0);
+      if (
+        !Number.isInteger(limite) ||
+        limite < 1 ||
+        limite > 200 ||
+        !Number.isInteger(desplazamiento) ||
+        desplazamiento < 0 ||
+        (estado !== null && !ESTADOS_REVISION.includes(estado))
+      ) {
+        return problema(422, "validacion", "Petición inválida");
+      }
+      if (Math.floor(desplazamiento / limite) + 1 === opciones.retenerPagina) await paginaSuelta;
+      await opciones.antesDeServirPagina?.({ estado, desplazamiento });
+      const filtrados = estado === null ? requisitos : requisitos.filter((r) => r.estado_revision === estado);
+      return json({ elementos: filtrados.slice(desplazamiento, desplazamiento + limite), total: filtrados.length });
     }
     if (resto === "/requisitos/confirmar-pendientes" && metodo === "POST") {
       if (licitacion.estado !== "borrador") return problema(409, "licitacion-publicada", "Solo lectura");
@@ -169,6 +200,9 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
     }
     const patch = /^\/requisitos\/([^/]+)$/.exec(resto);
     if (patch && metodo === "PATCH") {
+      const antes = opciones.antesDeDecidir?.();
+      if (antes instanceof Response) return antes;
+      await antes;
       const requisito = requisitos.find((r) => r.id === patch[1]);
       if (!requisito) return problema(404, "no-encontrado", "Sin requisito");
       if (licitacion.estado !== "borrador" || requisito.estado_revision !== "pendiente_revision") {
@@ -178,8 +212,10 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
       if (cuerpo.accion === "descartar") {
         if (!cuerpo.motivo) return problema(422, "validacion", "Falta el motivo");
         Object.assign(requisito, { estado_revision: "descartado", motivo_descarte: cuerpo.motivo });
+      } else if (cuerpo.accion === "confirmar") {
+        Object.assign(requisito, { estado_revision: "confirmado", decidido_en: "2026-12-17T16:00:00Z" });
       } else {
-        Object.assign(requisito, { estado_revision: "confirmado" });
+        return problema(422, "validacion", "Acción no válida");
       }
       return json(requisito);
     }
@@ -218,6 +254,14 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
   return {
     fetch,
     llamadas,
+    /** Deja llegar la página retenida con `retenerPagina`. */
+    soltarPagina: () => soltarPagina(),
+    /** Otra sesión de administración confirma una propuesta: cambia la lista sin que esta interfaz lo pida. */
+    confirmarEnOtraSesion(requisitoId: string) {
+      const requisito = requisitos.find((r) => r.id === requisitoId);
+      if (!requisito) throw new Error(`sin requisito ${requisitoId}`);
+      Object.assign(requisito, { estado_revision: "confirmado", decidido_en: "2026-12-17T16:00:00Z" });
+    },
     /** Llamadas a un método y ruta. */
     a(metodo: string, ruta: string): Llamada[] {
       return llamadas.filter((l) => l.metodo === metodo && l.ruta === ruta);

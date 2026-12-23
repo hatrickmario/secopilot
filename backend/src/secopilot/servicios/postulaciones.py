@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.cumplimiento import RequisitoFijado, ResultadoAnalisis
+from secopilot.dominio.documentos import TipoContenido
 from secopilot.dominio.licitaciones import en_utc
 from secopilot.dominio.postulaciones import (
     VERSION_INICIAL,
@@ -18,7 +19,7 @@ from secopilot.dominio.postulaciones import (
     PostulacionEnviada,
     PostulacionExistente,
     es_vinculable,
-    quita_evidencias,
+    evidencias_sin_valorar,
 )
 from secopilot.dominio.requisitos import ESTADOS_ACTIVOS, Requisito
 from secopilot.dominio.trabajos import (
@@ -55,11 +56,15 @@ class DocumentoNoVinculable(Exception):
 
 
 class EvidenciasEnProceso(Exception):
-    """Alguna evidencia vinculada no está `procesado`."""
+    """Alguna evidencia vinculada todavía se está leyendo o indexando, y ninguna falló."""
 
 
-class QuitarNoDisponible(Exception):
-    """La lista deja fuera una evidencia ya vinculada."""
+class EvidenciaIlegible(Exception):
+    """Alguna evidencia vinculada falló al leerse o al indexarse."""
+
+    def __init__(self, documento_ids: list[UUID]) -> None:
+        super().__init__(documento_ids)
+        self.documento_ids = documento_ids
 
 
 @dataclass(frozen=True)
@@ -100,7 +105,8 @@ def _con_requisitos(contenedor: Contenedor, postulacion: Postulacion, owner_id: 
     for vinculo in contenedor.postulaciones.vinculos(postulacion.id, owner_id=owner_id):
         evidencias.setdefault(vinculo.requisito_id, []).append(vinculo.documento_id)
     return PostulacionConRequisitos(
-        postulacion, [RequisitoConEvidencias(r, evidencias.get(r.id, [])) for r in requisitos]
+        postulacion,
+        [RequisitoConEvidencias(x.requisito, evidencias.get(x.requisito.id, [])) for x in requisitos],
     )
 
 
@@ -167,28 +173,37 @@ def asociar_evidencias(
     *,
     owner_id: OwnerId,
 ) -> list[UUID]:
-    """Deja como evidencias del requisito los documentos pedidos y devuelve la lista guardada. Todo o nada.
+    """Reemplaza las evidencias del requisito por los documentos pedidos y devuelve la lista guardada. Todo o nada.
 
-    Solo añade: `QuitarNoDisponible` si falta alguno de los vinculados. `DocumentoInexistente` si alguno no es de la
+    Los que salen de la lista se desvinculan y siguen en el repositorio. `DocumentoInexistente` si alguno no es de la
     empresa y `DocumentoNoVinculable` si alguno nuevo no está procesado e indexado.
     """
-    vinculados = _evidencias(contenedor, postulacion_id, requisito_id, owner_id)
     pedidos = list(dict.fromkeys(documento_ids))
-    for documento_id in pedidos:
-        if contenedor.documentos_empresa.obtener(documento_id, owner_id=owner_id) is None:
-            raise DocumentoInexistente(documento_id)
-    if quita_evidencias(vinculados, pedidos):
-        raise QuitarNoDisponible(requisito_id)
-    nuevos = [d for d in pedidos if d not in vinculados]
-    trabajos = _trabajos_del_repositorio(contenedor, owner_id)
-    for documento_id in nuevos:
-        propios = [t for t in trabajos if t.unidad_id == documento_id]
-        if not es_vinculable(propios):
-            raise DocumentoNoVinculable(documento_id, estado_documento(propios))
-    contenedor.postulaciones.vincular(
-        postulacion_id, requisito_id, nuevos, owner_id=owner_id, creado_en=contenedor.reloj()
-    )
-    return _evidencias(contenedor, postulacion_id, requisito_id, owner_id)
+    while True:
+        vinculados = _evidencias(contenedor, postulacion_id, requisito_id, owner_id)
+        for documento_id in pedidos:
+            if contenedor.documentos_empresa.obtener(documento_id, owner_id=owner_id) is None:
+                raise DocumentoInexistente(documento_id)
+        nuevos = [d for d in pedidos if d not in vinculados]
+        trabajos = _trabajos_del_repositorio(contenedor, owner_id)
+        for documento_id in nuevos:
+            propios = [t for t in trabajos if t.unidad_id == documento_id]
+            documento = contenedor.documentos_empresa.obtener(documento_id, owner_id=owner_id)
+            es_zip = documento is not None and documento.tipo_contenido is TipoContenido.zip
+            if es_zip or not es_vinculable(propios):
+                raise DocumentoNoVinculable(documento_id, estado_documento(propios))
+        try:
+            contenedor.postulaciones.reemplazar(
+                postulacion_id,
+                requisito_id,
+                pedidos,
+                owner_id=owner_id,
+                creado_en=contenedor.reloj(),
+                conservados=[d for d in pedidos if d in vinculados],
+            )
+        except EvidenciasCambiadas:  # otra petición quitó uno que no se validó por estar ya vinculado
+            continue
+        return pedidos
 
 
 def cargar_evidencias(
@@ -205,7 +220,7 @@ def cargar_evidencias(
     asocia el documento existente.
     """
     _evidencias(contenedor, postulacion_id, requisito_id, owner_id)  # antes de guardar nada
-    resultado = cargar(contenedor, archivos, owner_id=owner_id)
+    resultado = cargar(contenedor, archivos, owner_id=owner_id, admite_zip=False)
     existentes = {x.existente_id for x in resultado.rechazados if x.existente_id is not None}
     nuevos = {x.documento.id for x in resultado.guardados}
     guardadas = [EvidenciaGuardada(x, existente=False) for x in resultado.guardados]
@@ -228,8 +243,8 @@ def cargar_evidencias(
 def confirmar_postulacion(contenedor: Contenedor, postulacion_id: UUID, *, owner_id: OwnerId) -> UUID:
     """Fija los requisitos activos y sus evidencias, deja la postulación `enviada` y encola una valoración por requisito.
 
-    Devuelve la ejecución del análisis. `PostulacionInexistente`, `PostulacionEnviada` si ya se confirmó o
-    `EvidenciasEnProceso` si alguna evidencia no está `procesado`.
+    Devuelve la ejecución del análisis. `PostulacionInexistente`, `PostulacionEnviada` si ya se confirmó,
+    `EvidenciaIlegible` si alguna evidencia falló o `EvidenciasEnProceso` si alguna aún no está `procesado`.
     """
     while True:
         detalle = obtener_postulacion(contenedor, postulacion_id, owner_id=owner_id)
@@ -237,10 +252,13 @@ def confirmar_postulacion(contenedor: Contenedor, postulacion_id: UUID, *, owner
             raise PostulacionEnviada(postulacion_id)
         vinculos = contenedor.postulaciones.vinculos(postulacion_id, owner_id=owner_id)
         trabajos = _trabajos_del_repositorio(contenedor, owner_id)
-        for documento_id in {v.documento_id for v in vinculos}:
-            propios = [t for t in trabajos if t.unidad_id == documento_id]
-            if estado_documento(propios) is not EstadoDocumento.procesado:
-                raise EvidenciasEnProceso(postulacion_id)
+        impedimento = evidencias_sin_valorar(
+            {v.documento_id: estado_documento([t for t in trabajos if t.unidad_id == v.documento_id]) for v in vinculos}
+        )
+        if impedimento is not None:
+            if impedimento.ilegibles:
+                raise EvidenciaIlegible(impedimento.ilegibles)
+            raise EvidenciasEnProceso(postulacion_id)
         ejecucion_id = abrir_ejecucion(contenedor, _valoracion(contenedor, postulacion_id, postulacion_id, owner_id))
         requisitos = [x.requisito for x in detalle.requisitos]
         try:
@@ -253,7 +271,7 @@ def confirmar_postulacion(contenedor: Contenedor, postulacion_id: UUID, *, owner
                 version_analisis=VERSION_INICIAL,
                 confirmada_en=contenedor.reloj(),
             )
-        except EvidenciasCambiadas:  # otra petición asoció una evidencia entre la lectura y la confirmación
+        except EvidenciasCambiadas:  # otra petición asoció o quitó una evidencia entre la lectura y la confirmación
             continue
         return ejecucion_id
 

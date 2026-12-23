@@ -21,10 +21,18 @@ from secopilot.dominio.cumplimiento import (
     ResultadoValoracion,
     valoracion_fallida,
 )
-from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente, exigir_clave_propia
+from secopilot.dominio.documentos import (
+    Causa,
+    Documento,
+    DocumentoEmpresa,
+    DocumentoExistente,
+    RechazadoZip,
+    exigir_clave_propia,
+)
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.licitaciones import (
+    CorreccionUsuario,
     EstadoLicitacion,
     Licitacion,
     LicitacionExistente,
@@ -45,6 +53,7 @@ from secopilot.dominio.requisitos import (
     DecisionExistente,
     EstadoRevision,
     Requisito,
+    RequisitoConDocumento,
     ResultadoExtraccion,
     ResumenExtraccion,
     con_decision,
@@ -65,6 +74,7 @@ from secopilot.dominio.trabajos import (
     hora_utc_sin_zona,
     huella_trabajo,
 )
+from secopilot.dominio.zip import ResultadoExpansion
 
 
 class AlmacenCuentasMemoria:
@@ -252,12 +262,16 @@ class RequisitoRepositorioMemoria:
         estados: Collection[EstadoRevision] | None = None,
         limite: int | None,
         desplazamiento: int = 0,
-    ) -> tuple[list[Requisito], int]:
+    ) -> tuple[list[RequisitoConDocumento], int]:
+        decididos = self._decididos(ambito_id, owner_id)
+        # Una sola lectura de los nombres: con ella se filtra, se cuenta y se nombra.
+        nombres = None if self.documentos is None else self.documentos.nombres(owner_id)
         coinciden = [
-            r
-            for r in self._decididos(ambito_id, owner_id)
+            RequisitoConDocumento(r, "" if nombres is None else nombres[r.documento_id])
+            for r in decididos
             if (documento_id is None or r.documento_id == documento_id)
             and (estados is None or r.estado_revision in estados)
+            and (nombres is None or r.documento_id in nombres)
         ]
         fin = None if limite is None else desplazamiento + limite
         return coinciden[desplazamiento:fin], len(coinciden)
@@ -289,12 +303,17 @@ class AlmacenTrabajosMemoria:
         # Sin él, el cierre no mira si la licitación está publicada.
         self.licitaciones: LicitacionRepositorioMemoria | None = None
 
-    def _escritura_de_cierre(self, trabajo: Trabajo) -> AbstractContextManager[bool]:
-        """Bloquea la licitación mientras se cierra un trabajo que escribe en sus requisitos; da si está publicada."""
+    def _escritura_de_cierre(
+        self, trabajo: Trabajo, resultado: ResultadoEtapa | None = None
+    ) -> AbstractContextManager[bool]:
+        """Bloquea la licitación mientras se cierra un trabajo que escribe en ella y da si está publicada.
+
+        Escriben en ella los requisitos y los archivos de un ZIP.
+        """
         if (
             self.licitaciones is None
             or trabajo.ambito is not Ambito.licitacion
-            or trabajo.etapa not in ETAPAS_DE_REQUISITOS
+            or not (trabajo.etapa in ETAPAS_DE_REQUISITOS or isinstance(resultado, ResultadoExpansion))
         ):
             return nullcontext(False)
         return self.licitaciones.escritura_de_cierre(trabajo.ambito_id)
@@ -403,7 +422,7 @@ class AlmacenTrabajosMemoria:
             if estado is EstadoTrabajo.pendiente:
                 self._cerrar(trabajo, estado, causa, siguientes, resultado)
                 return Cierre.escrito
-            with self._escritura_de_cierre(trabajo) as publicada:
+            with self._escritura_de_cierre(trabajo, resultado) as publicada:
                 if publicada:
                     self._cerrar(trabajo, EstadoTrabajo.hecho, None, (), None)
                     return Cierre.descartado
@@ -421,12 +440,15 @@ class AlmacenTrabajosMemoria:
         """Lo que escribe `cerrar`, con el cerrojo de la cola tomado."""
         if isinstance(resultado, ResultadoDeDocumento) and estado is EstadoTrabajo.hecho and self._retirado(resultado):
             estado, causa, siguientes, resultado = EstadoTrabajo.fallido, resultado.causa_retirado, (), None
+        if isinstance(resultado, ResultadoExpansion) and estado is EstadoTrabajo.hecho:
+            omitidos = self._escribir_expansion(resultado)
+            siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
         self._trabajos[trabajo.id] = replace(
             trabajo, estado=estado, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=self._ahora()
         )
         for nuevo in siguientes:
             self._insertar(nuevo)
-        if resultado is not None and estado is EstadoTrabajo.hecho:
+        if resultado is not None and not isinstance(resultado, ResultadoExpansion) and estado is EstadoTrabajo.hecho:
             if isinstance(resultado, ResultadoExtraccion):
                 self.requisitos.reemplazar(resultado)
             elif isinstance(resultado, ResultadoValidacion):
@@ -439,6 +461,41 @@ class AlmacenTrabajosMemoria:
                 self.bloques.escribir(resultado)
         if estado is EstadoTrabajo.fallido:
             self._al_fallar(trabajo, causa)
+
+    def _escribir_expansion(self, resultado: ResultadoExpansion) -> set[UUID]:
+        """Como `persistencia.documentos.escribir_expansion`: los ids de los hijos que resultaron duplicados."""
+        omitidos: set[UUID] = set()
+        rechazados = list(resultado.rechazados)
+        for hijo in resultado.hijos:
+            documento = hijo.documento
+            try:
+                if isinstance(documento, Documento):
+                    assert self.documentos is not None  # noqa: S101 - el `Contenedor` lo asigna
+                    self.documentos.crear(documento, owner_id=resultado.owner_id)
+                else:
+                    assert self.documentos_empresa is not None  # noqa: S101
+                    self.documentos_empresa.crear(documento, owner_id=resultado.owner_id)
+            except DocumentoExistente:
+                omitidos.add(documento.id)
+                existente: Documento | DocumentoEmpresa | None
+                if isinstance(documento, Documento):
+                    assert self.documentos is not None  # noqa: S101
+                    existente = self.documentos.obtener_por_huella(
+                        documento.licitacion_id, documento.huella_sha256, owner_id=resultado.owner_id
+                    )
+                else:
+                    assert self.documentos_empresa is not None  # noqa: S101
+                    existente = self.documentos_empresa.obtener_por_huella(
+                        documento.huella_sha256, owner_id=resultado.owner_id
+                    )
+                existente_id = existente.id if existente is not None else None
+                rechazados.append(RechazadoZip(documento.ruta_interna or "", Causa.duplicado, existente_id))
+        destino: DocumentoRepositorioMemoria | DocumentoEmpresaRepositorioMemoria | None = (
+            self.documentos_empresa if resultado.tipo_propietario is TipoPropietario.empresa else self.documentos
+        )
+        assert destino is not None  # noqa: S101
+        destino.guardar_rechazos(resultado.documento_id, rechazados)
+        return omitidos
 
     def _al_fallar(self, trabajo: Trabajo, causa: str | None) -> None:
         """Lo que deja un trabajo que acaba `fallido`, por lo que sea.
@@ -545,6 +602,19 @@ class LicitacionRepositorioMemoria:
                 return False
             self._subir_version(licitacion_id)
             return True
+
+    def corregir_ficha(self, licitacion_id: UUID, cambios: CorreccionUsuario, *, owner_id: OwnerId) -> None:
+        with self.cerrojo:
+            borrador = self.obtener(licitacion_id, owner_id=owner_id, estado=EstadoLicitacion.borrador)
+            if borrador is None:
+                raise LicitacionPublicada(licitacion_id)
+            corregida = replace(
+                borrador,
+                fecha_cierre_usuario=cambios.get("fecha_cierre", borrador.fecha_cierre_usuario),
+                presupuesto_usuario=cambios.get("presupuesto_oficial", borrador.presupuesto_usuario),
+            )
+            self._licitaciones[licitacion_id] = (owner_id, corregida)
+            self._subir_version(licitacion_id)
 
     def publicar(
         self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime, version_cambios: int
@@ -667,6 +737,7 @@ class DocumentoRepositorioMemoria:
     def __init__(self) -> None:
         self._cerrojo = threading.RLock()
         self._documentos: list[tuple[OwnerId, Documento]] = []  # conserva el orden de creación
+        self._rechazos: dict[UUID, list[RechazadoZip]] = {}  # por id del ZIP
 
     def crear(self, documento: Documento, *, owner_id: OwnerId) -> None:
         with self._cerrojo:
@@ -680,6 +751,20 @@ class DocumentoRepositorioMemoria:
     def existe(self, documento_id: UUID, owner_id: OwnerId) -> bool:
         with self._cerrojo:
             return any(dueno == owner_id and x.id == documento_id for dueno, x in self._documentos)
+
+    def guardar_rechazos(self, zip_id: UUID, rechazados: Sequence[RechazadoZip]) -> None:
+        with self._cerrojo:
+            self._rechazos[zip_id] = list(rechazados)
+
+    def rechazados(self, licitacion_id: UUID, *, owner_id: OwnerId) -> dict[UUID, list[RechazadoZip]]:
+        with self._cerrojo:
+            propios = {x.id for x in self.listar(licitacion_id, owner_id=owner_id)}
+            return {i: list(r) for i, r in self._rechazos.items() if i in propios and r}
+
+    def nombres(self, owner_id: OwnerId) -> dict[UUID, str]:
+        """El nombre de cada documento de licitación de ese propietario, por id."""
+        with self._cerrojo:
+            return {x.id: x.nombre for dueno, x in self._documentos if dueno == owner_id}
 
     def obtener(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> Documento | None:
         return next((x for x in self.listar(licitacion_id, owner_id=owner_id) if x.id == documento_id), None)
@@ -715,6 +800,7 @@ class DocumentoEmpresaRepositorioMemoria:
     def __init__(self) -> None:
         self._cerrojo = threading.RLock()
         self._documentos: list[tuple[OwnerId, DocumentoEmpresa]] = []  # conserva el orden de creación
+        self._rechazos: dict[UUID, list[RechazadoZip]] = {}  # por id del ZIP
 
     def crear(self, documento: DocumentoEmpresa, *, owner_id: OwnerId) -> None:
         with self._cerrojo:
@@ -727,6 +813,15 @@ class DocumentoEmpresaRepositorioMemoria:
 
     def existe(self, documento_id: UUID, owner_id: OwnerId) -> bool:
         return self.obtener(documento_id, owner_id=owner_id) is not None
+
+    def guardar_rechazos(self, zip_id: UUID, rechazados: Sequence[RechazadoZip]) -> None:
+        with self._cerrojo:
+            self._rechazos[zip_id] = list(rechazados)
+
+    def rechazados(self, *, owner_id: OwnerId) -> dict[UUID, list[RechazadoZip]]:
+        with self._cerrojo:
+            propios = {x.id for x in self.listar(owner_id=owner_id)}
+            return {i: list(r) for i, r in self._rechazos.items() if i in propios and r}
 
     def obtener(self, documento_id: UUID, *, owner_id: OwnerId) -> DocumentoEmpresa | None:
         return next((x for x in self.listar(owner_id=owner_id) if x.id == documento_id), None)
@@ -789,6 +884,24 @@ class PostulacionRepositorioMemoria:
             nuevos = (Vinculo(requisito_id, d) for d in documento_ids)
             propios.extend(v for v in nuevos if v not in propios)
 
+    def reemplazar(
+        self,
+        postulacion_id: UUID,
+        requisito_id: UUID,
+        documento_ids: Sequence[UUID],
+        *,
+        owner_id: OwnerId,
+        creado_en: datetime,
+        conservados: Collection[UUID] = (),
+    ) -> None:
+        with self._cerrojo:
+            self._exigir_borrador(postulacion_id, owner_id)
+            actuales = self.vinculos(postulacion_id, owner_id=owner_id)
+            if not set(conservados) <= {v.documento_id for v in actuales if v.requisito_id == requisito_id}:
+                raise EvidenciasCambiadas(postulacion_id)
+            otros = [v for v in self._vinculos.get((owner_id, postulacion_id), []) if v.requisito_id != requisito_id]
+            self._vinculos[(owner_id, postulacion_id)] = otros + [Vinculo(requisito_id, d) for d in documento_ids]
+
     def _exigir_borrador(self, postulacion_id: UUID, owner_id: OwnerId) -> None:
         postulacion = self.obtener(postulacion_id, owner_id=owner_id)
         if postulacion is None or postulacion.estado is not EstadoPostulacion.borrador:
@@ -807,7 +920,7 @@ class PostulacionRepositorioMemoria:
     ) -> None:
         with self._cerrojo:
             self._exigir_borrador(postulacion_id, owner_id)
-            if set(self.vinculos(postulacion_id, owner_id=owner_id)) != set(vinculos):
+            if self.vinculos(postulacion_id, owner_id=owner_id) != list(vinculos):
                 raise EvidenciasCambiadas(postulacion_id)
             self._postulaciones = [
                 (dueno, replace(x, estado=EstadoPostulacion.enviada) if x.id == postulacion_id else x)

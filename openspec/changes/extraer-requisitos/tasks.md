@@ -11,7 +11,7 @@
 - [x] 1.8 Páginas rechazadas (EBI-138, hallazgo 10 del Sprint 1): se guardan las páginas que respondieron y las que el
   modelo rechaza quedan en `Documento.paginas_sin_extraer`. Cambia la respuesta 6 del design, que hacía fallar el
   documento entero; los demás fallos siguen siendo atómicos
-- [ ] 1.9 Prueba de aceptación del escenario «Página rechazada por el modelo» ([EBI-146](https://linear.app/ebis-lab/issue/EBI-146),
+- [x] 1.9 Prueba de aceptación del escenario «Página rechazada por el modelo» ([EBI-146](https://linear.app/ebis-lab/issue/EBI-146),
   Sprint 2). Historia de solo pruebas (`backlog/sprints/S2-plan.md` P22, §4.10): EBI-138 (#85) ya implementó el
   comportamiento, así que la prueba pasa en verde y el commit `Role: tester` lleva `Red-Evidence: no aplica: …` con esa
   justificación. Respuestas de la lectura en frío (19-dic):

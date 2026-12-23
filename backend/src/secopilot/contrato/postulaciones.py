@@ -25,7 +25,9 @@ class RequisitoPostulacion(BaseModel):
     texto_literal: str
     tipo: TipoRequisito
     categoria: CategoriaRequisito
-    evidencias: list[UUID] = Field(description="Documentos del repositorio, en el orden en que se asociaron.")
+    evidencias: list[UUID] = Field(
+        description="Documentos del repositorio, en el orden del último `PUT`; los cargados después van al final."
+    )
 
 
 class Postulacion(BaseModel):

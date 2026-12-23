@@ -1,9 +1,11 @@
 """Rutas del repositorio: perfil, orden de las comprobaciones, límites de la petición y 404 (change `repositorio-empresa`)."""
 
-import warnings
 from typing import Any
 from uuid import UUID, uuid4
 
+from fastapi.testclient import TestClient
+
+from secopilot.api.app import crear_app
 from secopilot.servicios.contenedor import Contenedor
 from tests.fabricas.pdf import certificado_existencia_sint_a
 
@@ -22,11 +24,6 @@ def _contenedor(**umbrales: int) -> Contenedor:
 
 
 def _cliente(contenedor: Contenedor, usuario: str | None = "SINT-A") -> Any:
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", r"The opentelemetry\._logs module is deprecated", DeprecationWarning)
-        from fastapi.testclient import TestClient
-
-        from secopilot.api.app import crear_app
     cliente = TestClient(crear_app(contenedor), headers=dict(CSRF))
     if usuario is not None:
         assert cliente.post("/api/v1/sesion", json={"usuario": usuario, "clave": "SINT-clave"}).status_code == 200

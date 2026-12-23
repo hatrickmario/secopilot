@@ -6,8 +6,8 @@ Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) el 26-dic.
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
 Actualizado: 2026-12-23, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: el run sigue con EBI-147 (lote 1) y EBI-153 (lote 2). MJ autoriza `make grabar` cuando llegue EBI-145;
-Fabián revisa los PR con HITL-3 y HITL-4.
+Próxima acción: MJ autorizó el 23-dic `make grabar` para EBI-145 (#133); con la grabación, Fabián revisa ese PR (HITL-3).
+El run sigue con EBI-142 (#134) y EBI-146 (lote 1). Un ingeniero lanza `make e2e-navegador` para EBI-153 y EBI-154.
 
 ## Historias
 
@@ -17,10 +17,10 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 
 | Lote | Orden | Historia | Change | Pts | Estado | PR | Bloqueo o paso humano |
 |---|---|---|---|---|---|---|---|
-| 1 | 1 | EBI-147 · Unificar la subida | `unificar-subida` | 3 | in-progress (intento 1) | — | — |
-| 1 | 2 | EBI-141 · Publicación atómica | `publicacion-atomica` | 5 | todo | — | — |
-| 1 | 3 | EBI-145 · Valoración con la extracción real | `valoracion-extraccion-real` | 2 | todo | — | `make grabar` (agente); HITL-3 de la grabación |
-| 1 | 4 | EBI-142 · Quitar una evidencia ilegible | `quitar-evidencia` | 3 | todo | — | — |
+| 1 | 1 | EBI-147 · Unificar la subida | `unificar-subida` | 3 | merged | [#128](https://github.com/hatrickmario/secopilot/pull/128) | — |
+| 1 | 2 | EBI-141 · Publicación atómica | `publicacion-atomica` | 5 | merged | [#130](https://github.com/hatrickmario/secopilot/pull/130) | — |
+| 1 | 3 | EBI-145 · Valoración con la extracción real | `valoracion-extraccion-real` | 2 | awaiting-human | [#133](https://github.com/hatrickmario/secopilot/pull/133) | Grabación autorizada por MJ (23-dic, solo lo que falta); después, HITL-3 de Fabián |
+| 1 | 4 | EBI-142 · Quitar una evidencia ilegible | `quitar-evidencia` | 3 | in-review | [#134](https://github.com/hatrickmario/secopilot/pull/134) | Empezó con EBI-145 en espera de una persona; no depende de ella |
 | 1 | 5 | EBI-146 · Prueba «página rechazada» | `extraer-requisitos` | 1 | todo | — | Historia de solo pruebas (P22) |
 | 1 | 6 | EBI-149 · Pruebas pendientes de S1 | `pruebas-pendientes-s1` | 3 | todo | — | Aceptación de solo pruebas (P22); rojo en unitarias |
 | 1 | 7 | EBI-150 · Limpieza de salud | `limpieza-salud` | 1 | todo | — | Historia de solo pruebas (P22) |
@@ -35,8 +35,8 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 1 | 16 | S2-06 · EBI-79 · Precedencia y avisos | `precedencia-documentos` | 5 | todo | — | — |
 | 1 | 17 | S2-08 · EBI-84 · Agregar, retirar, reemplazar y reintentar | `operar-documentos` | 8 | todo | — | — |
 | 1 | 18 | S2-08b · EBI-156 · Reextraer | `reextraer-documento` | 5 | todo | — | — |
-| 2 | 1 | EBI-153 · Formulario de «Descartar» | `formulario-descartar` | 2 | in-progress (intento 1) | — | — |
-| 2 | 2 | EBI-154 · Tabla con más de 200 requisitos | `tabla-requisitos-completa` | 3 | todo | — | — |
+| 2 | 1 | EBI-153 · Formulario de «Descartar» | `formulario-descartar` | 2 | merged | [#129](https://github.com/hatrickmario/secopilot/pull/129) | Falta `make e2e-navegador` (ingeniero) |
+| 2 | 2 | EBI-154 · Tabla con más de 200 requisitos | `tabla-requisitos-completa` | 3 | merged | [#131](https://github.com/hatrickmario/secopilot/pull/131) | Falta `make e2e-navegador` (ingeniero) |
 | 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | todo | — | Empieza con S2-08b fusionada |
 | 3 | 1 | S2-10 · EBI-102 · Harness: precedencia y OCR | `harness-precedencia` | 5 | todo | — | Empieza con S2-06 fusionada; `make eval CONJUNTO=dev` espera a S2-11 |
 
@@ -54,6 +54,9 @@ Fuera del run:
 
 Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 
+- 23-dic, MJ: autoriza `make grabar` para EBI-145, solo la valoración que falta (dos llamadas). La grabación de
+  experiencia no se repite.
+
 ## Pendiente de decidir
 
 - Replanificar los Sprints 3 a 8 con las horas reales de S1 y S2: en el close de S2 (P0).
@@ -64,6 +67,10 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 
 ## Pendiente para el close
 
+- Corregir `S2-plan.md` §4.2: `publicar` lee `version_cambios` antes de comprobar las condiciones, no después (EBI-141).
+- Actualizar ADR-009 §3.2 con el cierre descartado y el evento `secopilot.escritura_descartada` (EBI-141).
+- Antes de aplicar la migración `0015` en una base con datos, comprobar que no hay vínculos huérfanos: se para y dice
+  cómo localizarlos.
 - Aplicar las `## Desviaciones` de cada `tasks.md` a su `design.md` y specs (L3).
 - Recalibrar `calidad_lectura_umbral` con la fila `S2-04c-calidad` (P3).
 - Archivar `extraer-requisitos` cuando EBI-146 esté fusionada.
@@ -72,4 +79,4 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 
 Se vuelcan en `S2-lessons.md` al cerrar cada lote (L7).
 
-- Ninguna todavía.
+- Resumidas en `S2-lessons.md`.

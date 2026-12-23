@@ -1,11 +1,13 @@
 """Ruta de bloques: perfiles, 404, filtro por página y paginación (change `leer-pdf`)."""
 
 import io
-import warnings
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from fastapi.testclient import TestClient
+
+from secopilot.api.app import crear_app
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
 from secopilot.servicios.contenedor import Contenedor
@@ -19,11 +21,6 @@ EMPRESA = "00000000-0000-4000-8000-0000000000aa"
 
 
 def _cliente(contenedor: Contenedor, usuario: str | None) -> Any:
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", r"The opentelemetry\._logs module is deprecated", DeprecationWarning)
-        from fastapi.testclient import TestClient
-
-        from secopilot.api.app import crear_app
     cliente = TestClient(crear_app(contenedor), headers=dict(CSRF))
     if usuario is not None:
         assert cliente.post("/api/v1/sesion", json={"usuario": usuario, "clave": "SINT-clave"}).status_code == 200

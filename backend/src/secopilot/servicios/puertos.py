@@ -12,12 +12,12 @@ from uuid import UUID
 from secopilot.dominio.bloques import Bloque, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.cumplimiento import RequisitoFijado, ResultadoAnalisis
-from secopilot.dominio.documentos import Documento, DocumentoEmpresa
+from secopilot.dominio.documentos import Documento, DocumentoEmpresa, RechazadoZip
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
-from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
+from secopilot.dominio.licitaciones import CorreccionUsuario, EstadoLicitacion, Licitacion
 from secopilot.dominio.postulaciones import Postulacion, Vinculo
 from secopilot.dominio.publicacion import ResultadoPublicar
-from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito, ResumenExtraccion
+from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito, RequisitoConDocumento, ResumenExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
@@ -117,8 +117,8 @@ class AlmacenTrabajos(Protocol):
         """Cierra el trabajo, escribe su `resultado` y encola `siguientes` en la misma operación, solo si el token es suyo.
 
         Libera el token y el latido. `perdido` (sin escribir nada, tampoco el resultado) si el trabajo ya no está
-        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El cierre de `extraccion` y
-        `validacion` de una licitación ya publicada es `descartado`: el trabajo queda `hecho`, sin escribir en los
+        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El cierre de `extraccion`,
+        `validacion` o la expansión de un ZIP de una licitación ya publicada es `descartado`: el trabajo queda `hecho`, sin escribir en los
         requisitos ni encolar `siguientes`; en un borrador sube `version_cambios`. El `resultado` se escribe según
         su tipo: el de una lectura o una extracción reemplaza lo que el documento tuviera de esa etapa, el de una
         indexación guarda su recuento y el de una validación, el estado de su requisito.
@@ -159,6 +159,15 @@ class RepositorioLicitaciones(Protocol):
 
     def anotar_cambio(self, licitacion_id: UUID, *, owner_id: OwnerId) -> bool:
         """Sube `version_cambios` del borrador; `False` (sin tocar nada) si no es un borrador de ese propietario."""
+        ...
+
+    def corregir_ficha(self, licitacion_id: UUID, cambios: CorreccionUsuario, *, owner_id: OwnerId) -> None:
+        """Escribe los valores del usuario que trae `cambios` y sube `version_cambios`, exigiendo el borrador.
+
+        Todo en una sola operación.
+
+        `LicitacionPublicada` (sin tocar nada) si no es un borrador de ese propietario.
+        """
         ...
 
     def publicar(
@@ -241,6 +250,10 @@ class RepositorioDocumentos(Protocol):
         """
         ...
 
+    def rechazados(self, licitacion_id: UUID, *, owner_id: OwnerId) -> dict[UUID, list[RechazadoZip]]:
+        """Los rechazos de los ZIP de la licitación, por id del ZIP; el que no rechazó nada no aparece."""
+        ...
+
     def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
         """Los documentos de la licitación de ese propietario, por orden de creación."""
         ...
@@ -266,6 +279,10 @@ class RepositorioDocumentosEmpresa(Protocol):
 
     def eliminar(self, documento_id: UUID, *, owner_id: OwnerId) -> None:
         """Borra el documento de ese repositorio; si no existe, no hace nada (compensación de `crear`)."""
+        ...
+
+    def rechazados(self, *, owner_id: OwnerId) -> dict[UUID, list[RechazadoZip]]:
+        """Los rechazos de los ZIP del repositorio, por id del ZIP; el que no rechazó nada no aparece."""
         ...
 
     def listar(self, *, owner_id: OwnerId) -> list[DocumentoEmpresa]:
@@ -311,6 +328,24 @@ class RepositorioPostulaciones(Protocol):
         """
         ...
 
+    def reemplazar(
+        self,
+        postulacion_id: UUID,
+        requisito_id: UUID,
+        documento_ids: Sequence[UUID],
+        *,
+        owner_id: OwnerId,
+        creado_en: datetime,
+        conservados: Collection[UUID] = (),
+    ) -> None:
+        """Deja como evidencias del requisito exactamente `documento_ids` (sin repetidos), en ese orden, o no cambia nada.
+
+        Las que no estén en la lista se desvinculan: gana la última escritura. `conservados` son las que el llamante da
+        por vinculadas; `EvidenciasCambiadas` si alguna ya no lo está. `PostulacionEnviada` si ya se confirmó: sus
+        evidencias no cambian.
+        """
+        ...
+
     def confirmar(
         self,
         postulacion_id: UUID,
@@ -324,7 +359,8 @@ class RepositorioPostulaciones(Protocol):
     ) -> None:
         """Deja la postulación `enviada`, fija sus requisitos y evidencias y encola los `trabajos`. Todo o nada.
 
-        `PostulacionEnviada` si ya lo estaba y `EvidenciasCambiadas` si sus vínculos ya no son los de `vinculos`.
+        `PostulacionEnviada` si ya lo estaba y `EvidenciasCambiadas` si sus vínculos ya no son los de `vinculos`, en
+        ese orden.
         """
         ...
 
@@ -386,8 +422,12 @@ class RepositorioRequisitos(Protocol):
         estados: Collection[EstadoRevision] | None = None,
         limite: int | None,
         desplazamiento: int = 0,
-    ) -> tuple[list[Requisito], int]:
-        """Los de la licitación (de ese documento o en esos estados, si se pide) por documento y orden, y el total sin paginar."""
+    ) -> tuple[list[RequisitoConDocumento], int]:
+        """Los de la licitación (de ese documento o en esos estados, si se pide) por documento y orden, y el total sin paginar.
+
+        Cada uno trae el nombre de su documento. Elementos y total salen de la misma lectura: un requisito sin documento
+        no está en ninguno de los dos.
+        """
         ...
 
     def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None: ...

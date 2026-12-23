@@ -13,6 +13,7 @@ from secopilot.config import Config
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
+from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
     Cierre,
@@ -153,7 +154,7 @@ def test_un_worker_vencido_que_intenta_cerrar_no_deja_bloques_escritos(fabrica_c
     licitacion_id = _licitacion(contenedor)
     (documento_id,) = _adjuntar(contenedor, licitacion_id, ("SINT-a.pdf", pliego_sint(2)))
 
-    def lenta(contexto: Contexto, trabajo: Trabajo) -> ResultadoLectura:
+    def lenta(contexto: Contexto, trabajo: Trabajo) -> ResultadoEtapa:
         resultado = etapa_lectura(contexto, trabajo)
         reloj.ahora += timedelta(seconds=contenedor.umbrales.latido_vencimiento_s + 1)
         assert cola.reencolar_vencidos(contexto.contenedor) == 1  # otro worker la reencola mientras se ejecuta
@@ -260,7 +261,7 @@ def test_un_documento_retirado_mientras_se_lee_cierra_el_trabajo_fallido_y_drena
         contenedor, licitacion_id, ("SINT-r.pdf", pliego_sint(2)), ("SINT-o.pdf", pliego_sint(3))
     )
 
-    def retira_al_leer(ctx: Contexto, trabajo: Trabajo) -> ResultadoLectura:
+    def retira_al_leer(ctx: Contexto, trabajo: Trabajo) -> ResultadoEtapa:
         resultado = etapa_lectura(ctx, trabajo)
         if trabajo.unidad_id == retirado:  # se borra entre reclamar y cerrar
             ctx.contenedor.documentos.eliminar(retirado, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)

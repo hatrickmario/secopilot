@@ -81,8 +81,18 @@ class Resultado:
 class Contexto:
     """Lo que una rutina usa: la carpeta local, las claves del entorno y los clientes HTTP con sesión (uno por cuenta)."""
 
-    def __init__(self, raiz: Path, entorno: Mapping[str, str], crear_cliente: Callable[[], httpx.Client]) -> None:
+    def __init__(
+        self,
+        raiz: Path,
+        entorno: Mapping[str, str],
+        crear_cliente: Callable[[], httpx.Client],
+        *,
+        espera_s: float = ESPERA_PROCESAMIENTO_S,
+        intervalo_s: float = INTERVALO_CONSULTA_S,
+    ) -> None:
         self.raiz = raiz
+        self.espera_s = espera_s  # lo más que se espera al worker
+        self.intervalo_s = intervalo_s  # entre consultas mientras tanto
         self._entorno = entorno
         self._crear_cliente = crear_cliente
         self._clientes: dict[str, httpx.Client] = {}
@@ -222,13 +232,13 @@ def rutina_sha(contexto: Contexto, fila: Fila) -> str:
     return detalle
 
 
-def _esperar_ejecucion(cliente: httpx.Client, ruta_licitacion: str) -> Ejecucion:
+def _esperar_ejecucion(contexto: Contexto, cliente: httpx.Client, ruta_licitacion: str) -> Ejecucion:
     """La última ejecución cuando ya no le quedan trabajos. La validación sigue después de que el documento se procese."""
-    limite = time.monotonic() + ESPERA_PROCESAMIENTO_S
+    limite = time.monotonic() + contexto.espera_s
     while (ejecucion := _ultima_ejecucion(cliente, ruta_licitacion)).fin is None:
         if time.monotonic() >= limite:
             raise ComprobacionFallida("la ejecución no terminó al agotarse la espera")
-        time.sleep(INTERVALO_CONSULTA_S)
+        time.sleep(contexto.intervalo_s)
     return ejecucion
 
 
@@ -244,9 +254,9 @@ def _recuento_validacion(ejecucion: Ejecucion) -> str:
     )
 
 
-def _esperar_procesado(cliente: httpx.Client, adjunto: Adjunto) -> Documento:
+def _esperar_procesado(contexto: Contexto, cliente: httpx.Client, adjunto: Adjunto) -> Documento:
     """El documento cuando deja de procesarse. Falla si termina en un estado de error o se agota la espera."""
-    limite = time.monotonic() + ESPERA_PROCESAMIENTO_S
+    limite = time.monotonic() + contexto.espera_s
     while True:
         documento = next(
             (d for d in _documentos(cliente, adjunto.ruta_licitacion) if d.id == adjunto.documento.id), None
@@ -259,7 +269,7 @@ def _esperar_procesado(cliente: httpx.Client, adjunto: Adjunto) -> Documento:
             raise ComprobacionFallida(f"el documento quedó {documento.estado.value}: {documento.causa_fallo}")
         if time.monotonic() >= limite:
             raise ComprobacionFallida(f"el documento sigue {documento.estado.value} al agotarse la espera")
-        time.sleep(INTERVALO_CONSULTA_S)
+        time.sleep(contexto.intervalo_s)
 
 
 def _paginas_de_requisitos(cliente: httpx.Client, adjunto: Adjunto) -> list[int]:
@@ -309,10 +319,10 @@ def rutina_extraccion(contexto: Contexto, fila: Fila) -> str:
     """
     adjunto = _adjuntar(contexto, fila)
     cliente = contexto.cliente("admin")
-    documento = _esperar_procesado(cliente, adjunto)
+    documento = _esperar_procesado(contexto, cliente, adjunto)
     if documento.paginas is None or documento.requisitos_descartados is None:
         raise ComprobacionFallida("el documento está procesado, pero no tiene datos de la extracción")
-    ejecucion = _esperar_ejecucion(cliente, adjunto.ruta_licitacion)
+    ejecucion = _esperar_ejecucion(contexto, cliente, adjunto.ruta_licitacion)
     segundos = next((e.duracion_s for e in ejecucion.etapas if e.etapa == "extraccion"), None)
     if segundos is None:
         raise ComprobacionFallida("la última ejecución no tiene la etapa de extracción")
@@ -359,9 +369,9 @@ def _cargar_repositorio(contexto: Contexto, fila: Fila) -> tuple[list[Documento]
     return documentos, previos
 
 
-def _esperar_indexados(cliente: httpx.Client, documentos: Sequence[Documento]) -> list[Documento]:
+def _esperar_indexados(contexto: Contexto, cliente: httpx.Client, documentos: Sequence[Documento]) -> list[Documento]:
     """Los documentos del repositorio cuando están procesados e indexados (con `fragmentos`), en el mismo orden."""
-    limite = time.monotonic() + ESPERA_PROCESAMIENTO_S
+    limite = time.monotonic() + contexto.espera_s
     while True:
         por_id = {d.id: d for d in _documentos(cliente, RUTA_REPOSITORIO)}
         actuales = [por_id.get(d.id) for d in documentos]
@@ -375,7 +385,7 @@ def _esperar_indexados(cliente: httpx.Client, documentos: Sequence[Documento]) -
             return listos
         if time.monotonic() >= limite:
             raise ComprobacionFallida("los documentos no quedaron indexados al agotarse la espera")
-        time.sleep(INTERVALO_CONSULTA_S)
+        time.sleep(contexto.intervalo_s)
 
 
 def rutina_repositorio(contexto: Contexto, fila: Fila) -> str:
@@ -384,7 +394,7 @@ def rutina_repositorio(contexto: Contexto, fila: Fila) -> str:
     Compara las páginas leídas y las marcadas «requiere OCR» con el valor esperado, si la fila lo da en cifras.
     """
     cargados, previos = _cargar_repositorio(contexto, fila)
-    documentos = _esperar_indexados(contexto.cliente("SINT-A"), cargados)
+    documentos = _esperar_indexados(contexto, contexto.cliente("SINT-A"), cargados)
     paginas = sum(d.paginas or 0 for d in documentos)
     ocr = sum(len(d.paginas_requieren_ocr or []) for d in documentos)
     fragmentos = sum(d.fragmentos or 0 for d in documentos)
@@ -448,10 +458,10 @@ def _elegir_requisitos(requisitos: Sequence[Requisito]) -> list[tuple[str, Requi
 
 
 def _esperar_resultados(
-    cliente: httpx.Client, ruta_postulacion: str, requisito_ids: Sequence[UUID]
+    contexto: Contexto, cliente: httpx.Client, ruta_postulacion: str, requisito_ids: Sequence[UUID]
 ) -> dict[UUID, ResultadoValoracion]:
     """Los resultados de esos requisitos cuando todos tienen estado."""
-    limite = time.monotonic() + ESPERA_PROCESAMIENTO_S
+    limite = time.monotonic() + contexto.espera_s
     while True:
         encontrados: list[ResultadoValoracion] = []
         while True:
@@ -469,7 +479,7 @@ def _esperar_resultados(
             return {i: por_requisito[i] for i in requisito_ids}
         if time.monotonic() >= limite:
             raise ComprobacionFallida("el análisis no terminó al agotarse la espera")
-        time.sleep(INTERVALO_CONSULTA_S)
+        time.sleep(contexto.intervalo_s)
 
 
 def _postular(
@@ -522,19 +532,75 @@ def rutina_valoracion(contexto: Contexto, fila: Fila) -> str:
         raise ComprobacionFallida(f"la tabla no tiene la fila {FILA_DEL_PLIEGO}")
     admin = contexto.cliente("admin")
     adjunto = _adjuntar(contexto, _con_archivo(del_pliego, contexto.filas))
-    _esperar_procesado(admin, adjunto)
-    _esperar_ejecucion(admin, adjunto.ruta_licitacion)
+    _esperar_procesado(contexto, admin, adjunto)
+    _esperar_ejecucion(contexto, admin, adjunto.ruta_licitacion)
     publicacion = _publicar(admin, adjunto.ruta_licitacion)
 
     cargados, _ = _cargar_repositorio(contexto, fila)
     empresa = contexto.cliente("SINT-A")
-    documentos = _esperar_indexados(empresa, cargados)
+    documentos = _esperar_indexados(contexto, empresa, cargados)
     elegidos = _elegir_requisitos(_requisitos(empresa, adjunto.ruta_licitacion))
     licitacion_id = UUID(adjunto.ruta_licitacion.rsplit("/", 1)[1])
     ruta_postulacion, postulacion = _postular(empresa, licitacion_id, [r for _, r in elegidos], documentos)
-    resultados = _esperar_resultados(empresa, ruta_postulacion, [r.id for _, r in elegidos])
+    resultados = _esperar_resultados(contexto, empresa, ruta_postulacion, [r.id for _, r in elegidos])
     por_requisito = "; ".join(_describir(nombre, r, resultados[r.id]) for nombre, r in elegidos)
     return f"{por_requisito}. {len(documentos)} documentos vinculados; licitación {publicacion}; {postulacion}"
+
+
+def _rutas_zip(celda: str) -> list[str]:
+    """Las rutas de una celda «`a.zip` y `b.zip`» (sin las comillas de los extremos, que ya quitó `leer_filas`)."""
+    return [r.strip("` ") for r in re.split(r"`\s+y\s+`", celda)]
+
+
+def _expandido(contexto: Contexto, cliente: httpx.Client, ruta: str, zip_id: UUID) -> tuple[Documento, list[Documento]]:
+    """El ZIP cuando termina su expansión, con los documentos que salieron de él."""
+    limite = time.monotonic() + contexto.espera_s
+    while True:
+        documentos = _documentos(cliente, ruta)
+        adjunto = next((d for d in documentos if d.id == zip_id), None)
+        if adjunto is None:
+            raise ComprobacionFallida("el ZIP ya no está")
+        if adjunto.rechazados is not None:
+            return adjunto, [d for d in documentos if d.origen_zip_id == zip_id]
+        if adjunto.causa_fallo is not None:
+            raise ComprobacionFallida(f"el ZIP quedó {adjunto.estado.value}: {adjunto.causa_fallo}")
+        if time.monotonic() >= limite:
+            raise ComprobacionFallida(f"el ZIP sigue {adjunto.estado.value} al agotarse la espera")
+        time.sleep(contexto.intervalo_s)
+
+
+def _resumen_zip(nombre: str, adjunto: Documento, hijos: Sequence[Documento]) -> str:
+    """Valores agregados: cuántos documentos, rechazados por causa y si todos llevan su ruta interna en el nombre."""
+    causas = Counter(r.causa.value for r in adjunto.rechazados or [])
+    rechazos = ", ".join(f"{n} {causa}" for causa, n in sorted(causas.items())) or "ninguno"
+    con_ruta = all(d.ruta_interna and d.nombre.endswith(d.ruta_interna) for d in hijos)
+    anidados = sum(1 for d in hijos if ".zip/" in (d.ruta_interna or "").lower())
+    return (
+        f"{nombre}: {len(hijos)} documentos ({anidados} de ZIP anidados); rechazados: {rechazos}; "
+        f"todos con su ruta interna: {'sí' if con_ruta else 'no'}"
+    )
+
+
+def rutina_zip(contexto: Contexto, fila: Fila) -> str:
+    """S2-02-zip: adjunta los ZIP de la fila a su borrador y los carga en `SINT-A`, y espera a que se expandan.
+
+    No compara con el esperado, que cambia con S2-03: informa de los recuentos de cada ZIP en los dos orígenes.
+    """
+    partes: list[str] = []
+    for relativo in _rutas_zip(fila.archivo):
+        de_la_ruta = replace(fila, archivo=relativo)
+        nombre = contexto.archivo(relativo).name
+        adjunto = _adjuntar(contexto, de_la_ruta)
+        admin = contexto.cliente("admin")
+        en_licitacion = _expandido(contexto, admin, adjunto.ruta_licitacion, adjunto.documento.id)
+        (cargado,), _ = _cargar_repositorio(contexto, de_la_ruta)
+        empresa = contexto.cliente("SINT-A")
+        en_repositorio = _expandido(contexto, empresa, RUTA_REPOSITORIO, cargado.id)
+        partes.append(
+            f"{_resumen_zip(f'{nombre} (licitación)', *en_licitacion)}. "
+            f"{_resumen_zip(f'{nombre} (repositorio)', *en_repositorio)}"
+        )
+    return ". ".join(partes)
 
 
 # Del `Id` de la fila a su rutina. Cada historia añade la suya; una fila sin rutina se salta.
@@ -543,6 +609,7 @@ RUTINAS: dict[str, Rutina] = {
     "S1-06-extraccion": rutina_extraccion,
     "S1-09a-repositorio": rutina_repositorio,
     "S1-11b-valoracion": rutina_valoracion,
+    "S2-02-zip": rutina_zip,
 }
 
 

@@ -49,6 +49,7 @@ LINEA_D = "SINT El proponente debe disponer de un director de proyecto."
 LINEA_INVENTADA = "SINT El proponente debe entregar una muestra fisica del producto."
 VACIA: dict[str, Any] = {"requisitos": []}
 MAL_FORMADA = "SINT esto no es JSON {"
+RECHAZO = "SINT rechazo"
 
 
 def _importar(nombre: str) -> Any:
@@ -74,9 +75,25 @@ def _cliente_reproductor() -> Any:
 
 
 def _cliente_simulado(respuestas: list[str | dict[str, Any]]) -> Any:
+    """`ClienteSimulado` envuelto en `ClienteValidado`; la respuesta `RECHAZO` es una negativa del modelo."""
     modelo = _importar("secopilot.ia.modelo")
+
+    class SimuladoQueRechaza(modelo.ClienteSimulado):  # type: ignore[misc, name-defined]
+        def completar(self, peticion: Any, intento: int = 0) -> Any:
+            cruda = super().completar(peticion, intento)
+            if cruda.texto == RECHAZO:
+                raise modelo.FalloModelo(
+                    "rechazo",
+                    prompt_id=peticion.prompt_id,
+                    huella="SINT",
+                    reintentos=intento,
+                    tokens_entrada=cruda.tokens_entrada,
+                    tokens_salida=cruda.tokens_salida,
+                )
+            return cruda
+
     return modelo.ClienteValidado(
-        modelo.ClienteSimulado(respuestas), concurrencia_max=4, precios=RAIZ / "prompts" / "precios.yaml"
+        SimuladoQueRechaza(respuestas), concurrencia_max=4, precios=RAIZ / "prompts" / "precios.yaml"
     )
 
 
@@ -293,3 +310,47 @@ def test_salida_mal_formada_persistente(cliente_admin: Any, contenedor: Any, lic
     assert extraccion["hecho"] == 0
     assert [f["unidad_id"] for f in extraccion["fallidos"]] == [documento_id]
     assert extraccion["fallidos"][0]["causa"], "el avance debe llevar la causa del trabajo fallido"
+
+
+@pytest.mark.fr("FR-07")
+@pytest.mark.scenario("extraer-requisitos:pagina-rechazada-por-el-modelo")
+@pytest.mark.parametrize(
+    "contenedor",
+    [[{"requisitos": [_propuesta(LINEA_A, 1)]}, RECHAZO, {"requisitos": [_propuesta(LINEA_C, 3)]}]],
+    indirect=True,
+)
+def test_pagina_rechazada_por_el_modelo(cliente_admin: Any, contenedor: Any, licitacion_id: str) -> None:
+    documento_id = _extraer(cliente_admin, contenedor, licitacion_id, _pliego(3, LINEA_A, LINEA_C))
+    doc = _documento(cliente_admin, licitacion_id, documento_id)
+    assert doc["estado"] == "procesado", f"el documento quedó {doc['estado']} ({doc.get('causa_fallo')})"
+    assert doc["paginas_sin_extraer"] == [2]
+    propuestas = _requisitos(cliente_admin, licitacion_id, documento_id)
+    assert sorted((p["pagina"], _normalizar(p["texto_literal"])) for p in propuestas) == [
+        (1, _normalizar(LINEA_A)),
+        (3, _normalizar(LINEA_C)),
+    ]
+
+
+@pytest.mark.fr("FR-08")
+@pytest.mark.scenario("pruebas-pendientes-s1:cita-de-otra-pagina")
+@pytest.mark.parametrize(
+    ("contenedor", "citado", "pagina_del_texto"),
+    [
+        ([{"requisitos": [_propuesta(REQUISITO_EXPERIENCIA, 2)]}, VACIA, VACIA], REQUISITO_EXPERIENCIA, 2),
+        ([{"requisitos": [_propuesta(REQUISITO_EXISTENCIA, 2)]}, VACIA, VACIA], REQUISITO_EXISTENCIA, 1),
+    ],
+    ids=["texto-de-la-pagina-citada", "texto-de-la-pagina-enviada"],
+    indirect=["contenedor"],
+)
+def test_cita_de_otra_pagina(
+    cliente_admin: Any, contenedor: Any, licitacion_id: str, citado: str, pagina_del_texto: int
+) -> None:
+    """La respuesta a la página 1 dice que su cita es de la 2: se descarta esté el texto en la 2 o en la 1."""
+    documento_id = _extraer(cliente_admin, contenedor, licitacion_id, _pliego_s1())
+    for pagina in (1, 2):
+        texto = _texto_de_pagina(cliente_admin, licitacion_id, documento_id, pagina)
+        assert (_normalizar(citado) in texto) == (pagina == pagina_del_texto)
+    assert _requisitos(cliente_admin, licitacion_id, documento_id) == []
+    doc = _documento(cliente_admin, licitacion_id, documento_id)
+    assert doc["estado"] == "procesado", f"el documento quedó {doc['estado']} ({doc.get('causa_fallo')})"
+    assert doc["requisitos_descartados"] == 1

@@ -1,10 +1,12 @@
 """Ruta del registro de una ejecución y `ultima_ejecucion_id` (change `registro-ejecuciones`)."""
 
-import warnings
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from fastapi.testclient import TestClient
+
+from secopilot.api.app import crear_app
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
 from secopilot.dominio.trabajos import Ambito
@@ -20,11 +22,6 @@ CODIGO = "CO1.NTC.10633812"
 
 
 def _cliente(contenedor: Contenedor, usuario: str) -> Any:
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", r"The opentelemetry\._logs module is deprecated", DeprecationWarning)
-        from fastapi.testclient import TestClient
-
-        from secopilot.api.app import crear_app
     cliente = TestClient(crear_app(contenedor), headers=dict(CSRF))
     assert cliente.post("/api/v1/sesion", json={"usuario": usuario, "clave": "SINT-clave"}).status_code == 200
     return cliente
@@ -103,11 +100,6 @@ def test_una_empresa_no_lee_ejecuciones() -> None:
 def test_sin_sesion_la_ejecucion_da_401() -> None:
     contenedor = _contenedor()
     licitacion_id, ejecucion_id = _licitacion_con_ejecucion(contenedor)
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", r"The opentelemetry\._logs module is deprecated", DeprecationWarning)
-        from fastapi.testclient import TestClient
-
-        from secopilot.api.app import crear_app
 
     respuesta = TestClient(crear_app(contenedor)).get(
         f"/api/v1/licitaciones/{licitacion_id}/ejecuciones/{ejecucion_id}"

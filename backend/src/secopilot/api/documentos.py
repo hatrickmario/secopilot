@@ -33,6 +33,7 @@ from secopilot.api.errores import (
 )
 from secopilot.contrato.documentos import Bloque, Documento, ListaBloques, ListaDocumentos, Rechazado, ResultadoSubida
 from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.documentos import nombre_base
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import (
     ArchivoSubido,
@@ -61,6 +62,15 @@ CUERPO_MULTIPART: dict[str, Any] = {
     },
 }
 BINARIO = {"schema": {"type": "string", "format": "binary"}}
+
+
+def disposicion(nombre: str) -> str:
+    """`Content-Disposition` de la descarga.
+
+    El documento que sale de un ZIP se descarga con su nombre de archivo, sin la ruta: 1.000 caracteres no caben en una
+    cabecera.
+    """
+    return f"attachment; filename*=UTF-8''{quote(nombre_base(nombre))}"
 
 
 def _declarar(extra: dict[int | str, dict[str, Any]], **openapi_extra: Any) -> dict[str, Any]:
@@ -133,6 +143,9 @@ async def adjuntar_documentos(
 ) -> ResultadoSubida:
     """Guarda cada PDF tal cual, con su huella SHA-256, y lo deja en cola para la lectura.
 
+    Un `.zip` se guarda como contenedor (`tipo_contenido = zip`) y el worker lo expande: cada archivo admitido es un
+    documento; lo que no se admite queda en `rechazados` del ZIP.
+
     Multipart con uno o más campos `archivos`. Un rechazo (`duplicado`, `formato_no_admitido`, `firma_no_coincide`,
     `tamano_excedido`) no afecta a los demás archivos ni a los ya adjuntados; si se rechazan todos, la respuesta sigue
     siendo 201 con `guardados` vacío. Los límites son los de `prompts/umbrales.yaml`.
@@ -169,7 +182,13 @@ def listar(
         raise licitacion_no_encontrada() from None
     elementos = [
         Documento.desde_dominio(
-            x.documento, x.estado, x.lectura, x.causa_fallo, x.requisitos_descartados, x.paginas_sin_extraer
+            x.documento,
+            x.estado,
+            x.lectura,
+            x.causa_fallo,
+            x.requisitos_descartados,
+            x.paginas_sin_extraer,
+            x.rechazados,
         )
         for x in documentos
     ]
@@ -249,7 +268,7 @@ def contenido(
         media_type="application/octet-stream",
         headers={
             "Content-Length": str(documento.tamano_bytes),
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(documento.nombre)}",
+            "Content-Disposition": disposicion(documento.nombre),
             "X-Content-Type-Options": "nosniff",
         },
     )

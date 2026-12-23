@@ -1,9 +1,9 @@
 """G4: el OpenAPI versionado es el generado y describe cada operación (ADR-008 §5.2)."""
 
 import json
-import warnings
 from typing import Any
 
+from secopilot.api.app import crear_app
 from tests.rutas import BACKEND
 
 PERFILES = {"publico", "cualquiera", "administracion", "empresa"}
@@ -11,11 +11,6 @@ METODOS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 
 def _generado() -> dict[str, Any]:
-    # FastAPI importa `opentelemetry._logs`, obsoleto, y `pytest.ini` convierte el aviso en error.
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", r"The opentelemetry\._logs module is deprecated", DeprecationWarning)
-        from secopilot.api.app import crear_app
-
     return crear_app().openapi()
 
 

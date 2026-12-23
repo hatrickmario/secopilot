@@ -48,8 +48,14 @@ test("administración crea, procesa, revisa y publica una licitación", async ({
 
     const propuestas = page.getByRole("table", { name: "Propuestas de requisitos" });
     await expect(propuestas.getByRole("row").nth(1)).toBeVisible();
-    await page.getByRole("checkbox", { name: "Solo pendientes" }).check();
-    await page.getByRole("checkbox", { name: "Solo pendientes" }).uncheck();
+    const selector = page.getByRole("combobox", { name: "Estado de revisión" });
+    const recuento = page.getByRole("status", { name: "Recuento de propuestas" });
+    await selector.selectOption({ label: "Pendiente de revisión" });
+    await expect(recuento).toHaveText(/^\d+ de \d+$/);
+    await selector.selectOption({ label: "Todos" });
+    // La tabla se vuelve a pintar al llegar todas las páginas: hasta entonces no hay botones que contar.
+    await expect(recuento).toHaveText(/^\d+ de \d+$/);
+    await expect(propuestas.getByRole("row").nth(1)).toBeVisible();
 
     const descartar = propuestas.getByRole("button", { name: "Descartar" });
     if (await descartar.count()) {

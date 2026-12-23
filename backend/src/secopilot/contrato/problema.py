@@ -1,5 +1,7 @@
 """Error de la API según RFC 9457 (`application/problem+json`), común a todas las historias."""
 
+from uuid import UUID
+
 from pydantic import BaseModel, Field
 
 from secopilot.dominio.publicacion import CondicionPublicacion
@@ -18,4 +20,8 @@ class Problema(BaseModel):
     )
     estado: EstadoDocumento | None = Field(
         default=None, description="Solo en `documento-no-vinculable`: el estado del documento."
+    )
+    documento_ids: list[UUID] | None = Field(
+        default=None,
+        description="Solo en `evidencia-ilegible`: las evidencias que fallaron al leerse o indexarse, ordenadas por id.",
     )

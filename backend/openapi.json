@@ -141,7 +141,10 @@
           "duplicado",
           "formato_no_admitido",
           "firma_no_coincide",
-          "tamano_excedido"
+          "tamano_excedido",
+          "zip_ruta_insegura",
+          "zip_limite_excedido",
+          "zip_ilegible"
         ],
         "title": "Causa",
         "type": "string"
@@ -211,6 +214,41 @@
           "accion"
         ],
         "title": "ConfirmarRequisito",
+        "type": "object"
+      },
+      "CorreccionFicha": {
+        "description": "Cuerpo de `PATCH /licitaciones/{l}`: al menos un campo. Un campo ausente no cambia; `null` borra la corrección.",
+        "properties": {
+          "fecha_cierre": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Con zona horaria.",
+            "title": "Fecha Cierre"
+          },
+          "presupuesto_oficial": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cadena decimal con punto, mayor que 0 y con 2 decimales como mucho.",
+            "title": "Presupuesto Oficial"
+          }
+        },
+        "title": "CorreccionFicha",
         "type": "object"
       },
       "CredencialesSesion": {
@@ -297,7 +335,7 @@
                 "type": "null"
               }
             ],
-            "description": "Solo si falló una etapa: `lectura:pdf_ilegible` o `lectura:pdf_cifrado` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
+            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado` o `lectura:zip_ilegible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
             "title": "Causa Fallo"
           },
           "estado": {
@@ -327,6 +365,19 @@
           "nombre": {
             "title": "Nombre",
             "type": "string"
+          },
+          "origen_zip_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El documento ZIP del que sale; `null` si se subió.",
+            "title": "Origen Zip Id"
           },
           "paginas": {
             "anyOf": [
@@ -370,6 +421,21 @@
             "description": "Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
             "title": "Paginas Sin Extraer"
           },
+          "rechazados": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RechazadoZip"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en un ZIP ya expandido (vacía si no rechazó nada); `null` en lo demás.",
+            "title": "Rechazados"
+          },
           "requisitos_descartados": {
             "anyOf": [
               {
@@ -382,9 +448,26 @@
             "description": "Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; `null` mientras no se han extraído los requisitos.",
             "title": "Requisitos Descartados"
           },
+          "ruta_interna": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ruta dentro del ZIP adjuntado, sin su nombre; los ZIP anidados van separados por `/`.",
+            "title": "Ruta Interna"
+          },
           "tamano_bytes": {
             "title": "Tamano Bytes",
             "type": "integer"
+          },
+          "tipo_contenido": {
+            "$ref": "#/components/schemas/TipoContenido",
+            "default": "archivo",
+            "description": "`zip` es solo un contenedor: sin bloques ni requisitos; cuentan los documentos que salen de él."
           }
         },
         "required": [
@@ -439,7 +522,7 @@
                 "type": "null"
               }
             ],
-            "description": "Solo si falló una etapa: `lectura:pdf_ilegible` o `lectura:pdf_cifrado` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
+            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado` o `lectura:zip_ilegible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
             "title": "Causa Fallo"
           },
           "estado": {
@@ -473,6 +556,19 @@
           "nombre": {
             "title": "Nombre",
             "type": "string"
+          },
+          "origen_zip_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El documento ZIP del que sale; `null` si se subió.",
+            "title": "Origen Zip Id"
           },
           "paginas": {
             "anyOf": [
@@ -516,6 +612,21 @@
             "description": "Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
             "title": "Paginas Sin Extraer"
           },
+          "rechazados": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RechazadoZip"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en un ZIP ya expandido (vacía si no rechazó nada); `null` en lo demás.",
+            "title": "Rechazados"
+          },
           "requisitos_descartados": {
             "anyOf": [
               {
@@ -528,9 +639,26 @@
             "description": "Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; `null` mientras no se han extraído los requisitos.",
             "title": "Requisitos Descartados"
           },
+          "ruta_interna": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ruta dentro del ZIP adjuntado, sin su nombre; los ZIP anidados van separados por `/`.",
+            "title": "Ruta Interna"
+          },
           "tamano_bytes": {
             "title": "Tamano Bytes",
             "type": "integer"
+          },
+          "tipo_contenido": {
+            "$ref": "#/components/schemas/TipoContenido",
+            "default": "archivo",
+            "description": "`zip` es solo un contenedor: sin bloques ni requisitos; cuentan los documentos que salen de él."
           }
         },
         "required": [
@@ -871,6 +999,55 @@
         "title": "FalloAvance",
         "type": "object"
       },
+      "FechaCorregible": {
+        "description": "Una fecha corregible, siempre con zona.",
+        "properties": {
+          "efectivo": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Efectivo"
+          },
+          "sistema": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "En la ficha, el de SECOP II; en un documento, el del modelo o la regla.",
+            "title": "Sistema"
+          },
+          "usuario": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usuario"
+          }
+        },
+        "required": [
+          "sistema",
+          "usuario",
+          "efectivo"
+        ],
+        "title": "FechaCorregible",
+        "type": "object"
+      },
       "Ficha": {
         "description": "Los datos de FR-28 de un proceso de SECOP II. Cada dato que la fuente no informa es `null`.",
         "properties": {
@@ -995,6 +1172,52 @@
         "title": "FichasProceso",
         "type": "object"
       },
+      "ImporteCorregible": {
+        "description": "Un importe corregible; se serializa como cadena.",
+        "properties": {
+          "efectivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Efectivo"
+          },
+          "sistema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "En la ficha, el de SECOP II; en un documento, el del modelo o la regla.",
+            "title": "Sistema"
+          },
+          "usuario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usuario"
+          }
+        },
+        "required": [
+          "sistema",
+          "usuario",
+          "efectivo"
+        ],
+        "title": "ImporteCorregible",
+        "type": "object"
+      },
       "Licitacion": {
         "description": "Una licitación con su ficha.",
         "properties": {
@@ -1010,6 +1233,10 @@
           "estado": {
             "$ref": "#/components/schemas/EstadoLicitacion"
           },
+          "fecha_cierre": {
+            "$ref": "#/components/schemas/FechaCorregible",
+            "description": "`sistema` es la de SECOP II; la vigente es `efectivo`."
+          },
           "ficha": {
             "$ref": "#/components/schemas/Ficha"
           },
@@ -1017,6 +1244,10 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "presupuesto_oficial": {
+            "$ref": "#/components/schemas/ImporteCorregible",
+            "description": "`sistema` es el de SECOP II; el vigente es `efectivo`."
           },
           "publicada_en": {
             "anyOf": [
@@ -1049,6 +1280,8 @@
           "codigo",
           "estado",
           "ficha",
+          "fecha_cierre",
+          "presupuesto_oficial",
           "creada_en",
           "publicada_en"
         ],
@@ -1091,6 +1324,7 @@
                 "type": "null"
               }
             ],
+            "description": "La efectiva: la corregida si la hay; si no, la de SECOP II.",
             "title": "Fecha Cierre"
           },
           "id": {
@@ -1386,6 +1620,22 @@
             "title": "Detail",
             "type": "string"
           },
+          "documento_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en `evidencia-ilegible`: las evidencias que fallaron al leerse o indexarse, ordenadas por id.",
+            "title": "Documento Ids"
+          },
           "estado": {
             "anyOf": [
               {
@@ -1435,6 +1685,38 @@
           "causa"
         ],
         "title": "Rechazado",
+        "type": "object"
+      },
+      "RechazadoZip": {
+        "description": "Una entrada de un ZIP que no se convirtió en documento, con su causa.",
+        "properties": {
+          "causa": {
+            "$ref": "#/components/schemas/Causa"
+          },
+          "existente_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en `duplicado`: el documento que ya estaba en el destino, si se conoce.",
+            "title": "Existente Id"
+          },
+          "ruta_interna": {
+            "description": "Ruta dentro del ZIP; vacía si se rechaza el ZIP entero por un límite.",
+            "title": "Ruta Interna",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ruta_interna",
+          "causa"
+        ],
+        "title": "RechazadoZip",
         "type": "object"
       },
       "Requisito": {
@@ -1570,7 +1852,7 @@
             "$ref": "#/components/schemas/CategoriaRequisito"
           },
           "evidencias": {
-            "description": "Documentos del repositorio, en el orden en que se asociaron.",
+            "description": "Documentos del repositorio, en el orden del último `PUT`; los cargados después van al final.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -1849,6 +2131,15 @@
         "title": "TipoBloque",
         "type": "string"
       },
+      "TipoContenido": {
+        "description": "Si el documento es un archivo o un ZIP que solo contiene a otros.",
+        "enum": [
+          "archivo",
+          "zip"
+        ],
+        "title": "TipoContenido",
+        "type": "string"
+      },
       "TipoRequisito": {
         "description": "Qué efecto tiene el requisito (PRD §5.1).",
         "enum": [
@@ -2056,6 +2347,96 @@
         },
         "summary": "Consultar una licitación",
         "x-perfil": "cualquiera"
+      },
+      "patch": {
+        "description": "Fija o borra (`null`) la fecha de cierre y el presupuesto oficial del usuario, sin perder los de SECOP II.\n\nUn campo ausente no cambia.",
+        "operationId": "corregir_api_v1_licitaciones__licitacion_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorreccionFicha"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Licitacion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Ya está publicada (`licitacion-publicada`)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Corregir la ficha de un borrador",
+        "x-perfil": "administracion"
       }
     },
     "/api/v1/licitaciones/{licitacion_id}/avance": {
@@ -2229,7 +2610,7 @@
         "x-perfil": "administracion"
       },
       "post": {
-        "description": "Guarda cada PDF tal cual, con su huella SHA-256, y lo deja en cola para la lectura.\n\nMultipart con uno o más campos `archivos`. Un rechazo (`duplicado`, `formato_no_admitido`, `firma_no_coincide`,\n`tamano_excedido`) no afecta a los demás archivos ni a los ya adjuntados; si se rechazan todos, la respuesta sigue\nsiendo 201 con `guardados` vacío. Los límites son los de `prompts/umbrales.yaml`.",
+        "description": "Guarda cada PDF tal cual, con su huella SHA-256, y lo deja en cola para la lectura.\n\nUn `.zip` se guarda como contenedor (`tipo_contenido = zip`) y el worker lo expande: cada archivo admitido es un\ndocumento; lo que no se admite queda en `rechazados` del ZIP.\n\nMultipart con uno o más campos `archivos`. Un rechazo (`duplicado`, `formato_no_admitido`, `firma_no_coincide`,\n`tamano_excedido`) no afecta a los demás archivos ni a los ya adjuntados; si se rechazan todos, la respuesta sigue\nsiendo 201 con `guardados` vacío. Los límites son los de `prompts/umbrales.yaml`.",
         "operationId": "adjuntar_documentos_api_v1_licitaciones__licitacion_id__documentos_post",
         "parameters": [
           {
@@ -3477,7 +3858,7 @@
                 }
               }
             },
-            "description": "Ya se confirmó (`postulacion-enviada`) o alguna evidencia no está procesada (`evidencias-en-proceso`)"
+            "description": "Ya se confirmó (`postulacion-enviada`), alguna evidencia falló al leerse o indexarse (`evidencia-ilegible`, con `documento_ids`) o alguna aún se está procesando (`evidencias-en-proceso`)"
           },
           "422": {
             "content": {
@@ -3618,7 +3999,7 @@
         "x-perfil": "empresa"
       },
       "put": {
-        "description": "Recibe la lista completa de evidencias del requisito. Si algo falla no se guarda ninguna. Todavía no quita.",
+        "description": "Recibe la lista completa: los documentos que omite se desvinculan y siguen en el repositorio. Todo o nada.",
         "operationId": "asociar_api_v1_postulaciones__postulacion_id__requisitos__requisito_id__evidencias_put",
         "parameters": [
           {
@@ -3701,7 +4082,7 @@
                 }
               }
             },
-            "description": "Un documento no está procesado e indexado (`documento-no-vinculable`, con su `estado`) o la lista deja fuera uno ya asociado (`quitar-no-disponible`), o la postulación ya se confirmó (`postulacion-enviada`)"
+            "description": "Un documento nuevo no está procesado e indexado (`documento-no-vinculable`, con su `estado`) o la postulación ya se confirmó (`postulacion-enviada`)"
           },
           "422": {
             "content": {
@@ -3714,7 +4095,7 @@
             "description": "Petición inválida"
           }
         },
-        "summary": "Asociar documentos del repositorio a un requisito",
+        "summary": "Reemplazar las evidencias de un requisito",
         "x-perfil": "empresa"
       }
     },
@@ -3853,7 +4234,7 @@
         "x-perfil": "empresa"
       },
       "post": {
-        "description": "Guarda cada PDF tal cual en el repositorio de la empresa de la sesión, con su huella SHA-256, y lo deja en cola.\n\nMultipart con uno o más campos `archivos`, con las mismas comprobaciones y causas de rechazo que la subida de una\nlicitación (`duplicado` es por repositorio: el mismo PDF en dos empresas no es un duplicado). Si se rechazan todos, la\nrespuesta sigue siendo 201 con `guardados` vacío.",
+        "description": "Guarda cada PDF tal cual en el repositorio de la empresa de la sesión, con su huella SHA-256, y lo deja en cola.\n\nUn `.zip` se guarda como contenedor y el worker lo expande, como en una licitación.\n\nMultipart con uno o más campos `archivos`, con las mismas comprobaciones y causas de rechazo que la subida de una\nlicitación (`duplicado` es por repositorio: el mismo PDF en dos empresas no es un duplicado). Si se rechazan todos, la\nrespuesta sigue siendo 201 con `guardados` vacío.",
         "operationId": "cargar_documentos_api_v1_repositorio_documentos_post",
         "requestBody": {
           "content": {

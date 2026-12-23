@@ -73,6 +73,14 @@ class Requisito:
 
 
 @dataclass(frozen=True)
+class RequisitoConDocumento:
+    """Un requisito con el nombre de su documento."""
+
+    requisito: Requisito
+    documento_nombre: str
+
+
+@dataclass(frozen=True)
 class Decision:
     """Lo que administración decidió sobre un requisito pendiente (FR-09, FR-20).
 

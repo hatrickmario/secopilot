@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Index, Integer, Select, String, Uuid, column, select, table, update
 from sqlalchemy.dialects import mysql
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from secopilot.dominio.bloques import ResultadoLectura
@@ -36,8 +36,10 @@ from secopilot.dominio.trabajos import (
     crear_trabajo,
     hora_utc_sin_zona,
 )
+from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.persistencia.base import HORA, Base
 from secopilot.persistencia.bloques import escribir_resultado
+from secopilot.persistencia.documentos import escribir_expansion
 from secopilot.persistencia.licitaciones import bloquear_licitacion, subir_version_cambios
 from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
 from secopilot.persistencia.resultados import escribir_valoracion
@@ -53,14 +55,23 @@ _DOCUMENTOS = table(
 Reloj = Callable[[], datetime]
 
 ER_LOCK_DEADLOCK = 1213  # InnoDB abortó la transacción por interbloqueo y pide repetirla
-INTENTOS_INTERBLOQUEO = 3  # transacciones de `reclamar` como mucho, la primera incluida
+INTENTOS_INTERBLOQUEO = 3  # transacciones de `reclamar` o de `cerrar` como mucho, la primera incluida
 ESPERA_INTERBLOQUEO_S = 0.05  # base de la espera entre intentos; crece con cada uno y lleva algo de azar
 
 
-def es_interbloqueo(error: OperationalError) -> bool:
-    """El error es el 1213 de MariaDB (`Deadlock found when trying to get lock; try restarting transaction`)."""
-    argumentos: tuple[object, ...] = getattr(error.orig, "args", ())
-    return bool(argumentos) and argumentos[0] == ER_LOCK_DEADLOCK
+def es_interbloqueo(error: BaseException) -> bool:
+    """El error es, o viene de, el 1213 de MariaDB (`Deadlock found when trying to get lock; try restarting...`).
+
+    Dentro de un punto de salvaguarda llega envuelto: el aborto ya lo borró y deshacerlo falla con otro código.
+    """
+    actual: BaseException | None = error
+    while actual is not None:
+        if isinstance(actual, DBAPIError):
+            argumentos: tuple[object, ...] = getattr(actual.orig, "args", ())
+            if argumentos and argumentos[0] == ER_LOCK_DEADLOCK:
+                return True
+        actual = actual.__context__
+    return False
 
 
 class TrabajoFila(Base):
@@ -228,11 +239,14 @@ class AlmacenTrabajosSql:
         """
         if not etapas:
             return None
+        return self._repetir_si_hay_interbloqueo(lambda: self._reclamar_una_vez(etapas), OperationalError)
+
+    def _repetir_si_hay_interbloqueo[T](self, transaccion: Callable[[], T], errores: type[DBAPIError]) -> T:
         intento = 1
         while True:
             try:
-                return self._reclamar_una_vez(etapas)
-            except OperationalError as error:
+                return transaccion()
+            except errores as error:
                 if not es_interbloqueo(error) or intento >= INTENTOS_INTERBLOQUEO:
                     raise
             self._esperar(ESPERA_INTERBLOQUEO_S * intento * (1 + random.random()))  # noqa: S311 (no es criptografía)
@@ -273,14 +287,36 @@ class AlmacenTrabajosSql:
         """Cierra el trabajo, escribe su resultado y encola los siguientes en la misma transacción, si el token es suyo.
 
         `perdido` si el trabajo se reencoló mientras tanto: no se escribe nada, tampoco el resultado. `descartado` si es
-        una `extraccion` o `validacion` de una licitación ya publicada: queda `hecho` sin escribir en los requisitos.
+        una `extraccion`, una `validacion` o la expansión de un ZIP de una licitación ya publicada: queda `hecho` sin
+        escribir en ella. Como `reclamar`, repite la transacción entera si InnoDB la aborta por interbloqueo.
         """
         ahora = self._ahora()
         licitacion_id = None
-        if estado is not EstadoTrabajo.pendiente and not isinstance(
+        if isinstance(resultado, ResultadoExpansion):
+            if resultado.tipo_propietario is TipoPropietario.administracion:  # su ámbito es la licitación
+                licitacion_id = resultado.ambito_id
+        elif estado is not EstadoTrabajo.pendiente and not isinstance(
             resultado, ResultadoLectura | ResultadoIndexacion | ResultadoValoracion
         ):
             licitacion_id = self._licitacion_de_requisitos(trabajo_id)
+        return self._repetir_si_hay_interbloqueo(
+            lambda: self._cerrar_una_vez(
+                trabajo_id, token_reclamo, estado, causa, siguientes, resultado, licitacion_id, ahora
+            ),
+            DBAPIError,
+        )
+
+    def _cerrar_una_vez(
+        self,
+        trabajo_id: UUID,
+        token_reclamo: UUID,
+        estado: EstadoTrabajo,
+        causa: str | None,
+        siguientes: Sequence[NuevoTrabajo],
+        resultado: ResultadoEtapa | None,
+        licitacion_id: UUID | None,
+        ahora: datetime,
+    ) -> Cierre:
         with self._fabrica.begin() as sesion:
             cierre = Cierre.escrito
             # Se bloquea antes que el documento y el trabajo: mismo orden en todas las transacciones.
@@ -316,6 +352,9 @@ class AlmacenTrabajosSql:
                 )
             elif isinstance(pendiente, ResultadoValoracion):
                 escribir_valoracion(sesion, pendiente)
+            elif isinstance(pendiente, ResultadoExpansion):
+                omitidos = escribir_expansion(sesion, pendiente)
+                siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
             elif pendiente is not None:
                 escribir_resultado(sesion, pendiente)
             if estado is EstadoTrabajo.fallido:

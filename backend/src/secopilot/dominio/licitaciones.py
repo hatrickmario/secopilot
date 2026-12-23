@@ -10,14 +10,15 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 # Colombia no tiene horario de verano: la fuente da la hora local sin zona y siempre es UTC-5.
 ZONA_BOGOTA = timezone(timedelta(hours=-5), "America/Bogota")
 
 NO_DEFINIDO = "no definido"
-PRESUPUESTO_MAXIMO = Decimal(10) ** 22  # `Numeric(24, 2)`: 22 cifras enteras
+CIFRAS_ENTERAS_DEL_PRESUPUESTO = 22  # `Numeric(24, 2)`
+PRESUPUESTO_MAXIMO = Decimal(10) ** CIFRAS_ENTERAS_DEL_PRESUPUESTO
 _CODIGO_VALIDO = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]{0,63}")
 
 
@@ -57,6 +58,68 @@ class Licitacion:
     version_extraccion: int = 1
     # Sube con cada escritura sobre el borrador; `publicar` exige que no cambie desde que comprobó (EBI-141).
     version_cambios: int = 0
+    # Lo que corrigió administración (FR-28, EBI-81); `ficha` sigue siendo lo que dio SECOP II.
+    fecha_cierre_usuario: datetime | None = None
+    presupuesto_usuario: Decimal | None = None
+
+    @property
+    def fecha_cierre_efectiva(self) -> datetime | None:
+        """La del usuario si la hay; si no, la de la fuente."""
+        return self.ficha.fecha_cierre if self.fecha_cierre_usuario is None else self.fecha_cierre_usuario
+
+    @property
+    def presupuesto_efectivo(self) -> Decimal | None:
+        """El del usuario si lo hay; si no, el de la fuente."""
+        return self.ficha.presupuesto_oficial if self.presupuesto_usuario is None else self.presupuesto_usuario
+
+
+class CorreccionUsuario(TypedDict, total=False):
+    """Los valores del usuario que cambian: un campo ausente no cambia y `None` borra la corrección."""
+
+    fecha_cierre: datetime | None
+    presupuesto_oficial: Decimal | None
+
+
+def validar_fecha_usuario(fecha: datetime) -> datetime:
+    """La fecha con un desfase fijo, si se puede guardar y devolver igual; `ValueError` si no.
+
+    Exige zona, un desfase en minutos enteros y que en UTC quepa en un `DATETIME` de MariaDB (año 1000 o posterior).
+    """
+    desfase = fecha.utcoffset()
+    if desfase is None:
+        raise ValueError("la fecha debe llevar zona horaria")
+    if desfase % timedelta(minutes=1):
+        raise ValueError("el desfase de la fecha debe ser de minutos enteros")
+    try:
+        anio = fecha.astimezone(UTC).year
+    except OverflowError:
+        raise ValueError("la fecha está fuera de rango") from None
+    if anio < 1000:
+        raise ValueError("la fecha está fuera de rango")
+    return fecha.replace(tzinfo=timezone(desfase))
+
+
+def validar_presupuesto_usuario(valor: Decimal) -> Decimal:
+    """El presupuesto sin ceros sobrantes, si es mayor que 0, tiene hasta 2 decimales y cabe; `ValueError` si no.
+
+    No se redondea: se mira el valor original cifra a cifra, sin la aritmética del contexto, que a partir de 28
+    cifras redondearía más decimales de los que guarda la columna hasta un valor admisible.
+    """
+    if not valor.is_finite():
+        raise ValueError("el presupuesto debe ser un número finito")
+    signo, cifras, exponente = valor.as_tuple()
+    assert isinstance(exponente, int)  # noqa: S101 - es finito
+    texto = "".join(map(str, cifras))
+    significativas = texto.rstrip("0")
+    exponente += len(texto) - len(significativas)
+    if signo or not significativas:
+        raise ValueError("el presupuesto debe ser mayor que 0")
+    if exponente < -2:
+        raise ValueError("el presupuesto admite como mucho 2 decimales")
+    if len(significativas) + exponente > CIFRAS_ENTERAS_DEL_PRESUPUESTO:
+        raise ValueError("el presupuesto debe ser menor que 10^22")
+    ceros = max(exponente, 0)  # un entero se escribe sin notación científica
+    return Decimal((0, tuple(map(int, significativas)) + (0,) * ceros, exponente - ceros))
 
 
 class LicitacionExistente(Exception):
