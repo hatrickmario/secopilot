@@ -1,7 +1,8 @@
 """Descomprimir ZIP (EBI-46): columnas del contenedor en `documentos`, nombres largos y los rechazos de cada ZIP.
 
 Las columnas nuevas admiten nulo o llevan valor por defecto (S2-plan §4.11): las filas que hay son archivos sueltos.
-Bajar borra lo que la versión anterior no sabe guardar: los ZIP, sus archivos y los trabajos de unos y otros.
+Bajar borra lo que la versión anterior no sabe guardar: los ZIP, sus archivos, sus trabajos y las evidencias que
+apuntan a ellos.
 
 Revision ID: 0017
 Revises: 0016
@@ -17,6 +18,8 @@ branch_labels = None
 depends_on = None
 
 _DE_ZIP = "tipo_contenido = 'zip' OR origen_zip_id IS NOT NULL"
+_DOCUMENTOS = f"SELECT id FROM documentos WHERE {_DE_ZIP}"  # noqa: S608
+_REQUISITOS = f"SELECT id FROM requisitos WHERE documento_id IN ({_DOCUMENTOS})"  # noqa: S608
 
 
 def upgrade() -> None:
@@ -49,9 +52,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table("rechazos_zip")
-    op.execute(f"DELETE FROM trabajos WHERE unidad_id IN (SELECT id FROM documentos WHERE {_DE_ZIP})")  # noqa: S608
+    # Primero los datos y después el DDL, que MariaDB confirma solo: si un borrado falla, no se ha quitado nada.
+    # `vinculos` (0012 y 0015) y `vinculos_fijados` (0013) no tienen cascada; el resto cae con su documento.
+    op.execute(f"DELETE FROM vinculos_fijados WHERE documento_id IN ({_DOCUMENTOS})")  # noqa: S608
+    op.execute(f"DELETE FROM vinculos WHERE documento_id IN ({_DOCUMENTOS}) OR requisito_id IN ({_REQUISITOS})")  # noqa: S608
+    op.execute(f"DELETE FROM trabajos WHERE unidad_id IN ({_DOCUMENTOS}) OR unidad_id IN ({_REQUISITOS})")  # noqa: S608
     op.execute(f"DELETE FROM documentos WHERE {_DE_ZIP}")  # noqa: S608
+    op.drop_table("rechazos_zip")
     op.drop_column("documentos", "ruta_interna")
     op.drop_column("documentos", "origen_zip_id")
     op.drop_column("documentos", "tipo_contenido")

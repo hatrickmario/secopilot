@@ -382,3 +382,6 @@ def test_descomprimir_zip_anade_columnas_nulas_o_con_valor_y_los_rechazos_caen_c
     assert "FOREIGN KEY(documento_id) REFERENCES documentos (id) ON DELETE CASCADE" in subir
     assert bajar.index("DELETE FROM trabajos") < bajar.index("DELETE FROM documentos")
     assert bajar.index("DELETE FROM documentos") < bajar.index("MODIFY nombre VARCHAR(255) NOT NULL")
+    for borrado in ("vinculos_fijados", "vinculos"):
+        assert bajar.index(f"DELETE FROM {borrado} WHERE") < bajar.index("DELETE FROM documentos")  # noqa: S608
+    assert bajar.index("DELETE FROM documentos") < bajar.index("DROP TABLE rechazos_zip")
