@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+from typing import BinaryIO
 from uuid import UUID, uuid4
 
 import pytest
@@ -126,7 +127,9 @@ def test_el_zip_del_repositorio_se_expande_para_su_empresa(fabrica_cola: session
 
 
 @pytest.mark.parametrize("caso", ["publicada", "duplicado"])
-def test_lo_que_cambia_entre_la_expansion_y_el_cierre(caso: str, fabrica_cola: sessionmaker[Session]) -> None:
+def test_lo_que_cambia_entre_la_expansion_y_el_cierre(
+    caso: str, fabrica_cola: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
     contenedor = _contenedor(fabrica_cola)
     licitacion_id = _licitacion(contenedor)
     uno, dos = _pdf("uno"), _pdf("dos")
@@ -151,6 +154,14 @@ def test_lo_que_cambia_entre_la_expansion_y_el_cierre(caso: str, fabrica_cola: s
         )
         return resultado
 
+    subidas: list[str] = []
+    guardar = contenedor.objetos.guardar
+
+    def anotar(clave: str, contenido: BinaryIO, *, owner_id: OwnerId) -> None:
+        subidas.append(clave)
+        guardar(clave, contenido, owner_id=owner_id)
+
+    monkeypatch.setattr(contenedor.objetos, "guardar", anotar)
     registrar_etapa(contenedor.etapas, Etapa.lectura, etapa)  # type: ignore[arg-type]
     drenar(contenedor)
 
@@ -159,11 +170,22 @@ def test_lo_que_cambia_entre_la_expansion_y_el_cierre(caso: str, fabrica_cola: s
     with fabrica_cola() as sesion:
         consulta = select(func.count()).select_from(RechazoZipFila).where(RechazoZipFila.documento_id == zip_id)
         rechazos = sesion.execute(consulta).scalar_one()
+        existentes = sesion.execute(
+            select(RechazoZipFila.existente_id).where(RechazoZipFila.documento_id == zip_id)
+        ).scalars()
+        ids_existentes = list(existentes)
+    ids = {d.documento.nombre: d.documento.id for d in documentos}
+    escritas = {clave_objeto(licitacion_id, i) for i in ids.values()}
+    # Cada objeto subido durante la expansión queda solo si su documento se escribió.
+    for clave in subidas:
+        assert (_objeto(contenedor, clave, OWNER_ADMINISTRACION) is not None) == (clave in escritas), clave
+    assert any(clave not in escritas for clave in subidas)
     if caso == "publicada":
         assert nombres == ["SINT-a.zip"]
         assert rechazos == 0
     else:
         assert nombres == ["SINT-a.zip", "SINT-a.zip/SINT-dos.pdf", "SINT-suelto.pdf"]
         assert rechazos == 1
+        assert ids_existentes == [ids["SINT-suelto.pdf"]]
     trabajos = contenedor.trabajos.listar_ambito_global(Ambito.licitacion, licitacion_id)
     assert {t.estado for t in trabajos} == {EstadoTrabajo.hecho}

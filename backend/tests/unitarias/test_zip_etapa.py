@@ -1,7 +1,7 @@
 """La etapa `lectura` de un ZIP y su cierre en el contenedor en memoria: publicada, retirado, duplicado y fallos."""
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from typing import Any, BinaryIO
 from uuid import UUID, uuid4
@@ -12,7 +12,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
-from secopilot.dominio.documentos import Causa, clave_objeto
+from secopilot.dominio.documentos import Causa, RechazadoZip, clave_objeto
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
 from secopilot.dominio.publicacion import CondicionPublicacion, condiciones_incumplidas
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario, Trabajo
@@ -23,9 +23,10 @@ from secopilot.servicios.memoria import AlmacenObjetosMemoria
 from secopilot.servicios.publicacion import PublicacionNoPermitida, publicar_licitacion
 from secopilot.servicios.repositorio import cargar
 from secopilot.servicios.repositorio import listar_documentos as listar_repositorio
+from secopilot.trabajos.cola import reencolar_vencidos
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pliego_sint
-from tests.fabricas.zip import zip_sint
+from tests.fabricas.zip import zip_corrupto, zip_sint
 
 AHORA = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)
 EMPRESA = OwnerId(uuid4())
@@ -263,3 +264,50 @@ def test_si_la_limpieza_falla_el_cierre_sigue_en_pie(falla: str, monkeypatch: py
     (trabajo,) = _trabajos(contenedor, licitacion_id)
     assert trabajo.estado is EstadoTrabajo.fallido
     assert len(_claves(contenedor)) == 3, "quedan huérfanos, registrados en el log"
+
+
+def test_un_worker_vencido_que_cierra_tarde_no_escribe_ni_deja_objetos() -> None:
+    reloj = [AHORA]
+    contenedor = Contenedor.en_memoria(etapas={"lectura"}, reloj=lambda: reloj[0])
+    licitacion_id = _borrador(contenedor)
+    _adjuntar(contenedor, licitacion_id, "SINT-a.zip", zip_sint(PDF))
+
+    def otro_worker_lo_adelanta() -> None:
+        reloj[0] = AHORA + timedelta(seconds=contenedor.umbrales.latido_vencimiento_s + 1)
+        assert reencolar_vencidos(contenedor) == 1
+        drenar(contenedor)
+
+    _antes_del_cierre(contenedor, otro_worker_lo_adelanta)
+    drenar(contenedor)
+
+    documentos = contenedor.documentos.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    assert len(documentos) == 3
+    assert _claves(contenedor) == {clave_objeto(licitacion_id, d.id) for d in documentos}, "los del lento se borran"
+    assert contenedor.documentos.rechazados(licitacion_id, owner_id=OWNER_ADMINISTRACION) == {}
+    assert len(_trabajos(contenedor, licitacion_id)) == 3
+
+
+def test_un_archivo_que_ya_estaba_dice_su_id() -> None:
+    contenedor = Contenedor.en_memoria(etapas={"lectura"})
+    licitacion_id = _borrador(contenedor)
+    suelto = _adjuntar(contenedor, licitacion_id, "SINT-suelto.pdf", PDF["SINT-uno.pdf"])
+    zip_id = _adjuntar(contenedor, licitacion_id, "SINT-a.zip", zip_sint(PDF))
+
+    drenar(contenedor)
+
+    rechazos = contenedor.documentos.rechazados(licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    assert rechazos == {zip_id: [RechazadoZip("SINT-uno.pdf", Causa.duplicado, suelto)]}
+
+
+def test_un_zip_en_error_de_lectura_no_impide_publicar() -> None:
+    contenedor = Contenedor.en_memoria(etapas={"lectura"})
+    licitacion_id = _borrador(contenedor)
+    _adjuntar(contenedor, licitacion_id, "SINT-a.pdf", PDF["SINT-uno.pdf"])
+    _adjuntar(contenedor, licitacion_id, "SINT-roto.zip", zip_corrupto())
+    drenar(contenedor)
+
+    estados = {t.estado for t in _trabajos(contenedor, licitacion_id)}
+    publicada = publicar_licitacion(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
+
+    assert estados == {EstadoTrabajo.hecho, EstadoTrabajo.fallido}
+    assert publicada.estado is EstadoLicitacion.publicada

@@ -89,3 +89,7 @@ Comprobación local (ingeniero): fila `S2-02-zip`, con `make comprobar-local`.
 - **Publicar.** Un ZIP no es un documento vigente; mientras no se ha expandido sigue contando como en proceso.
 - **Descarga.** `Content-Disposition` de un archivo que salió de un ZIP lleva solo su nombre de archivo, sin la ruta.
 - **Tipos del frontend** (`frontend/src/api/cliente.ts`): fuera del Contact set, solo tipos.
+- **Firma de `expandir`.** `huellas_existentes` es `Mapping[str, UUID]` (huella a id), no `Collection[str]` como dice
+  el `design.md`: así todo `duplicado` contra el destino lleva su id sin mirar el tipo en ejecución.
+- **Bajar la 0017** borra también los vínculos (y los fijados) de los documentos que borra; la `cita_evidencia` en
+  JSON de un resultado anterior se conserva.
