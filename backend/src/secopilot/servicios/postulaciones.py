@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.cumplimiento import RequisitoFijado, ResultadoAnalisis
+from secopilot.dominio.documentos import TipoContenido
 from secopilot.dominio.licitaciones import en_utc
 from secopilot.dominio.postulaciones import (
     VERSION_INICIAL,
@@ -187,7 +188,9 @@ def asociar_evidencias(
         trabajos = _trabajos_del_repositorio(contenedor, owner_id)
         for documento_id in nuevos:
             propios = [t for t in trabajos if t.unidad_id == documento_id]
-            if not es_vinculable(propios):
+            documento = contenedor.documentos_empresa.obtener(documento_id, owner_id=owner_id)
+            es_zip = documento is not None and documento.tipo_contenido is TipoContenido.zip
+            if es_zip or not es_vinculable(propios):
                 raise DocumentoNoVinculable(documento_id, estado_documento(propios))
         try:
             contenedor.postulaciones.reemplazar(
@@ -217,7 +220,7 @@ def cargar_evidencias(
     asocia el documento existente.
     """
     _evidencias(contenedor, postulacion_id, requisito_id, owner_id)  # antes de guardar nada
-    resultado = cargar(contenedor, archivos, owner_id=owner_id)
+    resultado = cargar(contenedor, archivos, owner_id=owner_id, admite_zip=False)
     existentes = {x.existente_id for x in resultado.rechazados if x.existente_id is not None}
     nuevos = {x.documento.id for x in resultado.guardados}
     guardadas = [EvidenciaGuardada(x, existente=False) for x in resultado.guardados]

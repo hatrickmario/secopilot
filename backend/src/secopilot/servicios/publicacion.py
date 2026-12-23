@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.documentos import TipoContenido
 from secopilot.dominio.licitaciones import Licitacion
 from secopilot.dominio.publicacion import CondicionPublicacion, ResultadoPublicar, condiciones_incumplidas
 from secopilot.dominio.trabajos import Ambito, TipoPropietario
@@ -24,8 +25,9 @@ def publicar_licitacion(contenedor: Contenedor, licitacion_id: UUID, *, owner_id
     `LicitacionInexistente`, `LicitacionPublicada` o `PublicacionNoPermitida` con todo lo que falta.
     """
     borrador = exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
+    documentos = contenedor.documentos.listar(licitacion_id, owner_id=owner_id)
     incumplidas = condiciones_incumplidas(
-        [d.id for d in contenedor.documentos.listar(licitacion_id, owner_id=owner_id)],
+        [d.id for d in documentos if d.tipo_contenido is not TipoContenido.zip],
         contenedor.trabajos.listar_version(
             Ambito.licitacion,
             licitacion_id,
@@ -33,6 +35,7 @@ def publicar_licitacion(contenedor: Contenedor, licitacion_id: UUID, *, owner_id
             tipo_propietario=TipoPropietario.administracion,
         ),
         hay_pendientes=bool(contenedor.requisitos.pendientes(licitacion_id, owner_id=owner_id)),
+        contenedores=[d.id for d in documentos if d.tipo_contenido is TipoContenido.zip],
     )
     if incumplidas:
         raise PublicacionNoPermitida(incumplidas)

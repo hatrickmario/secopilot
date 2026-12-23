@@ -21,11 +21,13 @@ from secopilot.dominio.trabajos import (
     estado_documento,
 )
 from secopilot.servicios.contenedor import Contenedor
-from secopilot.servicios.documentos import ArchivoSubido, DocumentoConEstado, ResultadoAdjuntar
+from secopilot.servicios.documentos import ArchivoSubido, DocumentoConEstado, ResultadoAdjuntar, rechazados_de
 from secopilot.servicios.subida import DestinoRepositorio, subir
 
 
-def cargar(contenedor: Contenedor, archivos: Sequence[ArchivoSubido], *, owner_id: OwnerId) -> ResultadoAdjuntar:
+def cargar(
+    contenedor: Contenedor, archivos: Sequence[ArchivoSubido], *, owner_id: OwnerId, admite_zip: bool = True
+) -> ResultadoAdjuntar:
     """Guarda cada archivo admitido en el repositorio de la empresa; los demás se rechazan con su causa.
 
     El flujo es el de `servicios.subida`; un rechazo por `duplicado` trae el documento que ya estaba.
@@ -35,7 +37,7 @@ def cargar(contenedor: Contenedor, archivos: Sequence[ArchivoSubido], *, owner_i
     tras su lectura, comparten esa versión. Dos cargas simultáneas que calculen la misma versión comparten ejecución
     (la apertura es idempotente); es un reparto de trabajos entre ejecuciones, no una pérdida de datos.
     """
-    destino = DestinoRepositorio(_version_de_la_carga(contenedor, owner_id))
+    destino = DestinoRepositorio(_version_de_la_carga(contenedor, owner_id), admite_zip)
     return subir(contenedor, destino, archivos, owner_id=owner_id)
 
 
@@ -52,6 +54,7 @@ def listar_documentos(contenedor: Contenedor, *, owner_id: OwnerId) -> list[Docu
         Ambito.repositorio, owner_id, tipo_propietario=TipoPropietario.empresa, owner_id=owner_id
     )
     lecturas = contenedor.bloques.resumenes(owner_id, owner_id=owner_id)  # el ámbito de la lectura es la empresa
+    rechazos = contenedor.documentos_empresa.rechazados(owner_id=owner_id)
     resultado: list[DocumentoConEstado] = []
     for documento in contenedor.documentos_empresa.listar(owner_id=owner_id):
         propios = [t for t in trabajos if t.unidad_id == documento.id]
@@ -63,7 +66,15 @@ def listar_documentos(contenedor: Contenedor, *, owner_id: OwnerId) -> list[Docu
             )
         elif estado is EstadoDocumento.indexacion_fallida:
             causa = causa_indexacion_fallida(propios)
-        resultado.append(DocumentoConEstado(documento, estado, lecturas.get(documento.id), causa))
+        resultado.append(
+            DocumentoConEstado(
+                documento,
+                estado,
+                lecturas.get(documento.id),
+                causa,
+                rechazados=rechazados_de(documento, estado, rechazos),
+            )
+        )
     return resultado
 
 

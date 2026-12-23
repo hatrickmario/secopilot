@@ -12,7 +12,7 @@ from uuid import UUID
 from secopilot.dominio.bloques import Bloque, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.cumplimiento import RequisitoFijado, ResultadoAnalisis
-from secopilot.dominio.documentos import Documento, DocumentoEmpresa
+from secopilot.dominio.documentos import Documento, DocumentoEmpresa, RechazadoZip
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import CorreccionUsuario, EstadoLicitacion, Licitacion
 from secopilot.dominio.postulaciones import Postulacion, Vinculo
@@ -117,8 +117,8 @@ class AlmacenTrabajos(Protocol):
         """Cierra el trabajo, escribe su `resultado` y encola `siguientes` en la misma operación, solo si el token es suyo.
 
         Libera el token y el latido. `perdido` (sin escribir nada, tampoco el resultado) si el trabajo ya no está
-        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El cierre de `extraccion` y
-        `validacion` de una licitación ya publicada es `descartado`: el trabajo queda `hecho`, sin escribir en los
+        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El cierre de `extraccion`,
+        `validacion` o la expansión de un ZIP de una licitación ya publicada es `descartado`: el trabajo queda `hecho`, sin escribir en los
         requisitos ni encolar `siguientes`; en un borrador sube `version_cambios`. El `resultado` se escribe según
         su tipo: el de una lectura o una extracción reemplaza lo que el documento tuviera de esa etapa, el de una
         indexación guarda su recuento y el de una validación, el estado de su requisito.
@@ -250,6 +250,10 @@ class RepositorioDocumentos(Protocol):
         """
         ...
 
+    def rechazados(self, licitacion_id: UUID, *, owner_id: OwnerId) -> dict[UUID, list[RechazadoZip]]:
+        """Los rechazos de los ZIP de la licitación, por id del ZIP; el que no rechazó nada no aparece."""
+        ...
+
     def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
         """Los documentos de la licitación de ese propietario, por orden de creación."""
         ...
@@ -275,6 +279,10 @@ class RepositorioDocumentosEmpresa(Protocol):
 
     def eliminar(self, documento_id: UUID, *, owner_id: OwnerId) -> None:
         """Borra el documento de ese repositorio; si no existe, no hace nada (compensación de `crear`)."""
+        ...
+
+    def rechazados(self, *, owner_id: OwnerId) -> dict[UUID, list[RechazadoZip]]:
+        """Los rechazos de los ZIP del repositorio, por id del ZIP; el que no rechazó nada no aparece."""
         ...
 
     def listar(self, *, owner_id: OwnerId) -> list[DocumentoEmpresa]:
