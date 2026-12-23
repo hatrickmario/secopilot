@@ -1,10 +1,10 @@
 ## 1. Tareas
 
-- [ ] 1.1 (tester) Caso de aceptación de la cita de otra página; `Red-Evidence: no aplica` (historia de solo pruebas, P22)
-- [ ] 1.2 `secopilot.pagina_propuesta` en el evento de cita descartada
-- [ ] 1.3 Lista y total de requisitos en una sola consulta con el nombre del documento (MariaDB y memoria)
-- [ ] 1.4 `espera_s` e `intervalo_s` en el contexto de la comprobación local
-- [ ] 1.5 Unitarias de `metricas_gold` (confirmado y desempate por `orden`)
+- [x] 1.1 (tester) Caso de aceptación de la cita de otra página; `Red-Evidence: no aplica` (historia de solo pruebas, P22)
+- [x] 1.2 `secopilot.pagina_propuesta` en el evento de cita descartada
+- [x] 1.3 Lista y total de requisitos en una sola consulta con el nombre del documento (MariaDB y memoria)
+- [x] 1.4 `espera_s` e `intervalo_s` en el contexto de la comprobación local
+- [x] 1.5 Unitarias de `metricas_gold` (confirmado y desempate por `orden`)
 
 ## 2. Lista de pruebas
 
@@ -44,4 +44,12 @@ none
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- `listar` en MariaDB: elementos, nombre y total salen de una sola consulta (`count(*) over()`). Una página sin filas
+  (sin requisitos o desplazamiento más allá del final) no trae la ventana y hace un segundo `count` con la misma unión.
+- El repositorio en memoria toma los nombres con `DocumentoRepositorioMemoria.nombres` (no está en el puerto). Sin
+  repositorio de documentos asignado (cola en memoria sin él), el nombre va vacío y no se filtra, como antes.
+- `obtener_requisito` sigue leyendo el nombre aparte: devuelve un solo requisito, sin total.
+- En `test_comprobaciones_locales.py` todas las pruebas que parcheaban `ESPERA_PROCESAMIENTO_S` usan `espera_s`: la
+  constante ya solo es el valor por defecto. Las cuatro esperas del módulo la leen del `Contexto`.
+- Tres pruebas de `tests/integracion/` se ajustan a la nueva firma de `listar`.
+- ADR-009 (tabla de eventos) no menciona todavía `secopilot.pagina_propuesta`: `docs/` queda fuera del Contact set.
