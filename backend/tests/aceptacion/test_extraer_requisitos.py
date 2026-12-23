@@ -329,3 +329,28 @@ def test_pagina_rechazada_por_el_modelo(cliente_admin: Any, contenedor: Any, lic
         (1, _normalizar(LINEA_A)),
         (3, _normalizar(LINEA_C)),
     ]
+
+
+@pytest.mark.fr("FR-08")
+@pytest.mark.scenario("pruebas-pendientes-s1:cita-de-otra-pagina")
+@pytest.mark.parametrize(
+    ("contenedor", "citado", "pagina_del_texto"),
+    [
+        ([{"requisitos": [_propuesta(REQUISITO_EXPERIENCIA, 2)]}, VACIA, VACIA], REQUISITO_EXPERIENCIA, 2),
+        ([{"requisitos": [_propuesta(REQUISITO_EXISTENCIA, 2)]}, VACIA, VACIA], REQUISITO_EXISTENCIA, 1),
+    ],
+    ids=["texto-de-la-pagina-citada", "texto-de-la-pagina-enviada"],
+    indirect=["contenedor"],
+)
+def test_cita_de_otra_pagina(
+    cliente_admin: Any, contenedor: Any, licitacion_id: str, citado: str, pagina_del_texto: int
+) -> None:
+    """La respuesta a la página 1 dice que su cita es de la 2: se descarta esté el texto en la 2 o en la 1."""
+    documento_id = _extraer(cliente_admin, contenedor, licitacion_id, _pliego_s1())
+    for pagina in (1, 2):
+        texto = _texto_de_pagina(cliente_admin, licitacion_id, documento_id, pagina)
+        assert (_normalizar(citado) in texto) == (pagina == pagina_del_texto)
+    assert _requisitos(cliente_admin, licitacion_id, documento_id) == []
+    doc = _documento(cliente_admin, licitacion_id, documento_id)
+    assert doc["estado"] == "procesado", f"el documento quedó {doc['estado']} ({doc.get('causa_fallo')})"
+    assert doc["requisitos_descartados"] == 1

@@ -286,10 +286,69 @@ def test_cada_descarte_deja_un_evento_sin_texto() -> None:
     assert [(e.name, dict(e.attributes or {})) for e in span.events] == [
         (
             "secopilot.cita_descartada",
-            {"secopilot.documento.id": str(documento_id), "secopilot.pagina": 1, "secopilot.causa": causa},
+            {
+                "secopilot.documento.id": str(documento_id),
+                "secopilot.pagina": 1,
+                "secopilot.pagina_propuesta": 1,
+                "secopilot.causa": causa,
+            },
         )
         for causa in ("cita_no_verificada", "tipo_desconocido")
     ]
+
+
+@pytest.mark.scenario("pruebas-pendientes-s1:evento-con-la-pagina-enviada")
+def test_el_descarte_de_una_cita_de_otra_pagina_lleva_la_enviada_y_la_propuesta() -> None:
+    exportador = InMemorySpanExporter()
+    proveedor = TracerProvider()
+    proveedor.add_span_processor(SimpleSpanProcessor(exportador))
+    contenedor = _contenedor(_salida(_propuesta(pagina=7)), tracer_provider=proveedor)
+    licitacion_id = _licitacion(contenedor)
+    documento_id = _adjuntar(contenedor, licitacion_id, pliego_sint(1, LINEA))
+
+    drenar(contenedor)
+
+    (span,) = [s for s in exportador.get_finished_spans() if s.name == "validacion salida"]
+    (evento,) = span.events
+    assert dict(evento.attributes or {}) == {
+        "secopilot.documento.id": str(documento_id),
+        "secopilot.pagina": 1,
+        "secopilot.pagina_propuesta": 7,
+        "secopilot.causa": "cita_no_verificada",
+    }
+
+
+@pytest.mark.scenario("pruebas-pendientes-s1:requisito-sin-documento")
+def test_un_requisito_cuyo_documento_ya_no_existe_no_cuenta_en_la_lista_ni_en_el_total() -> None:
+    contenedor = _contenedor(_salida(_propuesta()), _salida(_propuesta()))
+    licitacion_id = _licitacion(contenedor)
+    retirado = _adjuntar(contenedor, licitacion_id, pliego_sint(1, LINEA))
+    queda = _adjuntar(contenedor, licitacion_id, pliego_sint(1, f"{LINEA}\nSINT otro pliego"))
+    drenar(contenedor)
+
+    contenedor.documentos.eliminar(retirado, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
+
+    encontrados, total = _requisitos(contenedor, licitacion_id)
+    assert ([x.documento_id for x in encontrados], total) == ([queda], 1)
+
+
+@pytest.mark.scenario("pruebas-pendientes-s1:requisito-sin-documento")
+def test_un_documento_retirado_mientras_se_lista_no_descuadra_el_total(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor = _contenedor(_salida(_propuesta()))
+    licitacion_id = _licitacion(contenedor)
+    documento_id = _adjuntar(contenedor, licitacion_id, pliego_sint(1, LINEA))
+    drenar(contenedor)
+    listar_original = contenedor.documentos.listar
+
+    def retirar_y_listar(*args: Any, **kwargs: Any) -> Any:
+        contenedor.documentos.eliminar(documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
+        return listar_original(*args, **kwargs)
+
+    monkeypatch.setattr(contenedor.documentos, "listar", retirar_y_listar)
+
+    encontrados, total = _requisitos(contenedor, licitacion_id)
+
+    assert len(encontrados) == total
 
 
 def test_una_empresa_no_ve_lo_que_no_esta_validado_y_los_requisitos_se_filtran_y_paginan() -> None:

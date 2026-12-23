@@ -175,7 +175,8 @@ def test_el_cierre_sobre_una_publicada_no_reescribe(etapa: Etapa, fabrica_cola: 
 def test_la_clave_foranea_impide_borrar_un_requisito_vinculado(fabrica_cola: sessionmaker[Session]) -> None:
     contenedor = _contenedor_postulaciones(fabrica_cola)
     licitacion_id = _publicada(contenedor)
-    (requisito, _), _ = contenedor.requisitos.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50)
+    (primero, _), _ = contenedor.requisitos.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50)
+    requisito = primero.requisito
     empresa = OwnerId(uuid4())
     detalle, _ = abrir_postulacion(contenedor, licitacion_id, owner_id=empresa)
     archivo = ArchivoSubido("SINT-existencia.pdf", io.BytesIO(certificado_existencia_sint_a()))

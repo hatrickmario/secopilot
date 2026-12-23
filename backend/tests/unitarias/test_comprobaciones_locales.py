@@ -304,8 +304,8 @@ def _con_modelo(
     return contenedor
 
 
-def _comprobar_extraccion(contenedor: Contenedor, raiz: Path) -> modulo.Resultado:
-    contexto = Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor))
+def _comprobar_extraccion(contenedor: Contenedor, raiz: Path, contexto: Contexto | None = None) -> modulo.Resultado:
+    contexto = contexto or Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor))
     return comprobar(leer_filas(TABLA + FILA_EXTRACCION), contexto)[-1]
 
 
@@ -372,13 +372,15 @@ def test_la_rutina_de_extraccion_espera_a_la_validacion_e_informa_de_sus_estados
 def test_si_la_validacion_no_termina_la_espera_se_agota(raiz: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     contenedor = _con_modelo([{"requisitos": [_propuesta("SINT comprobacion")]}, {"requisitos": []}], CON_VALIDACION)
 
+    contexto = Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor))
+
     def solo_extrae(_: float) -> None:
         drenar(contenedor, etapas={"lectura", "extraccion"})
-        monkeypatch.setattr(modulo, "ESPERA_PROCESAMIENTO_S", 0.0)
+        contexto.espera_s = 0.0
 
     monkeypatch.setattr(time, "sleep", solo_extrae)
 
-    resultado = _comprobar_extraccion(contenedor, raiz)
+    resultado = _comprobar_extraccion(contenedor, raiz, contexto)
 
     assert (resultado.estado, resultado.detalle) == ("falla", "la ejecución no terminó al agotarse la espera")
 
@@ -425,10 +427,11 @@ def test_una_extraccion_fallida_es_un_fallo_con_su_causa(raiz: Path, worker: Cal
     assert resultado.detalle.startswith("el documento quedó extraccion_fallida: modelo:")
 
 
-def test_si_el_worker_no_corre_la_espera_se_agota(raiz: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(modulo, "ESPERA_PROCESAMIENTO_S", 0.0)
+def test_si_el_worker_no_corre_la_espera_se_agota(raiz: Path) -> None:
+    contenedor = _con_modelo([])
+    contexto = Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor), espera_s=0.0)
 
-    resultado = _comprobar_extraccion(_con_modelo([]), raiz)
+    resultado = _comprobar_extraccion(contenedor, raiz, contexto)
 
     assert (resultado.estado, resultado.detalle) == ("falla", "el documento sigue en_cola al agotarse la espera")
 
@@ -481,8 +484,10 @@ def _con_empresa(contenedor: Contenedor) -> Contenedor:
     return contenedor
 
 
-def _comprobar_filas(contenedor: Contenedor, raiz: Path, filas: str) -> list[modulo.Resultado]:
-    contexto = Contexto(raiz, ENTORNO_EMPRESA, _fabrica_cliente(contenedor))
+def _comprobar_filas(
+    contenedor: Contenedor, raiz: Path, filas: str, contexto: Contexto | None = None
+) -> list[modulo.Resultado]:
+    contexto = contexto or Contexto(raiz, ENTORNO_EMPRESA, _fabrica_cliente(contenedor))
     resultados = comprobar(leer_filas(TABLA + FILA_EXTRACCION + filas), contexto)
     contexto.cerrar()
     return resultados
@@ -553,13 +558,15 @@ def test_la_rutina_del_repositorio_falla_si_las_paginas_no_son_las_esperadas(
 def test_sin_indexacion_la_espera_del_repositorio_se_agota(raiz_empresa: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     contenedor = _con_empresa(_con_modelo([], frozenset({"lectura"})))
 
+    contexto = Contexto(raiz_empresa, ENTORNO_EMPRESA, _fabrica_cliente(contenedor))
+
     def solo_lee(_: float) -> None:
         drenar(contenedor, etapas={"lectura"})
-        monkeypatch.setattr(modulo, "ESPERA_PROCESAMIENTO_S", 0.0)
+        contexto.espera_s = 0.0
 
     monkeypatch.setattr(time, "sleep", solo_lee)
 
-    resultado = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO)[-1]
+    resultado = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO, contexto)[-1]
 
     assert (resultado.estado, resultado.detalle) == (
         "falla",
@@ -665,21 +672,43 @@ def test_si_el_analisis_no_termina_la_espera_de_resultados_se_agota(
         drenar(contenedor, etapas=sin_valorar)
 
     monkeypatch.setattr(time, "sleep", sin_valoracion)
-    monkeypatch.setattr(modulo, "_esperar_resultados", _sin_espera(modulo._esperar_resultados, monkeypatch))
+    monkeypatch.setattr(modulo, "_esperar_resultados", _sin_espera(modulo._esperar_resultados))
 
     resultado = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO + FILA_VALORACION)[-1]
 
     assert (resultado.estado, resultado.detalle) == ("falla", "el análisis no terminó al agotarse la espera")
 
 
-def _sin_espera(original: Callable[..., Any], monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
+def _sin_espera(original: Callable[..., Any]) -> Callable[..., Any]:
     """La espera de resultados con el límite ya agotado; las esperas anteriores conservan el suyo."""
 
-    def envuelta(*argumentos: Any) -> Any:
-        monkeypatch.setattr(modulo, "ESPERA_PROCESAMIENTO_S", 0.0)
-        return original(*argumentos)
+    def envuelta(contexto: Contexto, *argumentos: Any) -> Any:
+        contexto.espera_s = 0.0
+        return original(contexto, *argumentos)
 
     return envuelta
+
+
+@pytest.mark.scenario("pruebas-pendientes-s1:espera-agotada-en-segundos")
+def test_una_ejecucion_que_no_termina_falla_al_agotarse_la_espera_fijada(raiz: Path) -> None:
+    contenedor = _con_modelo([{"requisitos": [_propuesta("SINT comprobacion")]}, {"requisitos": []}], CON_VALIDACION)
+    sin_worker = Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor), espera_s=0.0)
+    _comprobar_extraccion(contenedor, raiz, sin_worker)  # adjunta el pliego
+    drenar(contenedor, etapas={"lectura", "extraccion"})  # la validación se queda en cola: la ejecución no termina
+    contexto = Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor), espera_s=0.2, intervalo_s=0.01)
+
+    inicio = time.monotonic()
+    resultado = _comprobar_extraccion(contenedor, raiz, contexto)
+    duracion = time.monotonic() - inicio
+
+    assert (resultado.estado, resultado.detalle) == ("falla", "la ejecución no terminó al agotarse la espera")
+    assert 0.2 <= duracion < 2
+
+
+def test_sin_fijarlas_la_espera_y_el_intervalo_son_los_del_pliego_largo(raiz: Path) -> None:
+    contexto = Contexto(raiz, ENTORNO, lambda: httpx.Client())
+
+    assert (contexto.espera_s, contexto.intervalo_s) == (3600.0, 5.0)
 
 
 @pytest.mark.parametrize(

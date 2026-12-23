@@ -137,7 +137,7 @@ def test_reescribir_sustituye_y_otro_propietario_no_lee(fabrica_cola: sessionmak
             escribir_extraccion(sesion, _resultado(licitacion_id, documento_id, *textos))
 
     requisitos, total = repositorio.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50)
-    assert ([r.texto_literal for r in requisitos], total) == (["SINT tres"], 1)
+    assert ([x.requisito.texto_literal for x in requisitos], total) == (["SINT tres"], 1)
     assert repositorio.resumenes(licitacion_id, owner_id=OWNER_ADMINISTRACION) == {
         documento_id: ResumenExtraccion(descartados=1, paginas_sin_extraer=(2, 5))
     }
@@ -170,3 +170,33 @@ def test_al_retirar_el_documento_se_borran_sus_requisitos(fabrica_cola: sessionm
     contenedor.documentos.eliminar(documento_id, licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
 
     assert _filas(fabrica_cola, documento_id) == (0, 0)
+
+
+def test_elementos_y_total_salen_de_la_misma_consulta_en_todas_las_paginas(
+    fabrica_cola: sessionmaker[Session],
+) -> None:
+    contenedor = _contenedor(fabrica_cola)
+    licitacion_id = _licitacion(contenedor)
+    archivos = [(f"SINT-{n}.pdf", pliego_sint(1, f"SINT pliego {n}")) for n in ("a", "b", "c")]
+    documentos = _adjuntar(contenedor, licitacion_id, *archivos)
+    nombres = dict(zip(documentos, (nombre for nombre, _ in archivos), strict=True))
+    for documento_id in documentos:
+        with fabrica_cola.begin() as sesion:
+            escribir_extraccion(sesion, _resultado(licitacion_id, documento_id, "SINT uno", "SINT dos"))
+    repositorio = RequisitoRepositorio(fabrica_cola)
+
+    def recorrer(esperados: int) -> list[tuple[UUID, str]]:
+        vistos: list[tuple[UUID, str]] = []
+        for desplazamiento in range(esperados + 1):  # la última página va vacía y también da el total
+            elementos, total = repositorio.listar(
+                licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=1, desplazamiento=desplazamiento
+            )
+            assert total == esperados
+            vistos += [(x.requisito.documento_id, x.documento_nombre) for x in elementos]
+        return vistos
+
+    assert sorted(recorrer(6)) == sorted((d, nombres[d]) for d in documentos for _ in range(2))
+
+    contenedor.documentos.eliminar(documentos[0], licitacion_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
+
+    assert sorted(recorrer(4)) == sorted((d, nombres[d]) for d in documentos[1:] for _ in range(2))

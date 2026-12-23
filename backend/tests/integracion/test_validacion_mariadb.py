@@ -38,16 +38,18 @@ def test_drenar_valida_cada_requisito_y_el_fallo_queda_pendiente(fabrica_cola: s
     drenar(contenedor)
 
     repositorio = RequisitoRepositorio(fabrica_cola)
-    requisitos, _ = repositorio.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50)
+    encontrados, _ = repositorio.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50)
+    requisitos = [x.requisito for x in encontrados]
     assert {(r.estado_revision, r.motivo_revision) for r in requisitos} == {
         (EstadoRevision.validado_automaticamente, "SINT lo exige"),
         (EstadoRevision.pendiente_revision, "validación fallida"),
     }
     assert [r.fragmento_citado for r in requisitos] == [f"{LINEA}\n{OTRA}", f"{LINEA}\n{OTRA}\nPagina 1 de 1"]
-    (pendiente,), total = repositorio.listar(
+    (unico,), total = repositorio.listar(
         licitacion_id, owner_id=OWNER_ADMINISTRACION, estados=[EstadoRevision.pendiente_revision], limite=50
     )
     assert total == 1
+    pendiente = unico.requisito
     assert repositorio.obtener(pendiente.id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION) == pendiente
     ajeno = OwnerId(uuid4())
     assert repositorio.obtener(pendiente.id, ambito_id=licitacion_id, owner_id=ajeno) is None
@@ -78,7 +80,8 @@ def test_un_worker_muerto_sin_mas_intentos_deja_el_requisito_pendiente(fabrica_c
         if t.etapa is Etapa.validacion
     ]
     assert trabajo.estado is EstadoTrabajo.fallido
-    (requisito,), _ = RequisitoRepositorio(fabrica_cola).listar(licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50)
+    (unico,), _ = RequisitoRepositorio(fabrica_cola).listar(licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50)
+    requisito = unico.requisito
     assert (requisito.estado_revision, requisito.motivo_revision) == (
         EstadoRevision.pendiente_revision,
         "validación fallida",

@@ -45,6 +45,7 @@ from secopilot.dominio.requisitos import (
     DecisionExistente,
     EstadoRevision,
     Requisito,
+    RequisitoConDocumento,
     ResultadoExtraccion,
     ResumenExtraccion,
     con_decision,
@@ -252,12 +253,16 @@ class RequisitoRepositorioMemoria:
         estados: Collection[EstadoRevision] | None = None,
         limite: int | None,
         desplazamiento: int = 0,
-    ) -> tuple[list[Requisito], int]:
+    ) -> tuple[list[RequisitoConDocumento], int]:
+        decididos = self._decididos(ambito_id, owner_id)
+        # Una sola lectura de los nombres: con ella se filtra, se cuenta y se nombra.
+        nombres = None if self.documentos is None else self.documentos.nombres(owner_id)
         coinciden = [
-            r
-            for r in self._decididos(ambito_id, owner_id)
+            RequisitoConDocumento(r, "" if nombres is None else nombres[r.documento_id])
+            for r in decididos
             if (documento_id is None or r.documento_id == documento_id)
             and (estados is None or r.estado_revision in estados)
+            and (nombres is None or r.documento_id in nombres)
         ]
         fin = None if limite is None else desplazamiento + limite
         return coinciden[desplazamiento:fin], len(coinciden)
@@ -680,6 +685,11 @@ class DocumentoRepositorioMemoria:
     def existe(self, documento_id: UUID, owner_id: OwnerId) -> bool:
         with self._cerrojo:
             return any(dueno == owner_id and x.id == documento_id for dueno, x in self._documentos)
+
+    def nombres(self, owner_id: OwnerId) -> dict[UUID, str]:
+        """El nombre de cada documento de licitación de ese propietario, por id."""
+        with self._cerrojo:
+            return {x.id: x.nombre for dueno, x in self._documentos if dueno == owner_id}
 
     def obtener(self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId) -> Documento | None:
         return next((x for x in self.listar(licitacion_id, owner_id=owner_id) if x.id == documento_id), None)
