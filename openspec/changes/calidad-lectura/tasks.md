@@ -8,7 +8,7 @@
 - [x] 1.5 Extracción: marcar `lectura_deficiente`; validación: no llamar al modelo y dejar `pendiente_revision` con
   motivo `lectura_deficiente`
 - [x] 1.6 Fábrica `paginas_degradadas` y `TEXTO_CALIDAD_MEDIA` en `backend/tests/fabricas/pdf.py`
-- [ ] 1.7 Rutina `S2-04c-calidad` en `harness/comprobaciones_locales.py`: espera al final de la `lectura` (no a la
+- [x] 1.7 Rutina `S2-04c-calidad` en `harness/comprobaciones_locales.py`: espera al final de la `lectura` (no a la
   extracción) y da la calidad por página (mínimo, mediana y páginas bajo el umbral) del pliego definitivo y, desde
   S2-04, de `FIJACION DE INDICADORES.pdf` de CO1.NTC.10633812; solo valores agregados
 - [ ] 1.8 PR con `## Evaluación local`: fila `S2-04c-calidad` y `S1-06-extraccion` sin regresión

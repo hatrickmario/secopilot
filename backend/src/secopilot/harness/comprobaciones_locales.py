@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import os
 import re
+import statistics
 import sys
 import time
 import unicodedata
@@ -48,6 +49,7 @@ RUTA_REPOSITORIO = f"{RUTA}/repositorio"
 MISMO_ARCHIVO = re.compile(r"El mismo pliego de (\S+)")
 DOCUMENTOS_DE = re.compile(r"Los documentos de ([\w.-]+)")
 POR_COMPLETAR = "<por completar>"
+PLIEGO_Y_OTRO = re.compile(r"El pliego de (\S+) y, desde S2-04, `([^`]+)`")
 PAGINAS_ESPERADAS = re.compile(r"(\d+) páginas leídas, (\d+) marcadas")
 # La licitación de S1-11b es la del pliego que extrae S1-06 (decisión de MJ en el PR #76).
 FILA_DEL_PLIEGO = "S1-06-extraccion"
@@ -603,6 +605,70 @@ def rutina_zip(contexto: Contexto, fila: Fila) -> str:
     return ". ".join(partes)
 
 
+def _esperar_leido(contexto: Contexto, cliente: httpx.Client, adjunto: Adjunto) -> Documento:
+    """El documento cuando termina su `lectura`, sin esperar a las etapas que van detrás."""
+    limite = time.monotonic() + contexto.espera_s
+    while True:
+        documento = next(
+            (d for d in _documentos(cliente, adjunto.ruta_licitacion) if d.id == adjunto.documento.id), None
+        )
+        if documento is None:
+            raise ComprobacionFallida("el documento ya no está en la licitación")
+        if documento.paginas is not None:
+            return documento
+        if documento.causa_fallo is not None:
+            raise ComprobacionFallida(f"el documento quedó {documento.estado.value}: {documento.causa_fallo}")
+        if time.monotonic() >= limite:
+            raise ComprobacionFallida(f"el documento sigue {documento.estado.value} al agotarse la espera")
+        time.sleep(contexto.intervalo_s)
+
+
+def _resumen_calidad(documento: Documento) -> str:
+    """Valores agregados de un documento leído: mínima, mediana, páginas bajo el umbral y páginas sin calidad."""
+    if documento.calidades is None or documento.paginas_lectura_deficiente is None:
+        raise ComprobacionFallida(
+            "la lectura guardada es anterior a la calidad: hace falta una base de datos nueva para volver a leerlo"
+        )
+    con_calidad = [c.calidad for c in documento.calidades if c.calidad is not None]
+    paginas = f"{documento.paginas} páginas"
+    if not con_calidad:
+        return f"{paginas}; sin calidad en ninguna página"
+    bajas = ", ".join(f"p. {n}" for n in documento.paginas_lectura_deficiente) or "ninguna"
+    sin_calidad = len(documento.calidades) - len(con_calidad)
+    return (
+        f"{paginas}; calidad mínima {min(con_calidad):.3f}, mediana {statistics.median(con_calidad):.3f}; "
+        f"bajo el umbral: {bajas}" + (f"; sin calidad: {sin_calidad}" if sin_calidad else "")
+    )
+
+
+def rutina_calidad(contexto: Contexto, fila: Fila) -> str:
+    """S2-04c-calidad: adjunta el pliego y el otro archivo de la fila y, leídos, informa de su calidad por página.
+
+    No tiene valor esperado. Un archivo que falla no quita los datos del otro, pero la fila queda en fallo: por ejemplo,
+    si la licitación ya se publicó (S1-11b) sin él.
+    """
+    referencia = PLIEGO_Y_OTRO.fullmatch(fila.archivo)
+    if referencia is None:
+        raise ComprobacionFallida("la columna «Archivo» de la fila no tiene la forma esperada")
+    del_pliego = next((f for f in contexto.filas if f.id == referencia[1]), None)
+    if del_pliego is None:
+        raise ComprobacionFallida(f"la tabla no tiene la fila {referencia[1]}")
+    partes: list[str] = []
+    fallos = 0
+    for relativo in (_con_archivo(del_pliego, contexto.filas).archivo, referencia[2]):
+        try:
+            adjunto = _adjuntar(contexto, replace(fila, archivo=relativo))
+            detalle = _resumen_calidad(_esperar_leido(contexto, contexto.cliente("admin"), adjunto))
+        except ComprobacionFallida as error:
+            fallos += 1
+            detalle = str(error)
+        partes.append(f"{Path(relativo).name}: {detalle}")
+    informe_por_documento = ". ".join(partes)
+    if fallos:
+        raise ComprobacionFallida(informe_por_documento)
+    return informe_por_documento
+
+
 # Del `Id` de la fila a su rutina. Cada historia añade la suya; una fila sin rutina se salta.
 RUTINAS: dict[str, Rutina] = {
     "S1-04-sha": rutina_sha,
@@ -610,6 +676,7 @@ RUTINAS: dict[str, Rutina] = {
     "S1-09a-repositorio": rutina_repositorio,
     "S1-11b-valoracion": rutina_valoracion,
     "S2-02-zip": rutina_zip,
+    "S2-04c-calidad": rutina_calidad,
 }
 
 
