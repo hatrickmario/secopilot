@@ -8,6 +8,7 @@ import pytest
 
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.documentos import Causa
+from secopilot.dominio.postulaciones import PostulacionEnviada
 from secopilot.dominio.trabajos import EstadoDocumento
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido
@@ -115,3 +116,20 @@ def test_el_mismo_archivo_dos_veces_en_una_peticion_se_asocia_una_vez() -> None:
     assert [(x.nombre, x.causa) for x in resultado.rechazadas] == [("SINT-c.txt", Causa.formato_no_admitido)]
     (requisito,) = obtener_postulacion(contenedor, postulacion_id, owner_id=EMPRESA).requisitos
     assert requisito.evidencias == [guardada.documento.documento.id]
+
+
+def test_reemplazar_no_toca_las_evidencias_de_otra_empresa() -> None:
+    contenedor, postulacion_id, requisito_id = _con_postulacion()
+    documento_id = (
+        cargar_evidencias(contenedor, postulacion_id, requisito_id, [_pdf()], owner_id=EMPRESA)
+        .guardadas[0]
+        .documento.documento.id
+    )
+
+    with pytest.raises(PostulacionEnviada):  # para otra empresa no hay borrador que reemplazar
+        contenedor.postulaciones.reemplazar(
+            postulacion_id, requisito_id, [], owner_id=OwnerId(uuid4()), creado_en=contenedor.reloj()
+        )
+
+    (requisito,) = obtener_postulacion(contenedor, postulacion_id, owner_id=EMPRESA).requisitos
+    assert requisito.evidencias == [documento_id]

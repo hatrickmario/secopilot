@@ -1386,6 +1386,22 @@
             "title": "Detail",
             "type": "string"
           },
+          "documento_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en `evidencia-ilegible`: las evidencias que fallaron al leerse o indexarse, ordenadas por id.",
+            "title": "Documento Ids"
+          },
           "estado": {
             "anyOf": [
               {
@@ -1570,7 +1586,7 @@
             "$ref": "#/components/schemas/CategoriaRequisito"
           },
           "evidencias": {
-            "description": "Documentos del repositorio, en el orden en que se asociaron.",
+            "description": "Documentos del repositorio, en el orden del último `PUT`; los cargados después van al final.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -3477,7 +3493,7 @@
                 }
               }
             },
-            "description": "Ya se confirmó (`postulacion-enviada`) o alguna evidencia no está procesada (`evidencias-en-proceso`)"
+            "description": "Ya se confirmó (`postulacion-enviada`), alguna evidencia falló al leerse o indexarse (`evidencia-ilegible`, con `documento_ids`) o alguna aún se está procesando (`evidencias-en-proceso`)"
           },
           "422": {
             "content": {
@@ -3618,7 +3634,7 @@
         "x-perfil": "empresa"
       },
       "put": {
-        "description": "Recibe la lista completa de evidencias del requisito. Si algo falla no se guarda ninguna. Todavía no quita.",
+        "description": "Recibe la lista completa: los documentos que omite se desvinculan y siguen en el repositorio. Todo o nada.",
         "operationId": "asociar_api_v1_postulaciones__postulacion_id__requisitos__requisito_id__evidencias_put",
         "parameters": [
           {
@@ -3701,7 +3717,7 @@
                 }
               }
             },
-            "description": "Un documento no está procesado e indexado (`documento-no-vinculable`, con su `estado`) o la lista deja fuera uno ya asociado (`quitar-no-disponible`), o la postulación ya se confirmó (`postulacion-enviada`)"
+            "description": "Un documento nuevo no está procesado e indexado (`documento-no-vinculable`, con su `estado`) o la postulación ya se confirmó (`postulacion-enviada`)"
           },
           "422": {
             "content": {
@@ -3714,7 +3730,7 @@
             "description": "Petición inválida"
           }
         },
-        "summary": "Asociar documentos del repositorio a un requisito",
+        "summary": "Reemplazar las evidencias de un requisito",
         "x-perfil": "empresa"
       }
     },

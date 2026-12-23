@@ -1,12 +1,12 @@
 ## 1. Tareas
 
-- [ ] 1.1 `asociar_evidencias` reemplaza la lista (desvincula lo que falta); quitar `QuitarNoDisponible` y
+- [x] 1.1 `asociar_evidencias` reemplaza la lista (desvincula lo que falta); quitar `QuitarNoDisponible` y
   `quitar-no-disponible`
-- [ ] 1.2 `confirmar_postulacion` lanza `EvidenciaIlegible` con los documentos en `error_lectura` o
+- [x] 1.2 `confirmar_postulacion` lanza `EvidenciaIlegible` con los documentos en `error_lectura` o
   `indexacion_fallida`; error 409 `evidencia-ilegible` en `api/errores.py`
-- [ ] 1.3 Regenerar `backend/openapi.json`
-- [ ] 1.4 Unitarias de dominio de la precedencia entre `evidencia-ilegible` y `evidencias-en-proceso`
-- [ ] 1.5 ADR-008 §3.5 al día
+- [x] 1.3 Regenerar `backend/openapi.json`
+- [x] 1.4 Unitarias de dominio de la precedencia entre `evidencia-ilegible` y `evidencias-en-proceso`
+- [x] 1.5 ADR-008 §3.5 al día
 
 ## 2. Lista de pruebas
 
@@ -47,4 +47,9 @@ Integración (G2, del dev): quitar un vínculo en MariaDB deja la postulación e
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- El contrato `Problema` gana el campo `documento_ids` (opcional), común a todos los errores como `estado` y
+  `condiciones_incumplidas`.
+- La descripción de `evidencias` en la postulación cambia en el OpenAPI: van en el orden del último `PUT` y lo cargado
+  después, al final.
+- El `PUT` devuelve la lista pedida sin releerla: si la postulación se confirma justo después de guardar, responde 200
+  y no 409.

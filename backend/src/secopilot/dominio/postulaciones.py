@@ -1,6 +1,6 @@
 """Postulación de una empresa a una licitación publicada y sus evidencias (FR-01, FR-27, FR-31). Reglas puras, sin E/S."""
 
-from collections.abc import Collection, Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -55,6 +55,22 @@ def es_vinculable(trabajos: Iterable[Trabajo]) -> bool:
     return indexado and estado_documento(propios) is EstadoDocumento.procesado
 
 
-def quita_evidencias(vinculados: Collection[UUID], pedidos: Collection[UUID]) -> bool:
-    """La lista pedida deja fuera alguna evidencia ya vinculada (quitarlas llega en S5-04)."""
-    return not set(vinculados) <= set(pedidos)
+ESTADOS_ILEGIBLES = frozenset({EstadoDocumento.error_lectura, EstadoDocumento.indexacion_fallida})
+
+
+@dataclass(frozen=True)
+class EvidenciasSinValorar:
+    """Por qué no se pueden valorar todavía las evidencias de una postulación."""
+
+    ilegibles: list[UUID]  # ordenadas por id; vacía: solo hay que esperar a que terminen de procesarse
+
+
+def evidencias_sin_valorar(estados: Mapping[UUID, EstadoDocumento]) -> EvidenciasSinValorar | None:
+    """Lo que impide confirmar, según el estado de cada documento vinculado; `None` si todos están procesados.
+
+    Las ilegibles ganan a las que están en proceso: son las que exigen que la empresa haga algo.
+    """
+    ilegibles = sorted(d for d, estado in estados.items() if estado in ESTADOS_ILEGIBLES)
+    if not ilegibles and all(estado is EstadoDocumento.procesado for estado in estados.values()):
+        return None
+    return EvidenciasSinValorar(ilegibles)

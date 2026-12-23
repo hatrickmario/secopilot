@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from typing import Any
+from uuid import UUID
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -95,21 +96,23 @@ def evidencias_en_proceso() -> ProblemaError:
     )
 
 
+def evidencia_ilegible(documento_ids: list[UUID]) -> ProblemaError:
+    error = ProblemaError(
+        409,
+        "evidencia-ilegible",
+        "Evidencia ilegible",
+        "Hay evidencias que no se pudieron procesar. Quítalas para confirmar.",
+    )
+    error.problema.documento_ids = documento_ids
+    return error
+
+
 def documento_no_vinculable(estado: EstadoDocumento) -> ProblemaError:
     error = ProblemaError(
         409, "documento-no-vinculable", "Documento no vinculable", "El documento no está procesado e indexado."
     )
     error.problema.estado = estado
     return error
-
-
-def quitar_no_disponible() -> ProblemaError:
-    return ProblemaError(
-        409,
-        "quitar-no-disponible",
-        "Quitar no disponible",
-        "La lista deja fuera una evidencia ya asociada, y todavía no se pueden quitar.",
-    )
 
 
 def transicion_no_valida() -> ProblemaError:
@@ -149,7 +152,10 @@ def archivos_ausentes() -> ProblemaError:
 
 def _respuesta(problema: Problema, headers: Mapping[str, str] | None = None) -> JSONResponse:
     return JSONResponse(
-        problema.model_dump(exclude_none=True), status_code=problema.status, headers=headers, media_type=MEDIA_TYPE
+        problema.model_dump(mode="json", exclude_none=True),
+        status_code=problema.status,
+        headers=headers,
+        media_type=MEDIA_TYPE,
     )
 
 

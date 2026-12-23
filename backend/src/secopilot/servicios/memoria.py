@@ -789,6 +789,20 @@ class PostulacionRepositorioMemoria:
             nuevos = (Vinculo(requisito_id, d) for d in documento_ids)
             propios.extend(v for v in nuevos if v not in propios)
 
+    def reemplazar(
+        self,
+        postulacion_id: UUID,
+        requisito_id: UUID,
+        documento_ids: Sequence[UUID],
+        *,
+        owner_id: OwnerId,
+        creado_en: datetime,
+    ) -> None:
+        with self._cerrojo:
+            self._exigir_borrador(postulacion_id, owner_id)
+            otros = [v for v in self._vinculos.get((owner_id, postulacion_id), []) if v.requisito_id != requisito_id]
+            self._vinculos[(owner_id, postulacion_id)] = otros + [Vinculo(requisito_id, d) for d in documento_ids]
+
     def _exigir_borrador(self, postulacion_id: UUID, owner_id: OwnerId) -> None:
         postulacion = self.obtener(postulacion_id, owner_id=owner_id)
         if postulacion is None or postulacion.estado is not EstadoPostulacion.borrador:

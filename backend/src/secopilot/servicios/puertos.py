@@ -311,6 +311,21 @@ class RepositorioPostulaciones(Protocol):
         """
         ...
 
+    def reemplazar(
+        self,
+        postulacion_id: UUID,
+        requisito_id: UUID,
+        documento_ids: Sequence[UUID],
+        *,
+        owner_id: OwnerId,
+        creado_en: datetime,
+    ) -> None:
+        """Deja como evidencias del requisito exactamente `documento_ids` (sin repetidos), en ese orden, o no cambia nada.
+
+        Las que no estén en la lista se desvinculan. `PostulacionEnviada` si ya se confirmó: sus evidencias no cambian.
+        """
+        ...
+
     def confirmar(
         self,
         postulacion_id: UUID,

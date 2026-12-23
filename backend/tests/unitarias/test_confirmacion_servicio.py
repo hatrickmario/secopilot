@@ -12,6 +12,7 @@ from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropiet
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.etapas import EtapaFallida
 from secopilot.servicios.postulaciones import (
+    asociar_evidencias,
     cargar_evidencias,
     confirmar_postulacion,
     listar_resultados,
@@ -52,6 +53,38 @@ def test_si_las_evidencias_cambian_al_confirmar_se_vuelve_a_leer(monkeypatch: py
 
     assert viejas == []
     assert _resultado(contenedor, postulacion_id).documento_ids == (documento_id,)
+
+
+def test_si_se_quita_una_evidencia_al_confirmar_no_se_fija(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor, postulacion_id, requisito_id, _ = _con_evidencia()
+    original = contenedor.postulaciones.confirmar
+    llamadas: list[int] = []
+
+    def confirmar(*a: Any, **k: Any) -> None:
+        if not llamadas:  # otra petición la quita entre la lectura y la confirmación
+            asociar_evidencias(contenedor, postulacion_id, requisito_id, [], owner_id=EMPRESA)
+        llamadas.append(1)
+        original(*a, **k)
+
+    monkeypatch.setattr(contenedor.postulaciones, "confirmar", confirmar)
+
+    confirmar_postulacion(contenedor, postulacion_id, owner_id=EMPRESA)
+
+    assert len(llamadas) == 2
+    assert _resultado(contenedor, postulacion_id).documento_ids == ()
+
+
+def test_quitar_no_alcanza_a_una_postulacion_confirmada_a_la_vez() -> None:
+    contenedor, postulacion_id, requisito_id, documento_id = _con_evidencia()
+    confirmar_postulacion(contenedor, postulacion_id, owner_id=EMPRESA)
+
+    with pytest.raises(PostulacionEnviada):  # la comprobación previa del servicio no lo vio
+        contenedor.postulaciones.reemplazar(
+            postulacion_id, requisito_id, [], owner_id=EMPRESA, creado_en=contenedor.reloj()
+        )
+
+    (requisito,) = obtener_postulacion(contenedor, postulacion_id, owner_id=EMPRESA).requisitos
+    assert requisito.evidencias == [documento_id]
 
 
 def test_no_se_asocia_si_se_confirma_entre_la_comprobacion_y_la_escritura() -> None:
