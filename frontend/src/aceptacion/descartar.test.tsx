@@ -122,3 +122,67 @@ it("[formulario-descartar:confirmar-el-descarte-desde-la-fila] envía el motivo,
   expect(encabezado.textContent?.trim()).toBe("Propuestas de requisitos");
   expect(encabezado.getAttribute("tabindex")).toBe("-1");
 });
+
+// Regresiones de Gate 2: una recarga que deja la propuesta sin estado pendiente cierra el formulario para siempre.
+const soloPendientes = () => screen.getByRole("checkbox", { name: "Solo pendientes" });
+const formularioAbierto = () => screen.queryByRole("form", { name: "Descartar requisito" });
+
+async function abrirDescarteYConfirmarPendientes(usuario: ReturnType<typeof userEvent.setup>, tabla: HTMLElement) {
+  await usuario.click(botonDescartar(filaDe(tabla, VISITA)));
+  await usuario.type(motivo(), "SINT motivo que no llegó a enviarse");
+  await usuario.click(screen.getByRole("button", { name: "Confirmar pendientes" }));
+}
+
+it("[formulario-descartar:confirmar-el-descarte-desde-la-fila] «Confirmar pendientes» con el formulario abierto lo cierra al recargar", async () => {
+  const usuario = userEvent.setup();
+  const { api, tabla } = await tablaCon("procesada", VISITA);
+
+  await abrirDescarteYConfirmarPendientes(usuario, tabla);
+
+  await waitFor(() => expect(filaDe(tabla, VISITA).textContent).toContain("Confirmado"));
+  await waitFor(() => expect(formularioAbierto()).toBeNull());
+  expect(tabla.querySelector('tr[data-fila="formulario"]')).toBeNull();
+  expect(api.llamadas.filter((l) => l.metodo === "PATCH")).toHaveLength(0);
+});
+
+it("[formulario-descartar:confirmar-el-descarte-desde-la-fila] con «Solo pendientes», el formulario de una propuesta que sale de la lista no reaparece", async () => {
+  const usuario = userEvent.setup();
+  const { api, tabla } = await tablaCon("procesada", VISITA);
+  await usuario.click(soloPendientes());
+  await waitFor(() => expect(tabla.querySelectorAll('tr[data-fila="propuesta"]')).toHaveLength(2));
+
+  await abrirDescarteYConfirmarPendientes(usuario, tabla);
+
+  await waitFor(() => expect(screen.queryByText(VISITA)).toBeNull());
+  expect(formularioAbierto()).toBeNull();
+
+  await usuario.click(soloPendientes());
+
+  const recargada = await screen.findByRole("table", { name: "Propuestas de requisitos" });
+  await within(recargada).findAllByText(VISITA);
+  expect(filaDe(recargada, VISITA).textContent).toContain("Confirmado");
+  expect(formularioAbierto()).toBeNull();
+  expect(screen.queryByLabelText("Motivo del descarte")).toBeNull();
+  expect(document.activeElement).toBe(soloPendientes());
+  expect(api.llamadas.filter((l) => l.metodo === "PATCH")).toHaveLength(0);
+});
+
+it("[formulario-descartar:cambiar-de-propuesta] tras cambiar, confirmar envía el id y el motivo de la segunda", async () => {
+  const usuario = userEvent.setup();
+  const { api, tabla } = await tablaCon("procesada", VISITA);
+  const experiencia = filaDe(tabla, EXPERIENCIA);
+  const visita = filaDe(tabla, VISITA);
+
+  await usuario.click(botonDescartar(experiencia));
+  await usuario.type(motivo(), "SINT motivo de la primera");
+  await usuario.click(botonDescartar(visita));
+  await usuario.type(motivo(), "SINT motivo de la segunda");
+  await usuario.click(screen.getByRole("button", { name: "Confirmar descarte" }));
+
+  await waitFor(() => expect(filaDe(tabla, VISITA).textContent).toContain("Descartado"));
+  const cambios = api.llamadas.filter((l) => l.metodo === "PATCH");
+  expect(cambios).toHaveLength(1);
+  expect(cambios[0].ruta).toBe(`${RUTA}/requisitos/33333333-3333-4333-8333-333333333333`);
+  expect(cambios[0].cuerpo).toEqual({ accion: "descartar", motivo: "SINT motivo de la segunda" });
+  expect(filaDe(tabla, EXPERIENCIA).textContent).toContain("Pendiente de revisión");
+});
