@@ -24,12 +24,13 @@ from secopilot.persistencia.documentos import DocumentoEmpresaRepositorio
 from secopilot.persistencia.indice import IndiceFragmentosQdrant
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, listar_documentos
+from secopilot.servicios.postulaciones import abrir_postulacion, cargar_evidencias, confirmar_postulacion
 from secopilot.servicios.repositorio import cargar
 from secopilot.servicios.repositorio import listar_documentos as listar_repositorio
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.docx import docx_sint
 from tests.fabricas.html import pagina_proceso_sint
-from tests.fabricas.pdf import pliego_sint
+from tests.fabricas.pdf import certificado_existencia_sint_a, pliego_sint
 from tests.fabricas.xlsx import xlsx_sint
 from tests.fabricas.zip import zip_sint
 from tests.integracion.conftest import BASE_MIGRACIONES, configuracion_alembic, url_de_root
@@ -37,6 +38,8 @@ from tests.integracion.test_extraccion_mariadb import LINEA, _salida
 from tests.integracion.test_extraccion_mariadb import _contenedor as _contenedor_extraccion
 from tests.integracion.test_indexacion_qdrant import cliente, coleccion
 from tests.integracion.test_lectura_mariadb import _adjuntar, _contenedor, _licitacion
+from tests.integracion.test_postulaciones_mariadb import _contenedor as _contenedor_postulaciones
+from tests.integracion.test_postulaciones_mariadb import _publicada
 from tests.unitarias.test_almacen_trabajos_memoria import Reloj
 
 __all__ = ["cliente", "coleccion"]  # fixtures de Qdrant
@@ -141,6 +144,41 @@ def test_bajar_la_0019_borra_los_formatos_nuevos_y_conserva_el_pdf(recrear_base:
         for tabla in ("lecturas", "extracciones"):
             assert _consultar(motor, f"SELECT COUNT(*) FROM {tabla}") == [(1,)]  # noqa: S608
         assert _consultar(motor, "SELECT etapa FROM trabajos ORDER BY etapa") == [("extraccion",), ("lectura",)]
+        command.upgrade(config, "head")
+
+
+_EVIDENCIAS = (
+    "SELECT d.nombre FROM {} v JOIN documentos d ON d.id = v.documento_id ORDER BY d.nombre"  # vínculos y fijados
+)
+
+
+def test_bajar_la_0019_quita_una_evidencia_docx_asociada_y_fijada(recrear_base: Callable[[str], None]) -> None:
+    with _base_al_dia(recrear_base) as (config, motor):
+        empresa = OwnerId(uuid4())
+        contenedor = _contenedor_postulaciones(crear_fabrica(motor))
+        postulacion, _ = abrir_postulacion(contenedor, _publicada(contenedor), owner_id=empresa)
+        postulacion_id, requisito_id = postulacion.postulacion.id, postulacion.requisitos[0].requisito.id
+        cargar_evidencias(
+            contenedor,
+            postulacion_id,
+            requisito_id,
+            [
+                ArchivoSubido("SINT-evidencia.docx", io.BytesIO(docx_sint())),
+                ArchivoSubido("SINT-existencia.pdf", io.BytesIO(certificado_existencia_sint_a())),
+            ],
+            owner_id=empresa,
+        )
+        drenar(contenedor)
+        confirmar_postulacion(contenedor, postulacion_id, owner_id=empresa)
+        tablas = ("vinculos", "vinculos_fijados")
+        for tabla in tablas:
+            assert _consultar(motor, _EVIDENCIAS.format(tabla)) == [("SINT-evidencia.docx",), ("SINT-existencia.pdf",)]
+
+        command.downgrade(config, "0018")
+
+        for tabla in tablas:
+            assert _consultar(motor, _EVIDENCIAS.format(tabla)) == [("SINT-existencia.pdf",)]
+        assert _consultar(motor, "SELECT COUNT(*) FROM documentos WHERE nombre = 'SINT-evidencia.docx'") == [(0,)]
         command.upgrade(config, "head")
 
 
