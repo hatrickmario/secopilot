@@ -172,6 +172,8 @@ def _respuestas(descarga: bytes, rechazo: str | None = None) -> Callable[[httpx.
                 "codigo": CODIGO,
                 "estado": "borrador",
             }
+            sin_valor = dict.fromkeys(("sistema", "usuario", "efectivo"))
+            cuerpo |= {"fecha_cierre": sin_valor, "presupuesto_oficial": sin_valor}
             cuerpo |= {"ficha": ficha, "creada_en": "2026-12-15T10:00:00Z", "publicada_en": None}
             return httpx.Response(201, json=cuerpo)
         if ruta.endswith("/contenido"):
