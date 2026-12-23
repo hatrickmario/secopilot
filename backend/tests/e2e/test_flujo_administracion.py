@@ -1,7 +1,7 @@
 """G3 del flujo de administración (EBI-113, change `interfaz-administracion`; FR-01 y FR-33).
 
 El mismo recorrido que hace la interfaz, por HTTP contra la API y el worker reales: inicio de sesión con cookie,
-borrador desde el código de SECOP II grabado, `pliego_sint_s1()` adjunto, avance por sondeo hasta que termina,
+borrador desde el código de SECOP II grabado, un ZIP `SINT-` con `pliego_sint_s1()` y un archivo inválido (S2-02), avance por sondeo hasta que termina,
 propuestas con tipo, categoría, página y estado, pendientes resueltos y publicación. Después, la licitación es de solo
 lectura y la sesión cerrada ya no vale.
 
@@ -17,6 +17,7 @@ import httpx
 
 from tests.e2e.conftest import Aplicacion
 from tests.fabricas.pdf import pliego_sint_s1
+from tests.fabricas.zip import zip_sint
 
 CODIGO = "CO1.NTC.10633812"
 CSRF = {"X-Requested-With": "secopilot-web"}
@@ -64,7 +65,8 @@ def test_flujo_de_administracion_de_punta_a_punta(aplicacion: Aplicacion) -> Non
         assert licitacion["estado"] == "borrador"
         ruta = f"/api/v1/licitaciones/{licitacion['id']}"
 
-        partes = [("archivos", ("SINT-pliego.pdf", pliego_sint_s1(), "application/pdf"))]
+        lote = zip_sint({"SINT-pliego.pdf": pliego_sint_s1(), "SINT-anexos.rar": b"Rar!\x1a\x07\x00 SINT"})
+        partes = [("archivos", ("SINT-lote.zip", lote, "application/zip"))]
         subida = cliente.post(f"{ruta}/documentos", files=partes, headers=CSRF)
         assert subida.status_code == 201, subida.text
         assert subida.json()["rechazados"] == []
@@ -75,7 +77,14 @@ def test_flujo_de_administracion_de_punta_a_punta(aplicacion: Aplicacion) -> Non
         assert {e["etapa"] for e in avance["etapas"]} >= ETAPAS_LICITACION
         assert all(e["fallido"] == 0 for e in avance["etapas"]), avance
         documentos = cliente.get(f"{ruta}/documentos").json()["elementos"]
-        assert [(d["nombre"], d["estado"]) for d in documentos] == [("SINT-pliego.pdf", "procesado")]
+        assert sorted((d["nombre"], d["estado"]) for d in documentos) == [
+            ("SINT-lote.zip", "procesado"),
+            ("SINT-lote.zip/SINT-pliego.pdf", "procesado"),
+        ]
+        (expandido,) = [d for d in documentos if d["tipo_contenido"] == "zip"]
+        assert [(r["ruta_interna"], r["causa"]) for r in expandido["rechazados"]] == [
+            ("SINT-anexos.rar", "formato_no_admitido")
+        ]
 
         requisitos = cliente.get(f"{ruta}/requisitos", params={"limite": 200}).json()["elementos"]
         assert requisitos, "la extracción no dejó propuestas"

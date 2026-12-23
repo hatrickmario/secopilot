@@ -54,6 +54,12 @@ export interface LicitacionResumen {
   creada_en: string;
 }
 
+export interface RechazadoZip {
+  ruta_interna: string;
+  causa: string;
+  existente_id: string | null;
+}
+
 export interface Documento {
   id: string;
   nombre: string;
@@ -66,6 +72,10 @@ export interface Documento {
   paginas_sin_extraer?: number[] | null;
   requisitos_descartados?: number | null;
   fragmentos?: number | null;
+  tipo_contenido?: "archivo" | "zip";
+  origen_zip_id?: string | null;
+  ruta_interna?: string | null;
+  rechazados?: RechazadoZip[] | null;
 }
 
 export interface Rechazado {
