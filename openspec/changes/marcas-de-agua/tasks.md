@@ -1,10 +1,10 @@
 ## 1. Tareas
 
-- [ ] 1.1 Fábrica: `marca_agua`, `angulo_marca` e `inclinacion_texto` en `pliego_sint`
-- [ ] 1.2 `lectores/pdf.py`: detectar los caracteres diagonales, sacarlos de líneas y celdas y devolverlos como
+- [x] 1.1 Fábrica: `marca_agua`, `angulo_marca` e `inclinacion_texto` en `pliego_sint`
+- [x] 1.2 `lectores/pdf.py`: detectar los caracteres diagonales, sacarlos de líneas y celdas y devolverlos como
   bloques `marca_agua` al final de la página
-- [ ] 1.3 `TipoBloque.marca_agua` en dominio y contrato; regenerar `backend/openapi.json`
-- [ ] 1.4 La etapa `extraccion` omite los bloques `marca_agua` en la petición y en la verificación de citas (una
+- [x] 1.3 `TipoBloque.marca_agua` en dominio y contrato; regenerar `backend/openapi.json`
+- [x] 1.4 La etapa `extraccion` omite los bloques `marca_agua` en la petición y en la verificación de citas (una
   página solo con marcas no se envía); la etapa `indexacion` no los indexa
 - [ ] 1.5 PR con `## Evaluación local`: `S1-06-extraccion` sin regresión frente al 16-dic
 
@@ -43,4 +43,9 @@ de diagonal; indexación sin bloques `marca_agua`.
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- Una página cuyo único texto es la marca (por ejemplo, un escaneo con marca nativa) sigue en
+  `paginas_requieren_ocr` y conserva sus bloques `marca_agua`: la marca no cuenta como texto de la página. La descripción
+  de ese campo en el contrato cambia en consecuencia.
+- Además de `TipoBloque`, cambian descripciones en `openapi.json` (bloque, `orden` y `paginas_requieren_ocr`). La de la
+  ruta de bloques (`api/documentos.py`, fuera del Contact set) no se toca y sigue diciendo que una página sin texto no
+  tiene bloques.

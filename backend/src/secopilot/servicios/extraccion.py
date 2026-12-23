@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 from opentelemetry import trace
 from opentelemetry.trace import Tracer
 
-from secopilot.dominio.bloques import Bloque
+from secopilot.dominio.bloques import Bloque, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.requisitos import CausaDescarte, Requisito, ResultadoExtraccion, verificar_propuesta
 from secopilot.dominio.trabajos import Trabajo
@@ -29,7 +29,10 @@ LOTE_BLOQUES = 1000
 def _bloques_por_pagina(
     contenedor: "Contenedor", documento_id: UUID, ambito_id: UUID, owner_id: OwnerId
 ) -> dict[int, list[Bloque]]:
-    """Todos los bloques del documento, por página y en orden. Una página sin texto no aparece."""
+    """Los bloques del documento, por página y en orden, sin las marcas de agua.
+
+    Una página sin texto, o con solo marcas de agua, no aparece: ni se envía al modelo ni se verifican citas contra ella.
+    """
     paginas: dict[int, list[Bloque]] = {}
     desde, total = 0, 1
     while desde < total:
@@ -37,6 +40,8 @@ def _bloques_por_pagina(
             documento_id, ambito_id=ambito_id, owner_id=owner_id, limite=LOTE_BLOQUES, desplazamiento=desde
         )
         for bloque in lote:
+            if bloque.tipo is TipoBloque.marca_agua:
+                continue
             paginas.setdefault(bloque.pagina, []).append(bloque)
         desde += LOTE_BLOQUES
     return paginas
