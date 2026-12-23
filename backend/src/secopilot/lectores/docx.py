@@ -1,7 +1,8 @@
 """Lector de DOCX con python-docx (ADR-005, FR-05): párrafos, filas de tabla y notas al pie, con su localizador.
 
 El cuerpo se recorre en orden de documento sobre su XML: una celda combinada en horizontal es un solo `w:tc` y la
-continuación de una vertical está vacía, así que su texto sale una vez. Con control de cambios se lee el texto vigente,
+continuación de una vertical está vacía, así que toma el texto de su origen: sale una vez en cada fila que abarca. Con
+control de cambios se lee el texto vigente,
 sin lo borrado ni lo movido de sitio. python-docx no expone las notas al pie: se leen de `word/footnotes.xml`. Quedan
 fuera las imágenes, los gráficos, los encabezados y pies de página y las notas al final.
 """
@@ -103,6 +104,26 @@ def _nombres_de_estilos(documento: Any) -> dict[str, str]:
     return nombres
 
 
+def _numero(elemento: Any, ruta: str, defecto: int) -> int:
+    hallado = elemento.find(ruta)
+    return defecto if hallado is None else int(hallado.get(qn("w:val")))
+
+
+def _celdas(fila: Any, origen: dict[int, str]) -> list[str]:
+    """El texto de cada celda de la fila; `origen` guarda, por columna, el de la última que no continúa otra."""
+    columna = _numero(fila, f"{qn('w:trPr')}/{qn('w:gridBefore')}", 0)
+    textos: list[str] = []
+    for celda in _hijos(fila, _CELDA):
+        vertical = celda.find(f"{qn('w:tcPr')}/{qn('w:vMerge')}")
+        if vertical is not None and vertical.get(qn("w:val")) != "restart" and columna in origen:
+            textos.append(origen[columna])
+        else:
+            origen[columna] = _texto(celda)
+            textos.append(origen[columna])
+        columna += _numero(celda, f"{qn('w:tcPr')}/{qn('w:gridSpan')}", 1)
+    return textos
+
+
 def _cuerpo(documento: Any) -> Iterator[BloqueLeido]:
     nombres = _nombres_de_estilos(documento)
     parrafos = tablas = 0
@@ -115,8 +136,9 @@ def _cuerpo(documento: Any) -> Iterator[BloqueLeido]:
                 yield BloqueLeido(texto, tipo, f"párrafo {parrafos}")
             continue
         tablas += 1
+        origen: dict[int, str] = {}
         for numero, fila in enumerate(_hijos(elemento, _FILA), start=1):
-            celdas = [_texto(celda) for celda in _hijos(fila, _CELDA)]
+            celdas = _celdas(fila, origen)
             if any(celdas):
                 localizador = f"tabla {tablas}, fila {numero}"
                 yield BloqueLeido(SEPARADOR_CELDAS.join(celdas), TipoBloque.fila_tabla, localizador)
@@ -127,7 +149,10 @@ def _notas(documento: Any) -> Iterator[BloqueLeido]:
     referencias = dict.fromkeys(e.get(qn("w:id")) for e in _vigentes(documento.element.body) if e.tag == _REFERENCIA)
     if not referencias:
         return
-    parte = documento.part.part_related_by(RELATIONSHIP_TYPE.FOOTNOTES)
+    try:
+        parte = documento.part.part_related_by(RELATIONSHIP_TYPE.FOOTNOTES)
+    except KeyError:  # referencias sin parte de notas: el resto del documento se lee
+        return
     raiz: Any = parse_xml(parte.blob)
     notas = {nota.get(qn("w:id")): nota for nota in raiz.findall(qn("w:footnote"))}
     for numero, identificador in enumerate(referencias, start=1):

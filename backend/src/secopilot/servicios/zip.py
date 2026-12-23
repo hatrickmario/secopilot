@@ -50,6 +50,7 @@ from secopilot.dominio.zip import (
     razon_excedida,
     ruta_insegura,
 )
+from secopilot.lectores.registros_zip import contar_registros as _contar_registros
 from secopilot.servicios.etapas import EtapaFallida
 
 if TYPE_CHECKING:  # el contenedor registra la etapa `lectura`, que importa este módulo
@@ -61,9 +62,6 @@ MB = 1024 * 1024
 TROZO = 64 * 1024
 METODOS_ADMITIDOS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)  # los demás descomprimen sin tope de memoria
 CIFRADA = 0x1
-# Posiciones, en lo que da `zipfile._EndRecData`, del tamaño del directorio central y del registro que lo cierra.
-_TAMANO_DIRECTORIO = 5
-_POSICION_FINAL = 9
 # El directorio central se lee entero al abrir: antes se cuentan sus registros (carpetas y archivos del sistema
 # incluidos, que no son entradas), con este margen sobre el límite de entradas.
 FACTOR_REGISTROS = 10
@@ -259,31 +257,6 @@ def _nombre(info: zipfile.ZipInfo) -> str:
         return info.filename.encode("cp437").decode("utf-8")
     except UnicodeError:
         return info.filename
-
-
-def _contar_registros(contenido: BinaryIO, tope: int) -> int:
-    """Cuántos registros tiene el directorio central, contando como mucho `tope + 1` y sin cargarlo entero.
-
-    El registro final (y el de ZIP64) los localiza el propio `zipfile`, para que no puedan discrepar de lo que abrirá.
-    `BadZipFile` si no hay un directorio válido: solo da 0 si está vacío.
-    """
-    final = zipfile._EndRecData(contenido)  # type: ignore[attr-defined]
-    if final is None:
-        raise zipfile.BadZipFile("sin registro final")
-    tamano = final[_TAMANO_DIRECTORIO]
-    inicio = final[_POSICION_FINAL] - tamano
-    if inicio < 0:
-        raise zipfile.BadZipFile("el directorio central empieza antes que el archivo")
-    leidos = registros = 0
-    while leidos < tamano and registros <= tope:
-        contenido.seek(inicio + leidos)
-        cabecera = contenido.read(46)
-        if len(cabecera) < 46 or not cabecera.startswith(b"PK\x01\x02"):
-            raise zipfile.BadZipFile("directorio central incoherente")
-        nombre, extra, comentario = struct.unpack_from("<3H", cabecera, 28)
-        leidos += 46 + nombre + extra + comentario
-        registros += 1
-    return registros
 
 
 def expandir(

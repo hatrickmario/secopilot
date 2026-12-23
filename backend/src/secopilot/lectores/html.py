@@ -8,6 +8,7 @@ en bloques `texto`, con el encabezado de su sección como localizador (`inicio` 
 La codificación es la que declare el archivo (BOM o `meta`); sin declaración, UTF-8 si lo es y, si no, windows-1252.
 """
 
+import itertools
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -30,7 +31,10 @@ CAUSA_ILEGIBLE = "lectura:html_ilegible"
 # html5lib es Python puro y su coste crece con el cuadrado de la anidación.
 TAMANO_MAX = 20 * 1024 * 1024
 PROFUNDIDAD_MAX = 500
-LONGITUD_SECCION_LOCALIZADOR = 200
+# html5lib vuelve a crear, con sus atributos, las etiquetas de formato sin cerrar: unos KB piden cientos de MB.
+ELEMENTOS_MAX = 200_000
+ATRIBUTOS_MAX = 1_000_000
+LONGITUD_SECCION = 200  # del encabezado, como localizador y como `seccion`
 SEPARADOR_CELDAS = " | "
 _NUMERAL = re.compile(r"(\d+(?:\.\d+)*)[.)]?\s")
 _ENCABEZADOS = frozenset({"h1", "h2", "h3", "h4"})
@@ -84,8 +88,45 @@ def numeral_de(texto: str) -> str | None:
     return hallado[1] if hallado else None
 
 
-class _Constructor(html5lib.getTreeBuilder("etree")):  # type: ignore[misc]
-    """El árbol de html5lib, que se niega a anidar más de `PROFUNDIDAD_MAX` elementos."""
+_ARBOL: Any = html5lib.getTreeBuilder("etree")
+
+
+class _Constructor(_ARBOL):  # type: ignore[misc]
+    """El árbol de html5lib, con topes de anidación y de elementos y atributos creados."""
+
+    def reset(self) -> None:
+        super().reset()
+        base: Any = _ARBOL.elementClass
+        elementos, atributos = itertools.count(1), [0]
+
+        class _Contado(base):  # type: ignore[misc]
+            """Cuenta también las copias, que html5lib hace sin pasar por el constructor del árbol."""
+
+            def __init__(self, name: str, namespace: str | None = None) -> None:
+                if next(elementos) > ELEMENTOS_MAX:
+                    raise LecturaFallida(CAUSA_ILEGIBLE)
+                super().__init__(name, namespace)
+
+            def cloneNode(self) -> Any:
+                copia = super().cloneNode()
+                _sumar(len(copia.attributes))
+                return copia
+
+            @property
+            def attributes(self) -> Any:
+                return base.attributes.__get__(self)
+
+            @attributes.setter
+            def attributes(self, valores: Any) -> None:
+                _sumar(len(valores or ()))
+                base.attributes.__set__(self, valores)
+
+        def _sumar(cuantos: int) -> None:
+            atributos[0] += cuantos
+            if atributos[0] > ATRIBUTOS_MAX:
+                raise LecturaFallida(CAUSA_ILEGIBLE)
+
+        self.elementClass = _Contado
 
     def _exigir_profundidad(self) -> None:
         if len(self.openElements) > PROFUNDIDAD_MAX:
@@ -151,7 +192,7 @@ class _Pagina:
         self.sueltos: list[str] = []
 
     def _localizador(self) -> str:
-        return "inicio" if self.encabezado is None else self.encabezado[:LONGITUD_SECCION_LOCALIZADOR]
+        return "inicio" if self.encabezado is None else self.encabezado
 
     def anadir(self, texto: str) -> None:
         self.secciones[-1].append(BloqueLeido(texto, TipoBloque.texto, self._localizador()))
@@ -165,7 +206,7 @@ class _Pagina:
     def abrir_seccion(self, titulo: str) -> None:
         if not titulo:
             return
-        self.encabezado = titulo
+        self.encabezado = titulo[:LONGITUD_SECCION]
         self.secciones.append([BloqueLeido(titulo, TipoBloque.encabezado, self._localizador())])
 
     def pregunta(self, numeral: str, texto: str) -> None:
@@ -190,19 +231,19 @@ def _estructuras(elemento: Element) -> list[Element]:
     return halladas
 
 
-def _fila(pagina: _Pagina, fila: Element) -> bool:
-    """La fila como pregunta o como texto; `False` si es maquetación y hay que entrar en ella."""
-    if not _es_hoja(fila):
-        return False
-    celdas = [_texto(c) for c in fila if _etiqueta(c) in ("td", "th")]
+def _fila(pagina: _Pagina, fila: Element) -> list[Element] | None:
+    """La fila como pregunta o como texto, y lo que cuelga de ella; `None` si es maquetación y hay que entrar."""
+    celdas = [_texto(c, sin=_ESTRUCTURA) for c in fila if _etiqueta(c) in ("td", "th")]
     llenas = [c for c in celdas if c]
     numeral = numeral_de(" ".join(llenas))
+    if not numeral and not _es_hoja(fila):
+        return None
     pagina.cerrar_texto()
     if numeral:
         pagina.pregunta(numeral, SEPARADOR_CELDAS.join(llenas))
     elif llenas:
         pagina.anadir(SEPARADOR_CELDAS.join(celdas))
-    return True
+    return _estructuras(fila)
 
 
 def _recorrer(pagina: _Pagina, raiz: Element) -> None:
@@ -223,7 +264,8 @@ def _recorrer(pagina: _Pagina, raiz: Element) -> None:
             pagina.cerrar_texto()
             pagina.abrir_seccion(_texto(nodo))
             continue
-        if etiqueta == "tr" and _fila(pagina, nodo):
+        if etiqueta == "tr" and (colgando := _fila(pagina, nodo)) is not None:
+            pendientes.extend(reversed(colgando))
             continue
         hijos = list(nodo)
         if etiqueta == "li":

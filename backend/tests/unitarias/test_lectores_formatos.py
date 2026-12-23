@@ -328,3 +328,266 @@ def test_html_un_fallo_del_analizador_es_ilegible(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(lector_html, "_arbol", _rota)
     with pytest.raises(LecturaFallida):
         leer_html_proceso(b"<html>")
+
+
+# --- Celda combinada en vertical y fórmula con valor vacío ----------------------------------------------------------
+
+
+def _docx_con_cuerpo(cuerpo: str) -> bytes:
+    xml = f"<w:body {W}>{cuerpo}</w:body>".encode()
+    return _con_entrada(
+        _guardar(Document()), "word/document.xml", lambda x: x[: x.index(b"<w:body")] + xml + b"</w:document>"
+    )
+
+
+def _celda(texto: str, propiedades: str = "") -> str:
+    return f"<w:tc><w:tcPr>{propiedades}</w:tcPr><w:p><w:r><w:t>{texto}</w:t></w:r></w:p></w:tc>"
+
+
+def test_docx_la_celda_combinada_en_vertical_sale_en_cada_fila() -> None:
+    inicio, sigue = '<w:vMerge w:val="restart"/>', "<w:vMerge/>"
+    cuerpo = (
+        f"<w:tbl><w:tr>{_celda('a')}{_celda('SINT grupo', inicio)}</w:tr>"
+        f'<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>{_celda("", sigue)}</w:tr>'
+        f"<w:tr>{_celda('b')}{_celda('', sigue)}</w:tr><w:tr>{_celda('c')}{_celda('d')}</w:tr></w:tbl>"
+    )
+
+    assert _textos(leer_docx(_docx_con_cuerpo(cuerpo))) == [
+        ("tabla 1, fila 1", "a | SINT grupo"),
+        ("tabla 1, fila 2", "SINT grupo"),
+        ("tabla 1, fila 3", "b | SINT grupo"),
+        ("tabla 1, fila 4", "c | d"),
+    ]
+
+
+def test_xlsx_distingue_el_valor_vacio_del_ausente() -> None:
+    celdas = (
+        b'<row r="9"><c r="A9" t="str"><f>""</f><v></v></c><c r="B9" t="str"><f>""</f><v/></c>'
+        b'<c r="C9" t="str"><f>""</f></c><c r="D9"><f>1+1</f><v></v></c></row></sheetData>'
+    )
+    contenido = _con_entrada(xlsx_sint(), "xl/worksheets/sheet1.xml", lambda x: x.replace(b"</sheetData>", celdas))
+
+    textos = dict(_textos(leer_xlsx(contenido)))
+
+    assert {c for c in textos if c.endswith("9") and c.startswith("Cotizaciones")} == {
+        "Cotizaciones!C9",
+        "Cotizaciones!D9",
+    }
+
+
+# --- DTD en cualquier parte -----------------------------------------------------------------------------------------
+
+
+def _ooxml(nombre: str, datos: bytes) -> bytes:
+    salida = BytesIO()
+    with zipfile.ZipFile(salida, "w") as archivo:
+        archivo.writestr(nombre, datos)
+    return salida.getvalue()
+
+
+_DTD = '<!DOCTYPE worksheet [<!ENTITY a "aaaa">]><worksheet>&a;</worksheet>'
+
+
+@pytest.mark.parametrize(
+    ("nombre", "datos"),
+    [
+        ("xl/worksheets/sheet1.dat", _DTD.encode()),
+        ("xl/worksheets/sheet1.png", _DTD.encode()),
+        ("xl/worksheets/sheet1", _DTD.encode("utf-16")),
+        ("xl/worksheets/sheet1.bin", _DTD.encode("utf-16-be")),
+        ("xl/worksheets/sheet1.svg", _DTD.encode()),
+        ("a.svg", b'<!DOCTYPE svg [<!ENTITY a "aaaa">]><svg>&a;</svg>'),
+        ("a.svg", b"<!DOCTYPE svg><!DOCTYPE a><svg/>"),
+        ("a.dat", b" " * 70_000 + b"<!DOCTYPE svg><svg/>"),
+        ("a.xml", b'<?xml version="1.0" encoding="UTF-7"?>+ADw-!DOCTYPE a+AD4-<a/>'),
+        ("a.xml", '<?xml version="1.0"?><!DOCTYPE a><a/>'.encode("cp037")),
+        ("a.xml", b"<?xml " + b" " * 70_000 + b'encoding="UTF-7"?><a/>'),
+    ],
+    ids=[
+        "dat",
+        "extension-binaria",
+        "utf16",
+        "utf16-sin-bom",
+        "svg-que-no-lo-es",
+        "svg-con-entidades",
+        "dos-dtd",
+        "dtd-tras-el-primer-trozo",
+        "utf7",
+        "ebcdic",
+        "declaracion-sin-fin",
+    ],
+)
+def test_un_dtd_se_rechaza_sea_cual_sea_el_nombre_de_la_parte(nombre: str, datos: bytes) -> None:
+    with pytest.raises(LecturaFallida):
+        comprobar_ooxml(_ooxml(nombre, datos), "lectura:xlsx_ilegible")
+
+
+@pytest.mark.parametrize(
+    "datos",
+    [
+        b"\x89PNG\r\n\x1a\n<!DOCTYPE html>",
+        b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1<!DOCTYPE html>",
+        b'<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "svg11.dtd"><svg/>',
+    ],
+    ids=["png", "ole", "svg"],
+)
+def test_una_parte_binaria_o_un_svg_sin_declaraciones_se_admiten(datos: bytes) -> None:
+    comprobar_ooxml(_ooxml("word/media/a", datos), "lectura:docx_ilegible")
+
+
+# --- Topes ----------------------------------------------------------------------------------------------------------
+
+
+def test_los_valores_de_los_topes() -> None:
+    assert (comun.UNIDAD_CARACTERES, comun.LONGITUD_LOCALIZADOR) == (3000, 255)
+    assert (comun.BLOQUES_MAX, comun.TEXTO_BLOQUE_MAX, comun.TEXTO_TOTAL_MAX) == (100_000, 1_000_000, 20_000_000)
+    assert (comun.DESCOMPRIMIDO_MAX, comun.ENTRADAS_MAX) == (209_715_200, 5000)
+    assert (lector_xlsx.FILAS_POR_UNIDAD, lector_xlsx.CELDAS_MAX, lector_xlsx.HOJAS_MAX) == (200, 2_000_000, 200)
+    assert (lector_html.TAMANO_MAX, lector_html.PROFUNDIDAD_MAX) == (20_971_520, 500)
+    assert (lector_html.ELEMENTOS_MAX, lector_html.ATRIBUTOS_MAX) == (200_000, 1_000_000)
+    assert lector_html.LONGITUD_SECCION == 200
+
+
+def test_xlsx_los_tramos_cuentan_filas_con_contenido_y_no_numeros_de_fila() -> None:
+    def llenar(libro: Any) -> None:
+        for n in range(201):
+            libro.active.cell(1 + 10 * n, 1, "SINT")
+
+    lectura = leer_xlsx(_libro(llenar))
+
+    assert [len(u.bloques) for u in lectura.unidades] == [200, 1]
+    assert lectura.unidades[1].bloques[0].localizador == "Sheet!A2001"
+
+
+def _dos_hojas(libro: Any) -> None:
+    libro.active.append(["SINT", "SINT", "SINT"])
+    libro.create_sheet("b").append(["SINT", "SINT", "SINT"])
+
+
+@pytest.mark.parametrize(("limite", "admite"), [(6, True), (5, False)])
+def test_xlsx_las_celdas_se_cuentan_por_libro(monkeypatch: pytest.MonkeyPatch, limite: int, admite: bool) -> None:
+    monkeypatch.setattr(lector_xlsx, "CELDAS_MAX", limite)
+    contenido = _libro(_dos_hojas)
+    if admite:
+        assert len(leer_xlsx(contenido).unidades) == 2
+    else:
+        with pytest.raises(LecturaFallida):
+            leer_xlsx(contenido)
+
+
+def test_xlsx_la_segunda_pasada_tambien_gasta_celdas(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lector_xlsx, "CELDAS_MAX", 1)
+    contenido = _libro(lambda libro: libro.active.append(["=1+1"]))
+    with pytest.raises(LecturaFallida):
+        leer_xlsx(contenido)
+
+
+def test_xlsx_las_filas_sin_celdas_tambien_gastan(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lector_xlsx, "CELDAS_MAX", 20)
+    vacias = b'<row r="50"/>' * 30 + b"</sheetData>"
+    contenido = _con_entrada(xlsx_sint(), "xl/worksheets/sheet2.xml", lambda x: x.replace(b"</sheetData>", vacias))
+    with pytest.raises(LecturaFallida):
+        leer_xlsx(contenido)
+
+
+def test_xlsx_demasiadas_hojas(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lector_xlsx, "HOJAS_MAX", 1)
+    monkeypatch.setattr(lector_xlsx, "load_workbook", lambda *_, **__: pytest.fail("no debe abrir el libro"))
+    with pytest.raises(LecturaFallida):
+        leer_xlsx(_libro(_dos_hojas))
+
+
+def test_xlsx_dos_hojas_sobre_la_misma_parte(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lector_xlsx, "load_workbook", lambda *_, **__: pytest.fail("no debe abrir el libro"))
+    contenido = _con_entrada(
+        _libro(_dos_hojas), "xl/_rels/workbook.xml.rels", lambda x: x.replace(b"sheet2.xml", b"sheet1.xml")
+    )
+    with pytest.raises(LecturaFallida):
+        leer_xlsx(contenido)
+
+
+@pytest.mark.parametrize(
+    ("limite", "valor", "pagina"),
+    [
+        ("ELEMENTOS_MAX", 50, b"<p>" + b"<b>" * 10 + b"<p>x" * 10),
+        ("ELEMENTOS_MAX", 50, b"<b><i><p></b></i>" * 40),
+        ("ATRIBUTOS_MAX", 50, b"<p><b a b c d e f g h i j>" + b"<p>x" * 10),
+    ],
+    ids=["formato-recreado", "adopcion", "atributos-recreados"],
+)
+def test_html_demasiados_elementos(monkeypatch: pytest.MonkeyPatch, limite: str, valor: int, pagina: bytes) -> None:
+    monkeypatch.setattr(lector_html, limite, valor)
+    with pytest.raises(LecturaFallida) as fallo:
+        leer_html_proceso(pagina)
+    assert fallo.value.causa == "lectura:html_ilegible"
+
+
+def test_html_las_etiquetas_sin_cerrar_no_agotan_la_memoria() -> None:
+    pagina = b"<p>" + b"".join(b"<b a=%d>" % n for n in range(400)) + b"<p>x" * 2000
+    with pytest.raises(LecturaFallida):
+        leer_html_proceso(pagina)
+
+
+def test_html_la_seccion_se_recorta_como_el_localizador() -> None:
+    titulo = b"SINT " + b"a" * 300
+    pagina = b"<h2>" + titulo + b"</h2><ul><li>1. SINT pregunta</li></ul>"
+
+    encabezado, pregunta = leer_html_proceso(pagina).unidades[0].bloques
+
+    assert encabezado.texto == titulo.decode()
+    assert pregunta.seccion == encabezado.localizador == titulo.decode()[:200]
+
+
+# --- Registros del ZIP antes de abrirlo -----------------------------------------------------------------------------
+
+
+def test_ooxml_cuenta_las_entradas_antes_de_cargar_el_directorio(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenido = docx_sint()
+    monkeypatch.setattr(comun, "ENTRADAS_MAX", 2)
+    monkeypatch.setattr(zipfile, "ZipFile", lambda *_, **__: pytest.fail("no debe abrir el ZIP"))
+    with pytest.raises(LecturaFallida):
+        comprobar_ooxml(contenido, "lectura:docx_ilegible")
+
+
+def test_ooxml_no_abre_mas_entradas_de_las_contadas(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(comun, "contar_registros", lambda *_: 1)
+    with pytest.raises(LecturaFallida):
+        comprobar_ooxml(docx_sint(), "lectura:docx_ilegible")
+
+
+# --- Preguntas en filas con estructura y encabezados ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "dentro",
+    [
+        "<ul><li>SINT opcion</li></ul>",
+        "<table><tr><td>SINT opcion</td></tr></table>",
+        "<h4>SINT opcion</h4>",
+    ],
+    ids=["lista", "tabla", "encabezado"],
+)
+def test_html_una_fila_con_estructura_sigue_siendo_pregunta(dentro: str) -> None:
+    pagina = f"<h2>SINT s</h2><table><tr><td>3.1</td><td>SINT pregunta{dentro}</td></tr></table>".encode()
+
+    bloques = [b for u in leer_html_proceso(pagina).unidades for b in u.bloques]
+
+    assert [(b.tipo.value, b.localizador, b.texto, b.seccion) for b in bloques][:2] == [
+        ("encabezado", "SINT s", "SINT s", None),
+        ("pregunta", "pregunta 3.1", "3.1 | SINT pregunta", "SINT s"),
+    ]
+    assert [b.texto for b in bloques[2:]] == ["SINT opcion"]
+
+
+def test_html_un_h4_abre_seccion_y_un_h5_no() -> None:
+    lectura = leer_html_proceso(b"<p>SINT a</p><h4>SINT b</h4><p>SINT c</p><h5>SINT d</h5>")
+
+    assert [[(b.tipo.value, b.localizador) for b in u.bloques] for u in lectura.unidades] == [
+        [("texto", "inicio")],
+        [("encabezado", "SINT b"), ("texto", "SINT b"), ("texto", "SINT b")],
+    ]
+
+
+def test_docx_una_referencia_sin_parte_de_notas_no_impide_leerlo() -> None:
+    cuerpo = '<w:p><w:r><w:t>SINT uno</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>'
+    assert _textos(leer_docx(_docx_con_cuerpo(cuerpo))) == [("párrafo 1", "SINT uno")]
