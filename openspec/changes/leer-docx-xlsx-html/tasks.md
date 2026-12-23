@@ -1,17 +1,17 @@
 ## 1. Tareas
 
-- [ ] 1.1 `uv add` de python-docx 1.2.0, openpyxl 3.1.5 y html5lib 1.1; `uv add --group dev` de `types-openpyxl` y
+- [x] 1.1 `uv add` de python-docx 1.2.0, openpyxl 3.1.5 y html5lib 1.1; `uv add --group dev` de `types-openpyxl` y
   `types-html5lib`
-- [ ] 1.2 `lectores/comun.py` (`Lectura`, `Unidad`, `BloqueLeido`) y adaptar `leer_pdf` sin cambiar sus bloques
-- [ ] 1.3 `lectores/docx.py`, `lectores/xlsx.py` y `lectores/html.py`, con sus unidades y localizadores
-- [ ] 1.4 Migración: `bloques.localizador` (`String(255)`, relleno `p. N` en los existentes), `bloques.caja` nulable,
+- [x] 1.2 `lectores/comun.py` (`Lectura`, `Unidad`, `BloqueLeido`) y adaptar `leer_pdf` sin cambiar sus bloques
+- [x] 1.3 `lectores/docx.py`, `lectores/xlsx.py` y `lectores/html.py`, con sus unidades y localizadores
+- [x] 1.4 Migración: `bloques.localizador` (`String(255)`, relleno `p. N` en los existentes), `bloques.caja` nulable,
   `bloques.seccion` nulable, `requisitos.localizador` y `documentos.formato`
-- [ ] 1.5 La etapa `lectura` elige el lector por formato; la extracción guarda el localizador del requisito
-- [ ] 1.6 `formatos_admitidos`, `formatos_admitidos_repositorio` (sin `html`) y firmas de `docx`, `xlsx` y `html`;
+- [x] 1.5 La etapa `lectura` elige el lector por formato; la extracción guarda el localizador del requisito
+- [x] 1.6 `formatos_admitidos`, `formatos_admitidos_repositorio` (sin `html`) y firmas de `docx`, `xlsx` y `html`;
   `.htm` como `html`; `subida.py` elige la lista por destino
-- [ ] 1.7 Campos nuevos de `Bloque`, `Requisito` y `Documento`; regenerar `backend/openapi.json`
-- [ ] 1.8 Fábricas `docx.py`, `xlsx.py` y `html.py` con las firmas del `design.md`
-- [ ] 1.9 Rutina `S2-03-formatos` en `harness/comprobaciones_locales.py`: adjunta el DOCX de CO1.NTC.8064830, el
+- [x] 1.7 Campos nuevos de `Bloque`, `Requisito` y `Documento`; regenerar `backend/openapi.json`
+- [x] 1.8 Fábricas `docx.py`, `xlsx.py` y `html.py` con las firmas del `design.md`
+- [x] 1.9 Rutina `S2-03-formatos` en `harness/comprobaciones_locales.py`: adjunta el DOCX de CO1.NTC.8064830, el
   XLSX de CO1.NTC.10040840 e `Index.html` de CO1.NTC.10633812 e informa, por archivo, de los bloques por tipo y de
   cuántos tienen el localizador vacío (debe ser 0). Los 3 fragmentos los comprueba a mano el ingeniero (fila del PR
   de planning)
@@ -68,4 +68,15 @@ Integración (G2, dev): los dos orígenes contra MariaDB, S3, la cola y el índi
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+Lo que se aparta o concreta `## Public interface` (L3):
+
+- `lectores.comun.LecturaFallida` y `Caja` pasan de `pdf.py` a `comun.py`.
+- Topes contra archivos hostiles (causa `…_ilegible`), no previstos: 200 MB descomprimidos, 5.000 entradas y sin DTD en
+  DOCX y XLSX; 2.000.000 de celdas; 100.000 bloques, 1.000.000 de caracteres por bloque y 20.000.000 por documento;
+  HTML de 20 MB y 500 elementos anidados como mucho.
+- XLSX: se leen las hojas ocultas; una hoja sin contenido no es una unidad; los tramos son de 200 filas con contenido;
+  un booleano es `TRUE` o `FALSE`; un apóstrofo en el nombre de la hoja va doblado, como en Excel. Las hojas se recorren
+  con `WorkSheetParser` de openpyxl (interno) para no rellenar hasta la dimensión que declara el archivo.
+- Un documento sin texto es una unidad vacía. DOCX: no se leen las notas al final.
+- Las columnas `localizador` llevan `''` por defecto (para `sembrado.py`, que no está en el Contact set) y al leer se
+  deriva `p. N`.
