@@ -55,4 +55,16 @@ Integración (G2, dev): la calidad se guarda y se lee en MariaDB. Comprobación 
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- A una empresa, `Requisito.lectura_deficiente` le llega como `false` (mantiene el tipo `bool`) y `motivo_revision`,
+  como `null`. El design solo dice que se oculta.
+- Antes de contar, el texto se normaliza a NFC y las ligaduras de fuente (U+FB00 a U+FB06) se separan en sus letras,
+  para que una tilde combinada o una `fi` ligada no cuenten como ilegibles.
+- `docs/adr/ADR-008-backend-api.md` (rutas de §3.5 y umbrales de §3.12) documenta los campos y el umbral nuevos; no está en el Contact set
+  (S2-plan §4.11).
+- `dominio/calidad.py` añade `paginas_deficientes(calidades, umbral)`, que usan el contrato y la extracción.
+- `Documento.desde_dominio` exige `umbral_calidad` por nombre; cambian sus llamadas en `api/` (`documentos`,
+  `repositorio` y `postulaciones`), que no están en el Contact set.
+- `Documento.calidades` se guarda en la columna `lecturas.calidades` y la marca del requisito en
+  `requisitos.lectura_deficiente` (migración `0018`).
+- La rutina `S2-04c-calidad` procesa desde ya los dos archivos de su fila: antes de S2-04 las páginas escaneadas de
+  `FIJACION DE INDICADORES.pdf` salen sin calidad.
