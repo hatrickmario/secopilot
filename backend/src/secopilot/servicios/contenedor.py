@@ -166,6 +166,11 @@ class Contenedor:
             if isinstance(almacen_trabajos, AlmacenTrabajosMemoria)
             else requisitos or RequisitoRepositorioMemoria()
         )
+        if isinstance(licitaciones, LicitacionRepositorioMemoria):  # comprueban el borrador, como MariaDB
+            if isinstance(almacen_trabajos, AlmacenTrabajosMemoria):
+                almacen_trabajos.licitaciones = licitaciones
+            if isinstance(self.requisitos, RequisitoRepositorioMemoria):
+                self.requisitos.licitaciones = licitaciones
         # Con la cola en memoria, las postulaciones son las suyas: `cerrar` escribe en ellas sus resultados.
         self.postulaciones: RepositorioPostulaciones = (
             almacen_trabajos.postulaciones

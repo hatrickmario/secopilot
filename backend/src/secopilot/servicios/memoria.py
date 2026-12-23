@@ -6,6 +6,7 @@ Reproducen las restricciones que da la base real (unicidad), para que lo que pas
 import threading
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import BinaryIO, assert_never
@@ -23,7 +24,13 @@ from secopilot.dominio.cumplimiento import (
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente, exigir_clave_propia
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
-from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion, LicitacionExistente, en_utc
+from secopilot.dominio.licitaciones import (
+    EstadoLicitacion,
+    Licitacion,
+    LicitacionExistente,
+    LicitacionPublicada,
+    en_utc,
+)
 from secopilot.dominio.postulaciones import (
     EstadoPostulacion,
     EvidenciasCambiadas,
@@ -32,6 +39,7 @@ from secopilot.dominio.postulaciones import (
     PostulacionExistente,
     Vinculo,
 )
+from secopilot.dominio.publicacion import ResultadoPublicar
 from secopilot.dominio.requisitos import (
     Decision,
     DecisionExistente,
@@ -45,7 +53,9 @@ from secopilot.dominio.requisitos import (
 from secopilot.dominio.resultados import ResultadoDeDocumento, ResultadoEtapa
 from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
+    ETAPAS_DE_REQUISITOS,
     Ambito,
+    Cierre,
     EstadoTrabajo,
     Etapa,
     NuevoTrabajo,
@@ -164,6 +174,8 @@ class RequisitoRepositorioMemoria:
         self._decisiones: dict[tuple[UUID, str], Decision] = {}  # por licitación y huella
         # Lo asigna el `Contenedor`: al retirar un documento dejan de verse sus requisitos, como con el borrado en cascada.
         self.documentos: DocumentoRepositorioMemoria | None = None
+        # Lo asigna el `Contenedor`: `decidir` comprueba el borrador, como la transacción real.
+        self.licitaciones: LicitacionRepositorioMemoria | None = None
 
     def reemplazar(self, resultado: ResultadoExtraccion) -> None:
         """Sustituye la extracción del documento; lo llama `cerrar` con el cerrojo de la cola tomado."""
@@ -200,10 +212,23 @@ class RequisitoRepositorioMemoria:
 
     def decidir(self, decisiones: Sequence[Decision], *, owner_id: OwnerId) -> None:
         nuevas = {(d.licitacion_id, d.huella): d for d in decisiones}
-        with self._cerrojo:
-            if nuevas.keys() & self._decisiones.keys():
-                raise DecisionExistente
-            self._decisiones.update(nuevas)
+        repositorio = self.licitaciones
+        bloqueo: AbstractContextManager[object] = repositorio.cerrojo if repositorio is not None else nullcontext()
+        with bloqueo:
+            if repositorio is not None:
+                for licitacion_id in {d.licitacion_id for d in decisiones}:
+                    estado = EstadoLicitacion.borrador
+                    if repositorio.obtener(licitacion_id, owner_id=owner_id, estado=estado) is None:
+                        raise LicitacionPublicada(licitacion_id)
+            with self._cerrojo:
+                if nuevas.keys() & self._decisiones.keys():
+                    raise DecisionExistente
+                self._decisiones.update(nuevas)
+
+    def borrar_decisiones(self, ambito_id: UUID, huellas: Collection[str], *, owner_id: OwnerId) -> None:
+        with self._cerrojo:  # la clave ya es de una sola licitación, que tiene un solo propietario
+            for huella in huellas:
+                self._decisiones.pop((ambito_id, huella), None)
 
     def recuento_validacion(
         self, requisito_ids: Collection[UUID], *, ambito_id: UUID, owner_id: OwnerId
@@ -261,6 +286,18 @@ class AlmacenTrabajosMemoria:
         # tabla real sí lo exige por FK).
         self.documentos: DocumentoRepositorioMemoria | None = None
         self.documentos_empresa: DocumentoEmpresaRepositorioMemoria | None = None
+        # Sin él, el cierre no mira si la licitación está publicada.
+        self.licitaciones: LicitacionRepositorioMemoria | None = None
+
+    def _escritura_de_cierre(self, trabajo: Trabajo) -> AbstractContextManager[bool]:
+        """Bloquea la licitación mientras se cierra un trabajo que escribe en sus requisitos; da si está publicada."""
+        if (
+            self.licitaciones is None
+            or trabajo.ambito is not Ambito.licitacion
+            or trabajo.etapa not in ETAPAS_DE_REQUISITOS
+        ):
+            return nullcontext(False)
+        return self.licitaciones.escritura_de_cierre(trabajo.ambito_id)
 
     def _ahora(self) -> datetime:
         return hora_utc_sin_zona(self._reloj())
@@ -354,7 +391,7 @@ class AlmacenTrabajosMemoria:
         causa: str | None = None,
         siguientes: Sequence[NuevoTrabajo] = (),
         resultado: ResultadoEtapa | None = None,
-    ) -> bool:
+    ) -> Cierre:
         with self._cerrojo:
             trabajo = self._trabajos.get(trabajo_id)
             if (
@@ -362,32 +399,46 @@ class AlmacenTrabajosMemoria:
                 or trabajo.estado is not EstadoTrabajo.en_curso
                 or trabajo.token_reclamo != token_reclamo
             ):
-                return False
-            if (
-                isinstance(resultado, ResultadoDeDocumento)
-                and estado is EstadoTrabajo.hecho
-                and self._retirado(resultado)
-            ):
-                estado, causa, siguientes, resultado = EstadoTrabajo.fallido, resultado.causa_retirado, (), None
-            self._trabajos[trabajo_id] = replace(
-                trabajo, estado=estado, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=self._ahora()
-            )
-            for nuevo in siguientes:
-                self._insertar(nuevo)
-            if resultado is not None and estado is EstadoTrabajo.hecho:
-                if isinstance(resultado, ResultadoExtraccion):
-                    self.requisitos.reemplazar(resultado)
-                elif isinstance(resultado, ResultadoValidacion):
-                    self.requisitos.escribir_validacion(
-                        resultado.requisito_id, estado=resultado.estado, motivo=resultado.motivo
-                    )
-                elif isinstance(resultado, ResultadoValoracion):
-                    self.postulaciones.escribir_valoracion(resultado)
-                else:
-                    self.bloques.escribir(resultado)
-            if estado is EstadoTrabajo.fallido:
-                self._al_fallar(trabajo, causa)
-            return True
+                return Cierre.perdido
+            if estado is EstadoTrabajo.pendiente:
+                self._cerrar(trabajo, estado, causa, siguientes, resultado)
+                return Cierre.escrito
+            with self._escritura_de_cierre(trabajo) as publicada:
+                if publicada:
+                    self._cerrar(trabajo, EstadoTrabajo.hecho, None, (), None)
+                    return Cierre.descartado
+                self._cerrar(trabajo, estado, causa, siguientes, resultado)
+                return Cierre.escrito
+
+    def _cerrar(
+        self,
+        trabajo: Trabajo,
+        estado: EstadoTrabajo,
+        causa: str | None,
+        siguientes: Sequence[NuevoTrabajo],
+        resultado: ResultadoEtapa | None,
+    ) -> None:
+        """Lo que escribe `cerrar`, con el cerrojo de la cola tomado."""
+        if isinstance(resultado, ResultadoDeDocumento) and estado is EstadoTrabajo.hecho and self._retirado(resultado):
+            estado, causa, siguientes, resultado = EstadoTrabajo.fallido, resultado.causa_retirado, (), None
+        self._trabajos[trabajo.id] = replace(
+            trabajo, estado=estado, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=self._ahora()
+        )
+        for nuevo in siguientes:
+            self._insertar(nuevo)
+        if resultado is not None and estado is EstadoTrabajo.hecho:
+            if isinstance(resultado, ResultadoExtraccion):
+                self.requisitos.reemplazar(resultado)
+            elif isinstance(resultado, ResultadoValidacion):
+                self.requisitos.escribir_validacion(
+                    resultado.requisito_id, estado=resultado.estado, motivo=resultado.motivo
+                )
+            elif isinstance(resultado, ResultadoValoracion):
+                self.postulaciones.escribir_valoracion(resultado)
+            else:
+                self.bloques.escribir(resultado)
+        if estado is EstadoTrabajo.fallido:
+            self._al_fallar(trabajo, causa)
 
     def _al_fallar(self, trabajo: Trabajo, causa: str | None) -> None:
         """Lo que deja un trabajo que acaba `fallido`, por lo que sea.
@@ -429,12 +480,18 @@ class AlmacenTrabajosMemoria:
             ]
             for trabajo in vencidos:
                 agotado = trabajo.intentos >= intentos_max
+                estado, causa = EstadoTrabajo.pendiente, trabajo.causa_fallo
                 if agotado:
-                    self._al_fallar(trabajo, "infraestructura:LatidoVencido")
+                    with self._escritura_de_cierre(trabajo) as publicada:
+                        if publicada:
+                            estado, causa = EstadoTrabajo.hecho, None
+                        else:
+                            estado, causa = EstadoTrabajo.fallido, "infraestructura:LatidoVencido"
+                            self._al_fallar(trabajo, causa)
                 self._trabajos[trabajo.id] = replace(
                     trabajo,
-                    estado=EstadoTrabajo.fallido if agotado else EstadoTrabajo.pendiente,
-                    causa_fallo="infraestructura:LatidoVencido" if agotado else trabajo.causa_fallo,
+                    estado=estado,
+                    causa_fallo=causa,
                     token_reclamo=None,
                     latido=None,
                     actualizado_en=ahora,
@@ -447,6 +504,25 @@ class LicitacionRepositorioMemoria:
 
     def __init__(self) -> None:
         self._licitaciones: dict[UUID, tuple[OwnerId, Licitacion]] = {}  # conserva el orden de creación
+
+        self.cerrojo = threading.RLock()  # las escrituras condicionales, como las filas bloqueadas de MariaDB
+
+    @contextmanager
+    def escritura_de_cierre(self, licitacion_id: UUID) -> Iterator[bool]:
+        """Bloquea la licitación y da si está publicada; si es un borrador, al salir sube `version_cambios`."""
+        with self.cerrojo:
+            guardada = self._licitaciones.get(licitacion_id)
+            publicada = guardada is not None and guardada[1].estado is EstadoLicitacion.publicada
+            yield publicada
+            if guardada is not None and not publicada:
+                self._subir_version(licitacion_id)
+
+    def _subir_version(self, licitacion_id: UUID) -> None:
+        owner_id, licitacion = self._licitaciones[licitacion_id]
+        self._licitaciones[licitacion_id] = (
+            owner_id,
+            replace(licitacion, version_cambios=licitacion.version_cambios + 1),
+        )
 
     def crear(self, licitacion: Licitacion, *, owner_id: OwnerId) -> None:
         if any(propia.codigo == licitacion.codigo for _, propia in self._licitaciones.values()):
@@ -463,13 +539,25 @@ class LicitacionRepositorioMemoria:
     ) -> Licitacion | None:
         return next((x for x in self.listar(owner_id=owner_id, estado=estado) if x.codigo == codigo), None)
 
-    def publicar(self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime) -> bool:
-        borrador = self.obtener(licitacion_id, owner_id=owner_id, estado=EstadoLicitacion.borrador)
-        if borrador is None:
-            return False
-        publicada = replace(borrador, estado=EstadoLicitacion.publicada, publicada_en=en_utc(publicada_en))
-        self._licitaciones[licitacion_id] = (owner_id, publicada)
-        return True
+    def anotar_cambio(self, licitacion_id: UUID, *, owner_id: OwnerId) -> bool:
+        with self.cerrojo:
+            if self.obtener(licitacion_id, owner_id=owner_id, estado=EstadoLicitacion.borrador) is None:
+                return False
+            self._subir_version(licitacion_id)
+            return True
+
+    def publicar(
+        self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime, version_cambios: int
+    ) -> ResultadoPublicar:
+        with self.cerrojo:
+            borrador = self.obtener(licitacion_id, owner_id=owner_id, estado=EstadoLicitacion.borrador)
+            if borrador is None:
+                return ResultadoPublicar.no_es_borrador
+            if borrador.version_cambios != version_cambios:
+                return ResultadoPublicar.cambios_concurrentes
+            publicada = replace(borrador, estado=EstadoLicitacion.publicada, publicada_en=en_utc(publicada_en))
+            self._licitaciones[licitacion_id] = (owner_id, publicada)
+            return ResultadoPublicar.publicada
 
     def listar(self, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None) -> list[Licitacion]:
         propias = [x for dueno, x in self._licitaciones.values() if dueno == owner_id]

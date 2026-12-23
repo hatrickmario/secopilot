@@ -13,6 +13,16 @@ class CondicionPublicacion(StrEnum):
     sin_documentos_vigentes = "sin_documentos_vigentes"
     documentos_en_proceso = "documentos_en_proceso"
     requisitos_pendientes = "requisitos_pendientes"
+    # Solo aparece sola: alguien escribió en el borrador mientras se comprobaban las demás.
+    cambios_concurrentes = "cambios_concurrentes"
+
+
+class ResultadoPublicar(StrEnum):
+    """Lo que hizo el almacén al intentar publicar."""
+
+    publicada = "publicada"
+    cambios_concurrentes = "cambios_concurrentes"
+    no_es_borrador = "no_es_borrador"
 
 
 _EN_PROCESO = (EstadoDocumento.en_cola, EstadoDocumento.en_procesamiento)

@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
+from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.documentos import Causa
 from secopilot.dominio.trabajos import EstadoDocumento
 from secopilot.servicios.contenedor import Contenedor
@@ -22,6 +22,7 @@ from secopilot.servicios.repositorio import cargar, listar_documentos
 from secopilot.servicios.requisitos import RequisitoInexistente
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import certificado_existencia_sint_a
+from tests.unitarias.publicar import publicar_en_almacen
 from tests.unitarias.test_extraccion_servicio import AHORA, _propuesta, _salida
 from tests.unitarias.test_validacion_servicio import SI, _contenedor, _preparar
 
@@ -31,7 +32,7 @@ EMPRESA = OwnerId(uuid4())
 def _publicada(contenedor: Contenedor) -> UUID:
     licitacion_id, _ = _preparar(contenedor)
     drenar(contenedor)
-    assert contenedor.licitaciones.publicar(licitacion_id, owner_id=OWNER_ADMINISTRACION, publicada_en=AHORA)
+    assert publicar_en_almacen(contenedor, licitacion_id, AHORA)
     return licitacion_id
 
 

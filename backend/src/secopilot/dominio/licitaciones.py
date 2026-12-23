@@ -55,10 +55,16 @@ class Licitacion:
     publicada_en: datetime | None
     # Versión del ámbito de la extracción: la `version_ambito` de los trabajos de sus documentos (S1-04).
     version_extraccion: int = 1
+    # Sube con cada escritura sobre el borrador; `publicar` exige que no cambie desde que comprobó (EBI-141).
+    version_cambios: int = 0
 
 
 class LicitacionExistente(Exception):
     """Ya hay una licitación con ese código."""
+
+
+class LicitacionPublicada(Exception):
+    """La licitación ya está publicada: es de solo lectura."""
 
 
 def normalizar_codigo(codigo: str) -> str:

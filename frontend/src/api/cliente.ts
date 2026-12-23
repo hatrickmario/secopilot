@@ -14,7 +14,7 @@ export type EstadoDocumento =
   | "indexacion_fallida";
 export type Etapa = "lectura" | "clasificacion" | "extraccion" | "validacion" | "indexacion" | "valoracion" | "resumen";
 export type EstadoRevision = "validado_automaticamente" | "pendiente_revision" | "confirmado" | "descartado";
-export type CondicionPublicacion = "sin_documentos_vigentes" | "documentos_en_proceso" | "requisitos_pendientes";
+export type CondicionPublicacion = "sin_documentos_vigentes" | "documentos_en_proceso" | "requisitos_pendientes" | "cambios_concurrentes";
 
 export interface Cuenta {
   usuario: string;

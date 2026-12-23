@@ -22,7 +22,7 @@ from secopilot.dominio.documentos import (
     clave_objeto_empresa,
 )
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
-from secopilot.dominio.trabajos import EstadoDocumento, EstadoTrabajo, Etapa
+from secopilot.dominio.trabajos import Cierre, EstadoDocumento, EstadoTrabajo, Etapa
 from secopilot.ia.umbrales import cargar_umbrales
 from secopilot.persistencia.bloques import BloqueRepositorio
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
@@ -178,7 +178,10 @@ def test_un_documento_de_empresa_borrado_entre_reclamar_y_cerrar_falla_sin_bloqu
     resultado = leer_documento(contenedor, trabajo)
     contenedor.documentos_empresa.eliminar(documento, owner_id=empresa)
 
-    assert contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, resultado=resultado)
+    assert (
+        contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, resultado=resultado)
+        is Cierre.escrito
+    )
 
     cerrado = contenedor.trabajos.obtener(trabajo.id)
     assert cerrado is not None

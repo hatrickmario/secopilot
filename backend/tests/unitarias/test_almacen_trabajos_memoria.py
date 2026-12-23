@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
+from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 from secopilot.servicios.memoria import AlmacenTrabajosMemoria
 from secopilot.servicios.puertos import AlmacenTrabajos
 
@@ -160,11 +160,13 @@ def contrato_cerrar_exige_el_token(almacen: AlmacenTrabajos, reloj: Reloj) -> No
     assert reclamado.token_reclamo is not None
     siguiente = _nuevo(Etapa.clasificacion)
 
-    assert almacen.cerrar(identificador, uuid4(), EstadoTrabajo.hecho) is False
-    assert almacen.cerrar(uuid4(), reclamado.token_reclamo, EstadoTrabajo.hecho) is False
+    assert almacen.cerrar(identificador, uuid4(), EstadoTrabajo.hecho) is Cierre.perdido
+    assert almacen.cerrar(uuid4(), reclamado.token_reclamo, EstadoTrabajo.hecho) is Cierre.perdido
     assert almacen.obtener(identificador) == reclamado  # no se escribió nada
 
-    assert almacen.cerrar(identificador, reclamado.token_reclamo, EstadoTrabajo.hecho, None, [siguiente]) is True
+    assert (
+        almacen.cerrar(identificador, reclamado.token_reclamo, EstadoTrabajo.hecho, None, [siguiente]) is Cierre.escrito
+    )
     cerrado = almacen.obtener(identificador)
     assert cerrado is not None
     assert (cerrado.estado, cerrado.token_reclamo, cerrado.latido) == (EstadoTrabajo.hecho, None, None)
@@ -172,7 +174,7 @@ def contrato_cerrar_exige_el_token(almacen: AlmacenTrabajos, reloj: Reloj) -> No
     # El token ya no vale: un segundo cierre no escribe ni encola.
     assert (
         almacen.cerrar(identificador, reclamado.token_reclamo, EstadoTrabajo.fallido, "x", [_nuevo(Etapa.extraccion)])
-        is False
+        is Cierre.perdido
     )
     assert len(_propios(almacen)) == 2
 

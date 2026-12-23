@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
+from secopilot.dominio.publicacion import ResultadoPublicar
 from secopilot.dominio.requisitos import DecisionExistente
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.licitaciones import LicitacionInexistente, LicitacionPublicada
@@ -72,7 +73,7 @@ def test_lo_que_no_existe() -> None:
 
 def test_si_otra_peticion_la_publica_a_la_vez_se_informa(monkeypatch: pytest.MonkeyPatch) -> None:
     contenedor, licitacion_id = _con_requisito(SI)
-    monkeypatch.setattr(contenedor.licitaciones, "publicar", lambda *_, **__: False)
+    monkeypatch.setattr(contenedor.licitaciones, "publicar", lambda *_, **__: ResultadoPublicar.no_es_borrador)
 
     with pytest.raises(LicitacionPublicada):
         publicar_licitacion(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)

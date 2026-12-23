@@ -27,7 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
-from secopilot.dominio.licitaciones import en_utc
+from secopilot.dominio.licitaciones import EstadoLicitacion, LicitacionPublicada, en_utc
 from secopilot.dominio.requisitos import (
     CategoriaRequisito,
     Decision,
@@ -42,6 +42,7 @@ from secopilot.dominio.requisitos import (
 from secopilot.dominio.trabajos import TipoPropietario
 from secopilot.persistencia.base import HORA, Base
 from secopilot.persistencia.bloques import TEXTO_LARGO
+from secopilot.persistencia.licitaciones import bloquear_licitacion
 
 
 class ExtraccionFila(Base):
@@ -288,12 +289,29 @@ class RequisitoRepositorio:
             return [_con_decision(*fila) for fila in sesion.execute(consulta)]
 
     def decidir(self, decisiones: Sequence[Decision], *, owner_id: OwnerId) -> None:
-        """Guarda todas las decisiones o ninguna; `DecisionExistente` si alguno de los requisitos ya tenía una."""
+        """Guarda todas las decisiones o ninguna; `DecisionExistente` si alguno de los requisitos ya tenía una.
+
+        La licitación queda bloqueada hasta el commit y debe seguir en borrador (`LicitacionPublicada` si no): así
+        una publicación terminada entre la anotación del cambio y esta escritura no recibe decisiones.
+        """
         try:
             with self._fabrica.begin() as sesion:
+                for licitacion_id in sorted({d.licitacion_id for d in decisiones}):
+                    if bloquear_licitacion(sesion, licitacion_id, owner_id=owner_id) is not EstadoLicitacion.borrador:
+                        raise LicitacionPublicada(licitacion_id)
                 sesion.add_all([a_fila_decision(d, owner_id) for d in decisiones])
         except IntegrityError:
             raise DecisionExistente from None
+
+    def borrar_decisiones(self, ambito_id: UUID, huellas: Collection[str], *, owner_id: OwnerId) -> None:
+        with self._fabrica.begin() as sesion:
+            sesion.execute(
+                delete(DecisionFila).where(
+                    DecisionFila.licitacion_id == ambito_id,
+                    DecisionFila.huella.in_(list(huellas)),
+                    DecisionFila.owner_id == owner_id,
+                )
+            )
 
     def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None:
         consulta = (

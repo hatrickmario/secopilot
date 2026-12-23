@@ -8,7 +8,7 @@ import pytest
 
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.fragmentos import Fragmento, ResultadoIndexacion
-from secopilot.dominio.trabajos import Ambito, EstadoDocumento, EstadoTrabajo, Etapa, TipoPropietario
+from secopilot.dominio.trabajos import Ambito, Cierre, EstadoDocumento, EstadoTrabajo, Etapa, TipoPropietario
 from secopilot.persistencia.indice import IndiceFragmentosMemoria, IndiceFragmentosQdrant
 from secopilot.servicios import contenedor as modulo_contenedor
 from secopilot.servicios import indexacion
@@ -264,7 +264,10 @@ def test_cerrar_con_el_documento_retirado_falla_con_la_causa_de_indexacion() -> 
     assert trabajo.token_reclamo is not None
     resultado = indexacion.indexar_documento(contenedor, trabajo)
     contenedor.documentos_empresa.eliminar(documento_id, owner_id=EMPRESA_A)
-    assert contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, resultado=resultado)
+    assert (
+        contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, resultado=resultado)
+        is Cierre.escrito
+    )
     cerrado = contenedor.trabajos.obtener(trabajo.id)
     assert cerrado is not None
     assert (cerrado.estado, cerrado.causa_fallo) == (EstadoTrabajo.fallido, "indexacion:documento_retirado")

@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.documentos import DocumentoEmpresa
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario
+from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario
 from secopilot.servicios.memoria import (
     AlmacenTrabajosMemoria,
     BloqueRepositorioMemoria,
@@ -62,7 +62,10 @@ def test_cerrar_con_su_token_escribe_los_bloques_y_el_resumen() -> None:
     trabajo_id, token = _reclamar(almacen)
     escritos = (_bloque(1, 0), _bloque(1, 1), _bloque(3, 0))
 
-    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado(*escritos, ocr=(2,)))
+    assert (
+        almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado(*escritos, ocr=(2,)))
+        is Cierre.escrito
+    )
 
     assert _listar(bloques) == (list(escritos), 3)
     resumen = bloques.resumen(DOCUMENTO, ambito_id=AMBITO_ID, owner_id=OWNER_ADMINISTRACION)
@@ -76,14 +79,17 @@ def test_un_worker_vencido_que_cierra_tarde_no_deja_bloques() -> None:
     reloj.ahora += timedelta(seconds=1000)
     assert almacen.reencolar_vencidos(120, 3) == 1
 
-    assert not almacen.cerrar(trabajo_id, lento, EstadoTrabajo.hecho, resultado=_resultado(_bloque(1, 0)))
+    assert almacen.cerrar(trabajo_id, lento, EstadoTrabajo.hecho, resultado=_resultado(_bloque(1, 0))) is Cierre.perdido
 
     assert _listar(bloques) == ([], 0)
     assert bloques.resumen(DOCUMENTO, ambito_id=AMBITO_ID, owner_id=OWNER_ADMINISTRACION) is None
     rapido = almacen.reclamar({Etapa.lectura})
     assert rapido is not None
     assert rapido.token_reclamo is not None
-    assert almacen.cerrar(trabajo_id, rapido.token_reclamo, EstadoTrabajo.hecho, resultado=_resultado(_bloque(1, 5)))
+    assert (
+        almacen.cerrar(trabajo_id, rapido.token_reclamo, EstadoTrabajo.hecho, resultado=_resultado(_bloque(1, 5)))
+        is Cierre.escrito
+    )
     assert [b.orden for b in _listar(bloques)[0]] == [5]
 
 
@@ -148,7 +154,7 @@ def test_sin_resultado_cerrar_no_toca_los_bloques() -> None:
     almacen, bloques, _ = _montar()
     trabajo_id, token = _reclamar(almacen)
 
-    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho)
+    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho) is Cierre.escrito
 
     assert _listar(bloques) == ([], 0)
 
@@ -158,7 +164,7 @@ def test_si_el_documento_se_retiro_se_cierra_fallido_sin_escribir_nada() -> None
     almacen.documentos = DocumentoRepositorioMemoria()  # vacío: el documento ya no existe
     trabajo_id, token = _reclamar(almacen)
 
-    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado(_bloque(1, 0)))
+    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado(_bloque(1, 0))) is Cierre.escrito
 
     trabajo = almacen.obtener(trabajo_id)
     assert trabajo is not None
@@ -202,7 +208,10 @@ def test_un_documento_de_empresa_que_sigue_en_su_repositorio_no_cuenta_como_reti
     almacen, bloques = _montar_empresa(con_documento=True)
     trabajo_id, token = _reclamar_de_empresa(almacen)
 
-    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado_de_empresa(_bloque(1, 0)))
+    assert (
+        almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado_de_empresa(_bloque(1, 0)))
+        is Cierre.escrito
+    )
 
     trabajo = almacen.obtener(trabajo_id)
     assert trabajo is not None
@@ -214,7 +223,10 @@ def test_un_documento_de_empresa_retirado_antes_de_cerrar_falla_sin_bloques() ->
     almacen, bloques = _montar_empresa(con_documento=False)
     trabajo_id, token = _reclamar_de_empresa(almacen)
 
-    assert almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado_de_empresa(_bloque(1, 0)))
+    assert (
+        almacen.cerrar(trabajo_id, token, EstadoTrabajo.hecho, resultado=_resultado_de_empresa(_bloque(1, 0)))
+        is Cierre.escrito
+    )
 
     trabajo = almacen.obtener(trabajo_id)
     assert trabajo is not None

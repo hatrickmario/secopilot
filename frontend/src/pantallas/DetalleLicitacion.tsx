@@ -132,6 +132,12 @@ export function DetalleLicitacion({ id }: { id: string }) {
       setAviso("La licitación está publicada: las empresas ya pueden verla.");
     } catch (e) {
       setError(textoError(e, "No se pudo publicar."));
+      // Algo cambió mientras se publicaba: se vuelve a leer lo que hay que revisar (EBI-141).
+      if (e instanceof ErrorApi && e.problema?.condiciones_incumplidas?.includes("cambios_concurrentes")) {
+        refrescarDocumentos();
+        refrescarAvance();
+        setVersionRequisitos((v) => v + 1);
+      }
     }
   }
 

@@ -4,7 +4,7 @@ from uuid import UUID
 
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.licitaciones import Licitacion
-from secopilot.dominio.publicacion import CondicionPublicacion, condiciones_incumplidas
+from secopilot.dominio.publicacion import CondicionPublicacion, ResultadoPublicar, condiciones_incumplidas
 from secopilot.dominio.trabajos import Ambito, TipoPropietario
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.licitaciones import LicitacionPublicada, exigir_borrador
@@ -36,7 +36,13 @@ def publicar_licitacion(contenedor: Contenedor, licitacion_id: UUID, *, owner_id
     )
     if incumplidas:
         raise PublicacionNoPermitida(incumplidas)
-    if not contenedor.licitaciones.publicar(licitacion_id, owner_id=owner_id, publicada_en=contenedor.reloj()):
+    # `version_cambios` es la leída antes de comprobar: cualquier escritura posterior impide publicar (EBI-141).
+    resultado = contenedor.licitaciones.publicar(
+        licitacion_id, owner_id=owner_id, publicada_en=contenedor.reloj(), version_cambios=borrador.version_cambios
+    )
+    if resultado is ResultadoPublicar.cambios_concurrentes:
+        raise PublicacionNoPermitida([CondicionPublicacion.cambios_concurrentes])
+    if resultado is ResultadoPublicar.no_es_borrador:
         raise LicitacionPublicada(licitacion_id)  # otra petición la publicó entre la consulta y la escritura
     publicada = contenedor.licitaciones.obtener(licitacion_id, owner_id=owner_id)
     assert publicada is not None  # noqa: S101 - se acaba de publicar
