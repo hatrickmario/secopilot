@@ -1,12 +1,13 @@
 """`PATCH` de la ficha (EBI-81): qué valores de JSON se admiten, con el cuerpo tal como llega."""
 
-import warnings
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
+from secopilot.api.app import crear_app
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
 from secopilot.servicios.contenedor import Contenedor
@@ -17,11 +18,6 @@ TIPO_JSON = {"Content-Type": "application/json"}
 
 @pytest.fixture
 def cliente_y_ruta() -> tuple[Any, str]:
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", r"The opentelemetry\._logs module is deprecated", DeprecationWarning)
-        from fastapi.testclient import TestClient
-
-        from secopilot.api.app import crear_app
     contenedor = Contenedor.en_memoria()
     contenedor.crear_cuenta("admin", "SINT-clave", "administracion")
     ficha = FichaSecop("SINT-F", None, None, None, None, None, None, None, "https://x/SINT-F")

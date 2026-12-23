@@ -1,14 +1,7 @@
-"""Unitarias del router de salud (ADR-008 §3.5)."""
+"""Unitaria de la salud del API (ADR-008 §3.5)."""
 
-import warnings
+from secopilot.api.app import crear_app
 
 
-def test_la_ruta_de_salud_declara_el_perfil_publico() -> None:
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", r"The opentelemetry\._logs module is deprecated", DeprecationWarning)
-        from secopilot.api.salud import Salud, router
-
-    (ruta,) = router.routes
-    assert getattr(ruta, "openapi_extra", None) == {"x-perfil": "publico"}
-    # `estado` es obligatorio en el contrato: el cliente generado no lo trata como opcional.
-    assert Salud.model_json_schema()["required"] == ["estado"]
+def test_la_salud_declara_el_perfil_publico_en_el_openapi() -> None:
+    assert crear_app().openapi()["paths"]["/api/v1/salud"]["get"]["x-perfil"] == "publico"

@@ -1,20 +1,14 @@
 """Servicio de sesiones, dependencias de perfil, errores RFC 9457 y `crear_cuenta`, con reloj inyectado."""
 
 import hashlib
-import warnings
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-
-with warnings.catch_warnings():
-    warnings.filterwarnings(
-        "ignore", message=r"The opentelemetry\._logs module is deprecated", category=DeprecationWarning
-    )
-    from fastapi import Depends, FastAPI
-    from fastapi.testclient import TestClient
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
 
 from secopilot.api import crear_cuenta
 from secopilot.api.app import crear_app

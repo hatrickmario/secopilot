@@ -1,12 +1,13 @@
 """Rutas de avance: perfil, ETag, 304 y 404 (ADR-008 §3.5 y §3.9)."""
 
 import inspect
-import warnings
 from typing import Any
 from uuid import UUID
 
 import pytest
+from fastapi.testclient import TestClient
 
+from secopilot.api.app import crear_app
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.trabajos import Ambito, TipoPropietario
 from secopilot.servicios.avance import AmbitoNoEncontrado, obtener_avance, obtener_avance_de
@@ -24,11 +25,6 @@ DOC = UUID("00000000-0000-4000-8000-0000000000d1")
 
 
 def _cliente(contenedor: Contenedor, usuario: str, clave: str) -> Any:
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", r"The opentelemetry\._logs module is deprecated", DeprecationWarning)
-        from fastapi.testclient import TestClient
-
-        from secopilot.api.app import crear_app
     cliente = TestClient(crear_app(contenedor), headers=dict(CSRF))
     assert cliente.post("/api/v1/sesion", json={"usuario": usuario, "clave": clave}).status_code == 200
     return cliente

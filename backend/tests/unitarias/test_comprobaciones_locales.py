@@ -4,7 +4,6 @@ Las pruebas usan `tmp_path` con un PDF `SINT-` y la API en memoria; nunca la car
 """
 
 import time
-import warnings
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -12,7 +11,9 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
+from secopilot.api.app import crear_app
 from secopilot.harness import comprobaciones_locales as modulo
 from secopilot.harness.comprobaciones_locales import (
     ComprobacionFallida,
@@ -44,11 +45,6 @@ ENTORNO = {"SECOPILOT_CLAVE_ADMIN": "SINT-clave-admin"}
 
 
 def _fabrica_cliente(contenedor: Contenedor) -> Any:
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", r"The opentelemetry\._logs module is deprecated", DeprecationWarning)
-        from fastapi.testclient import TestClient
-
-        from secopilot.api.app import crear_app
     app = crear_app(contenedor)
     return lambda: TestClient(app, headers=dict(modulo.CABECERA_CSRF))
 

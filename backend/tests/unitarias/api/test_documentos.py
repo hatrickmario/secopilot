@@ -1,7 +1,6 @@
 """Rutas de documentos: orden de las comprobaciones, límites de la petición y 404 (change `adjuntar-pdf`)."""
 
 import asyncio
-import warnings
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -9,7 +8,9 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
+from secopilot.api.app import crear_app
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
 from secopilot.dominio.trabajos import Ambito, Etapa
@@ -28,11 +29,6 @@ def _contenedor(**umbrales: int) -> Contenedor:
 
 
 def _cliente(contenedor: Contenedor, *, sesion: bool = True) -> Any:
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", r"The opentelemetry\._logs module is deprecated", DeprecationWarning)
-        from fastapi.testclient import TestClient
-
-        from secopilot.api.app import crear_app
     cliente = TestClient(crear_app(contenedor), headers=dict(CSRF))
     if sesion:
         assert cliente.post("/api/v1/sesion", json={"usuario": "admin", "clave": "SINT-clave"}).status_code == 200
