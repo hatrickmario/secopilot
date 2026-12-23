@@ -34,6 +34,10 @@ PROFUNDIDAD_MAX = 500
 # html5lib vuelve a crear, con sus atributos, las etiquetas de formato sin cerrar: unos KB piden cientos de MB.
 ELEMENTOS_MAX = 200_000
 ATRIBUTOS_MAX = 1_000_000
+# Lo que html5lib vuelve a copiar al añadir texto por trozos o recolocar contenido suelto de una tabla, en caracteres:
+# sin tope, el coste crece con el cuadrado del archivo. Recorrer un hijo cuesta como copiar unos 100 caracteres.
+COPIAS_MAX = 20_000_000_000
+_COSTE_HIJO = 100
 LONGITUD_SECCION = 200  # del encabezado, como localizador y como `seccion`
 SEPARADOR_CELDAS = " | "
 _NUMERAL = re.compile(r"(\d+(?:\.\d+)*)[.)]?\s")
@@ -78,7 +82,7 @@ _EN_LINEA = frozenset(
         "wbr",
     ]
 )
-# Con alguno dentro, una fila o un elemento de lista es maquetación, no una pregunta.
+# Lo que cuelga de una pregunta. Una fila con un encabezado, o con lista o tabla y sin numeral, es maquetación.
 _ESTRUCTURA = frozenset({"table", "ul", "ol"}) | _ENCABEZADOS
 
 
@@ -92,12 +96,12 @@ _ARBOL: Any = html5lib.getTreeBuilder("etree")
 
 
 class _Constructor(_ARBOL):  # type: ignore[misc]
-    """El árbol de html5lib, con topes de anidación y de elementos y atributos creados."""
+    """El árbol de html5lib sin comentarios, con topes de anidación, de elementos y atributos creados y de copias."""
 
     def reset(self) -> None:
         super().reset()
         base: Any = _ARBOL.elementClass
-        elementos, atributos = itertools.count(1), [0]
+        elementos, atributos, copias = itertools.count(1), [0], [0]
 
         class _Contado(base):  # type: ignore[misc]
             """Cuenta también las copias, que html5lib hace sin pasar por el constructor del árbol."""
@@ -121,12 +125,36 @@ class _Constructor(_ARBOL):  # type: ignore[misc]
                 _sumar(len(valores or ()))
                 base.attributes.__set__(self, valores)
 
+            def insertText(self, data: str, insertBefore: Any = None) -> None:
+                nodo = self._element
+                # el texto crece copiándose entero; antes de una tabla, además, se copia la lista de hijos
+                anterior = 1 if insertBefore is None else 2
+                previo = nodo[-anterior].tail if len(nodo) >= anterior else nodo.text
+                _copiar(len(previo or "") + (0 if insertBefore is None else len(nodo) * _COSTE_HIJO))
+                super().insertText(data, insertBefore)
+
+            def insertBefore(self, node: Any, refNode: Any) -> None:
+                _copiar(len(self._element) * _COSTE_HIJO)
+                super().insertBefore(node, refNode)
+
+            def removeChild(self, node: Any) -> None:
+                _copiar(len(self._element) * _COSTE_HIJO)
+                super().removeChild(node)
+
         def _sumar(cuantos: int) -> None:
             atributos[0] += cuantos
             if atributos[0] > ATRIBUTOS_MAX:
                 raise LecturaFallida(CAUSA_ILEGIBLE)
 
+        def _copiar(cuanto: int) -> None:
+            copias[0] += cuanto
+            if copias[0] > COPIAS_MAX:
+                raise LecturaFallida(CAUSA_ILEGIBLE)
+
         self.elementClass = _Contado
+
+    def insertComment(self, token: Any, parent: Any = None) -> None:
+        """Los comentarios no se leen y no cuentan como elementos: no entran en el árbol."""
 
     def _exigir_profundidad(self) -> None:
         if len(self.openElements) > PROFUNDIDAD_MAX:
@@ -214,8 +242,14 @@ class _Pagina:
         self.secciones[-1].append(BloqueLeido(texto, TipoBloque.pregunta, localizador, seccion=self.encabezado))
 
 
-def _es_hoja(elemento: Element) -> bool:
-    return not any(_etiqueta(e) in _ESTRUCTURA for e in elemento.iter() if e is not elemento)
+def _descendientes(elemento: Element) -> Iterator[Element]:
+    """Los descendientes visibles, sin recursión."""
+    pendientes = list(elemento)
+    while pendientes:
+        hijo = pendientes.pop()
+        if _etiqueta(hijo) not in _OMITIDOS:
+            yield hijo
+            pendientes.extend(hijo)
 
 
 def _estructuras(elemento: Element) -> list[Element]:
@@ -224,7 +258,10 @@ def _estructuras(elemento: Element) -> list[Element]:
     pendientes = list(reversed(elemento))
     while pendientes:
         hijo = pendientes.pop()
-        if _etiqueta(hijo) in _ESTRUCTURA:
+        etiqueta = _etiqueta(hijo)
+        if etiqueta in _OMITIDOS:
+            continue
+        if etiqueta in _ESTRUCTURA:
             halladas.append(hijo)
         else:
             pendientes.extend(reversed(hijo))
@@ -236,7 +273,8 @@ def _fila(pagina: _Pagina, fila: Element) -> list[Element] | None:
     celdas = [_texto(c, sin=_ESTRUCTURA) for c in fila if _etiqueta(c) in ("td", "th")]
     llenas = [c for c in celdas if c]
     numeral = numeral_de(" ".join(llenas))
-    if not numeral and not _es_hoja(fila):
+    dentro = {_etiqueta(e) for e in _descendientes(fila)} & _ESTRUCTURA
+    if dentro & _ENCABEZADOS or (dentro and not numeral):
         return None
     pagina.cerrar_texto()
     if numeral:

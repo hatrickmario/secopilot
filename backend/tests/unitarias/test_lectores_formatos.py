@@ -11,6 +11,7 @@ from openpyxl import Workbook
 
 from secopilot.dominio.bloques import TipoBloque
 from secopilot.lectores import comun
+from secopilot.lectores import docx as lector_docx
 from secopilot.lectores import html as lector_html
 from secopilot.lectores import xlsx as lector_xlsx
 from secopilot.lectores.comun import BloqueLeido, Lectura, LecturaFallida, comprobar_ooxml, por_caracteres
@@ -475,21 +476,6 @@ def test_xlsx_las_celdas_se_cuentan_por_libro(monkeypatch: pytest.MonkeyPatch, l
             leer_xlsx(contenido)
 
 
-def test_xlsx_la_segunda_pasada_tambien_gasta_celdas(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lector_xlsx, "CELDAS_MAX", 1)
-    contenido = _libro(lambda libro: libro.active.append(["=1+1"]))
-    with pytest.raises(LecturaFallida):
-        leer_xlsx(contenido)
-
-
-def test_xlsx_las_filas_sin_celdas_tambien_gastan(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lector_xlsx, "CELDAS_MAX", 20)
-    vacias = b'<row r="50"/>' * 30 + b"</sheetData>"
-    contenido = _con_entrada(xlsx_sint(), "xl/worksheets/sheet2.xml", lambda x: x.replace(b"</sheetData>", vacias))
-    with pytest.raises(LecturaFallida):
-        leer_xlsx(contenido)
-
-
 def test_xlsx_demasiadas_hojas(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lector_xlsx, "HOJAS_MAX", 1)
     monkeypatch.setattr(lector_xlsx, "load_workbook", lambda *_, **__: pytest.fail("no debe abrir el libro"))
@@ -563,9 +549,8 @@ def test_ooxml_no_abre_mas_entradas_de_las_contadas(monkeypatch: pytest.MonkeyPa
     [
         "<ul><li>SINT opcion</li></ul>",
         "<table><tr><td>SINT opcion</td></tr></table>",
-        "<h4>SINT opcion</h4>",
     ],
-    ids=["lista", "tabla", "encabezado"],
+    ids=["lista", "tabla"],
 )
 def test_html_una_fila_con_estructura_sigue_siendo_pregunta(dentro: str) -> None:
     pagina = f"<h2>SINT s</h2><table><tr><td>3.1</td><td>SINT pregunta{dentro}</td></tr></table>".encode()
@@ -591,3 +576,250 @@ def test_html_un_h4_abre_seccion_y_un_h5_no() -> None:
 def test_docx_una_referencia_sin_parte_de_notas_no_impide_leerlo() -> None:
     cuerpo = '<w:p><w:r><w:t>SINT uno</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>'
     assert _textos(leer_docx(_docx_con_cuerpo(cuerpo))) == [("párrafo 1", "SINT uno")]
+
+
+# --- Segunda ronda: celdas de DOCX -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("atributo", ["", 'w:val=""', 'w:val="dos"', 'w:val="0"', 'w:val="-3"'])
+def test_docx_un_grid_span_o_grid_before_invalido_toma_el_valor_por_defecto(atributo: str) -> None:
+    cuerpo = (
+        f"<w:tbl><w:tr>{_celda('a', '<w:vMerge w:val="restart"/>')}{_celda('b')}</w:tr>"
+        f"<w:tr><w:trPr><w:gridBefore {atributo}/></w:trPr>{_celda('', f'<w:gridSpan {atributo}/><w:vMerge/>')}"
+        f"{_celda('c')}</w:tr></w:tbl>"
+    )
+
+    assert _textos(leer_docx(_docx_con_cuerpo(cuerpo)))[1] == ("tabla 1, fila 2", "a | c")
+
+
+@pytest.mark.parametrize(("limite", "admite"), [(13, True), (12, False)])
+def test_docx_la_fila_se_acota_antes_de_unirla(monkeypatch: pytest.MonkeyPatch, limite: int, admite: bool) -> None:
+    monkeypatch.setattr(comun, "TEXTO_BLOQUE_MAX", limite)
+    monkeypatch.setattr(lector_docx, "acotar", lambda bloques, _: list(bloques))
+    contenido = _docx_con_cuerpo(f"<w:tbl><w:tr>{_celda('SINTa')}{_celda('SINTb')}</w:tr></w:tbl>")
+    if admite:
+        assert _textos(leer_docx(contenido)) == [("tabla 1, fila 1", "SINTa | SINTb")]
+    else:
+        with pytest.raises(LecturaFallida):
+            leer_docx(contenido)
+
+
+def test_docx_una_celda_de_continuacion_con_texto_propio_lo_conserva() -> None:
+    cuerpo = (
+        f"<w:tbl><w:tr>{_celda('a', '<w:vMerge w:val="restart"/>')}</w:tr>"
+        f"<w:tr>{_celda('SINT propio', '<w:vMerge/>')}</w:tr><w:tr>{_celda('', '<w:vMerge/>')}</w:tr></w:tbl>"
+    )
+
+    assert [t for _, t in _textos(leer_docx(_docx_con_cuerpo(cuerpo)))] == ["a", "SINT propio", "a"]
+
+
+# --- Segunda ronda: DTD solo en las partes que se analizan -----------------------------------------------------------
+
+_CON_ENTIDADES = b'<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "s.dtd" [<!ENTITY a "a">]><svg>&a;</svg>'
+_RELACIONES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+_HOJA_PRINCIPAL = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
+
+
+def _paquete(parte: str, tipos: list[str], relaciones: list[tuple[str, str]], extra: str = "") -> bytes:
+    """Un ZIP con `parte` (con DTD), sus tipos de contenido y sus relaciones `(origen, tipo)`."""
+    declarados = "".join(f'<Override PartName="/{parte}" ContentType="{t}"/>' for t in tipos)
+    salida = BytesIO()
+    with zipfile.ZipFile(salida, "w") as archivo:
+        archivo.writestr(
+            "[Content_Types].xml",
+            f'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">{declarados}{extra}</Types>',
+        )
+        for numero, (origen, tipo) in enumerate(relaciones):
+            carpeta, _, nombre = origen.rpartition("/")
+            archivo.writestr(
+                f"{carpeta}/_rels/{nombre}.rels" if numero == 0 else f"{carpeta}/_rels/{nombre}{numero}.rels",
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                f'<Relationship Id="r1" Type="{_RELACIONES}{tipo}" Target="/{parte}"/></Relationships>',
+            )
+        archivo.writestr(parte, _CON_ENTIDADES)
+    return salida.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("parte", "tipo", "relacion"),
+    [
+        ("word/media/a.svg", "image/svg+xml", "image"),
+        ("word/media/a.xml", "image/svg+xml", "image"),
+        ("word/afchunk.htm", "text/html", "aFChunk"),
+        ("word/afchunk.dat", "application/xhtml+xml", "aFChunk"),
+    ],
+)
+def test_un_dtd_en_una_parte_que_no_se_analiza_se_admite(parte: str, tipo: str, relacion: str) -> None:
+    comprobar_ooxml(_paquete(parte, [tipo], [("word/document.xml", relacion)]), "lectura:docx_ilegible")
+
+
+@pytest.mark.parametrize(
+    ("parte", "tipos", "relaciones", "extra"),
+    [
+        ("word/a.svg", ["image/svg+xml"], [], ""),
+        ("word/a.svg", [], [("word/document.xml", "image")], ""),
+        ("word/a.svg", ["application/xml"], [("word/document.xml", "image")], ""),
+        ("word/a.svg", ["image/svg+xml", "application/xml"], [("word/document.xml", "image")], ""),
+        ("word/a.svg", ["image/svg+xml"], [("word/document.xml", "styles")], ""),
+        ("word/a.svg", ["image/svg+xml"], [("word/header1.xml", "image"), ("word/document.xml", "footnotes")], ""),
+        ("xl/styles.xml", ["image/svg+xml"], [("xl/drawings/drawing1.xml", "image")], ""),
+        (
+            "xl/a.svg",
+            ["image/svg+xml"],
+            [("xl/libro.xml", "image")],
+            f'<Override PartName="/xl/libro.xml" ContentType="{_HOJA_PRINCIPAL}"/>',
+        ),
+        ("xl/a.svg", ["image/svg+xml"], [("xl/workbook.xml", "image")], ""),
+    ],
+    ids=[
+        "sin-relacion",
+        "sin-tipo",
+        "tipo-xml",
+        "dos-tipos",
+        "relacion-de-estilos",
+        "tambien-notas",
+        "nombre-fijo",
+        "desde-el-libro",
+        "desde-xl-workbook",
+    ],
+)
+def test_renombrar_o_redeclarar_una_parte_no_esquiva_el_control(
+    parte: str, tipos: list[str], relaciones: list[tuple[str, str]], extra: str
+) -> None:
+    with pytest.raises(LecturaFallida):
+        comprobar_ooxml(_paquete(parte, tipos, relaciones, extra), "lectura:docx_ilegible")
+
+
+@pytest.mark.parametrize("antes", [65_536 - 4, 65_536 - 8, 65_536 - 1])
+def test_un_doctype_partido_entre_dos_trozos_se_rechaza(antes: int) -> None:
+    with pytest.raises(LecturaFallida):
+        comprobar_ooxml(_ooxml("a.xml", b" " * antes + b"<!DOCTYPE a><a/>"), "lectura:docx_ilegible")
+
+
+@pytest.mark.parametrize(("sobran", "admite"), [(0, True), (-1, False)])
+def test_entradas_max_es_el_ultimo_valor_admitido(monkeypatch: pytest.MonkeyPatch, sobran: int, admite: bool) -> None:
+    contenido = docx_sint()
+    with zipfile.ZipFile(BytesIO(contenido)) as archivo:
+        monkeypatch.setattr(comun, "ENTRADAS_MAX", len(archivo.infolist()) + sobran)
+    if admite:
+        comprobar_ooxml(contenido, "lectura:docx_ilegible")
+    else:
+        with pytest.raises(LecturaFallida):
+            comprobar_ooxml(contenido, "lectura:docx_ilegible")
+
+
+# --- Segunda ronda: XLSX ---------------------------------------------------------------------------------------------
+
+
+def _con_filas(filas: bytes) -> bytes:
+    return _con_entrada(
+        xlsx_sint(), "xl/worksheets/sheet2.xml", lambda x: x.replace(b"</sheetData>", filas + b"</sheetData>")
+    )
+
+
+def test_xlsx_con_formato_hasta_la_ultima_fila_se_lee(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lector_xlsx, "CELDAS_MAX", 100)
+    vacias = b"".join(b'<row r="%d" s="1" customFormat="1"/>' % n for n in range(50, 1_048_577, 1000))
+    assert _textos(leer_xlsx(_con_filas(vacias))) == _textos(leer_xlsx(xlsx_sint()))
+
+
+def test_xlsx_demasiados_elementos(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lector_xlsx, "ELEMENTOS_MAX", 100)
+    monkeypatch.setattr(lector_xlsx, "load_workbook", lambda *_, **__: pytest.fail("no debe abrir el libro"))
+    with pytest.raises(LecturaFallida):
+        leer_xlsx(_con_filas(b"<row/>" * 101))
+
+
+@pytest.mark.parametrize("hija", [b"<c/>", b"<x/>"])
+def test_xlsx_una_fila_enorme_se_corta_al_analizarla(monkeypatch: pytest.MonkeyPatch, hija: bytes) -> None:
+    monkeypatch.setattr(lector_xlsx, "load_workbook", lambda *_, **__: pytest.fail("no debe abrir el libro"))
+    with pytest.raises(LecturaFallida):
+        leer_xlsx(_con_filas(b"<row>" + hija * 16_385 + b"</row>"))
+
+
+def _compartida(cuantas: int, valor: bytes) -> bytes:
+    formula = b"A1&amp;" * 20 + b"A1"
+    celdas = b'<c r="A9"><f t="shared" si="0" ref="A9:A99">' + formula + b"</f>" + valor + b"</c>"
+    celdas = b'<row r="9">' + celdas + b"</row>"
+    for n in range(10, 10 + cuantas):
+        celdas += b'<row r="%d"><c r="A%d"><f t="shared" si="0"/>%s</c></row>' % (n, n, valor)
+    return _con_filas(celdas)
+
+
+def test_xlsx_una_formula_compartida_se_corta_al_pasar_del_texto(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(comun, "TEXTO_TOTAL_MAX", 500)
+    monkeypatch.setattr(lector_xlsx, "acotar", lambda *_: None)  # sin el tope posterior
+    with pytest.raises(LecturaFallida):
+        leer_xlsx(_compartida(10, b""))
+
+
+def test_xlsx_las_formulas_compartidas_calculadas_no_gastan_texto(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(comun, "TEXTO_TOTAL_MAX", 500)
+    calculadas = _compartida(30, b"<v>1</v>")
+    contenido = _con_entrada(
+        calculadas,
+        "xl/worksheets/sheet2.xml",
+        lambda x: x.replace(b"</sheetData>", b'<row r="200"><c r="B200"><f>1+1</f></c></row></sheetData>'),
+    )
+    assert "=1+1" in [t for _, t in _textos(leer_xlsx(contenido))]
+
+
+@pytest.mark.parametrize(("limite", "admite"), [(2, True), (1, False)])
+def test_hojas_max_es_el_ultimo_valor_admitido(monkeypatch: pytest.MonkeyPatch, limite: int, admite: bool) -> None:
+    monkeypatch.setattr(lector_xlsx, "HOJAS_MAX", limite)
+    contenido = _libro(_dos_hojas)
+    if admite:
+        assert len(leer_xlsx(contenido).unidades) == 2
+    else:
+        with pytest.raises(LecturaFallida):
+            leer_xlsx(contenido)
+
+
+# --- Segunda ronda: HTML ---------------------------------------------------------------------------------------------
+
+
+def test_html_una_fila_con_encabezado_es_maquetacion() -> None:
+    pagina = (
+        b"<table><tr><td>2026 SINT portal<h2>SINT seccion</h2><p>SINT uno</p></td>"
+        b"<td><ul><li>1. SINT pregunta</li></ul></td></tr></table>"
+    )
+    bloques = [b for u in leer_html_proceso(pagina).unidades for b in u.bloques]
+
+    assert [(b.tipo.value, b.localizador, b.texto) for b in bloques] == [
+        ("texto", "inicio", "2026 SINT portal"),
+        ("encabezado", "SINT seccion", "SINT seccion"),
+        ("texto", "SINT seccion", "SINT uno"),
+        ("pregunta", "pregunta 1", "1. SINT pregunta"),
+    ]
+
+
+@pytest.mark.parametrize("omitido", ["nav", "template", "noscript", "script"])
+@pytest.mark.parametrize(
+    "molde",
+    ["<table><tr><td>3.1 SINT{}</td></tr></table>", "<ul><li>3.1 SINT{}</li></ul>"],
+    ids=["fila", "li"],
+)
+def test_html_lo_omitido_no_sale_de_una_pregunta(omitido: str, molde: str) -> None:
+    dentro = "<ul><li>SINT oculto</li></ul>" if omitido != "script" else "SINT oculto"
+    pagina = molde.format(f"<{omitido}>{dentro}</{omitido}><div><{omitido}>{dentro}</{omitido}></div>").encode()
+
+    assert _textos(leer_html_proceso(pagina)) == [("pregunta 3.1", "3.1 SINT")]
+
+
+def test_html_los_comentarios_no_entran_en_el_arbol() -> None:
+    arbol = lector_html._arbol(b"<!--a--><html><!--b--><body><!--c--><table><!--d--></table>x<!--e-->y</body><!--f-->")
+
+    assert all(isinstance(e.tag, str) and e.tag != "<!--" for e in arbol.iter())
+    assert len(list(arbol.iter())) < 8
+
+
+@pytest.mark.parametrize(
+    "pagina",
+    [b"<table>" + b"x<tr></tr>" * 200, b"<table>" + b"<br>" * 200, b"<p>" + b"a&amp;" * 200],
+    ids=["texto-recolocado", "elementos-recolocados", "texto-a-trozos"],
+)
+def test_html_el_contenido_que_obliga_a_copiar_esta_acotado(monkeypatch: pytest.MonkeyPatch, pagina: bytes) -> None:
+    assert leer_html_proceso(pagina)
+    monkeypatch.setattr(lector_html, "COPIAS_MAX", 5000)
+    with pytest.raises(LecturaFallida):
+        leer_html_proceso(pagina)

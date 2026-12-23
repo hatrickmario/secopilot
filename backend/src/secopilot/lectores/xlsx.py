@@ -11,17 +11,18 @@ declara el archivo (una hoja falsa `A1:XFD1048576` serían miles de millones de 
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
 from datetime import datetime, time
 from io import BytesIO
 from typing import Any
+from xml.etree import ElementTree
 
 from openpyxl import load_workbook
 from openpyxl.reader.excel import ExcelReader
-from openpyxl.utils.cell import get_column_letter
-from openpyxl.worksheet._reader import VALUE_TAG, WorkSheetParser
+from openpyxl.utils.cell import coordinate_to_tuple, get_column_letter
+from openpyxl.worksheet._reader import FORMULA_TAG, ROW_TAG, VALUE_TAG, WorkSheetParser
 
 from secopilot.dominio.bloques import TipoBloque
+from secopilot.lectores import comun
 from secopilot.lectores.comun import (
     LONGITUD_LOCALIZADOR,
     BloqueLeido,
@@ -34,8 +35,12 @@ from secopilot.lectores.comun import (
 
 CAUSA_ILEGIBLE = "lectura:xlsx_ilegible"
 FILAS_POR_UNIDAD = 200
-# Por libro, sumando hojas y las dos pasadas: cuentan las celdas vacías con formato y, como una, cada fila sin celdas.
+# Por libro, sumando hojas; cuentan las celdas vacías con formato. Las filas sin celdas no.
 CELDAS_MAX = 2_000_000
+# Elementos XML de todas las hojas: un libro con formato hasta la última fila tiene 1.048.576 por hoja.
+ELEMENTOS_MAX = 10_000_000
+CELDAS_POR_FILA_MAX = 16_384  # las columnas de Excel
+_TROZO = 64 * 1024
 HOJAS_MAX = 200
 
 
@@ -62,7 +67,14 @@ def _como_texto(valor: object) -> str:
 
 
 class _Analizador(WorkSheetParser):
-    """El de openpyxl, que confunde el `<v></v>` de una cadena vacía calculada con un valor sin calcular."""
+    """El de openpyxl, sin lo que aquí multiplica la memoria y sin confundir una cadena vacía calculada.
+
+    openpyxl toma el `<v></v>` de una cadena vacía calculada por un valor sin calcular, copia una fórmula compartida en
+    cada celda que la usa y guarda los atributos de cada fila con formato.
+    """
+
+    buscadas: frozenset[tuple[int, int]] = frozenset()  # las celdas cuya fórmula se quiere
+    largo = 0  # de las fórmulas de `buscadas`
 
     def parse_cell(self, element: Any) -> Any:
         celda = super().parse_cell(element)
@@ -70,31 +82,78 @@ class _Analizador(WorkSheetParser):
             celda["value"] = ""
         return celda
 
+    def parse_row(self, row: Any) -> Any:
+        fila = super().parse_row(row)
+        self.row_dimensions.clear()
+        return fila
 
-@dataclass
-class _Gasto:
-    """Las celdas leídas del libro."""
-
-    celdas: int = 0
-
-    def sumar(self, celdas: int) -> None:
-        self.celdas += celdas
-        if self.celdas > CELDAS_MAX:
+    def parse_formula(self, element: Any) -> Any:
+        coordenada = element.get("r")
+        posicion = coordinate_to_tuple(coordenada) if coordenada else (self.row_counter, self.col_counter)
+        if posicion not in self.buscadas:
+            formula = element.find(FORMULA_TAG)
+            if formula.get("t") == "shared" and formula.text is None:  # copia que nadie va a leer
+                return "="
+            return super().parse_formula(element)  # type: ignore[no-untyped-call]
+        valor = super().parse_formula(element)  # type: ignore[no-untyped-call]
+        self.largo += len(_texto_de_formula(valor))
+        if self.largo > comun.TEXTO_TOTAL_MAX:
             raise LecturaFallida(CAUSA_ILEGIBLE)
+        return valor
+
+
+def _texto_de_formula(valor: object) -> str:
+    """El de una fórmula normal o compartida (`str`) o matricial (`.text`); `=` si no lo tiene."""
+    texto = valor if isinstance(valor, str) else getattr(valor, "text", None)
+    return str(texto or "=")
+
+
+class _Recuento:
+    """Cuenta los elementos de las hojas según se analizan, sin construir el árbol."""
+
+    def __init__(self) -> None:
+        self.elementos = self.celdas = 0
+        self._filas: list[int | None] = []  # por elemento abierto: sus hijos si es una fila
+
+    def start(self, etiqueta: str, atributos: dict[str, str]) -> None:
+        self.elementos += 1
+        if self._filas and self._filas[-1] is not None:  # openpyxl toma por celda cualquier hijo de una fila
+            self.celdas += 1
+            self._filas[-1] += 1
+            if self._filas[-1] > CELDAS_POR_FILA_MAX:
+                raise LecturaFallida(CAUSA_ILEGIBLE)
+        if self.elementos > ELEMENTOS_MAX or self.celdas > CELDAS_MAX:
+            raise LecturaFallida(CAUSA_ILEGIBLE)
+        self._filas.append(0 if etiqueta == ROW_TAG else None)
+
+    def end(self, etiqueta: str) -> None:
+        self._filas.pop()
 
 
 def _exigir_hojas(contenido: bytes) -> None:
-    """El tope de hojas y que no haya dos sobre la misma parte, antes de `load_workbook`, que ya recorre cada una."""
+    """Los topes de las hojas, antes de `load_workbook`, que ya recorre cada una.
+
+    Cuántas hay, que no haya dos sobre la misma parte y cuántas celdas y elementos tienen.
+    """
     lector: Any = ExcelReader(BytesIO(contenido), read_only=True, keep_links=False)
     with lector.archive:
         lector.read_manifest()
         lector.read_workbook()
         partes = [relacion.target for _, relacion in lector.parser.find_sheets()]
-    if len(partes) > HOJAS_MAX or len(set(partes)) < len(partes):
-        raise LecturaFallida(CAUSA_ILEGIBLE)
+        if len(partes) > HOJAS_MAX or len(set(partes)) < len(partes):
+            raise LecturaFallida(CAUSA_ILEGIBLE)
+        recuento = _Recuento()
+        for parte in partes:
+            if parte not in lector.valid_files:  # openpyxl la omite
+                continue
+            analizador = ElementTree.XMLParser(target=recuento)  # noqa: S314 - sin DTD: `comprobar_ooxml`
+            with lector.archive.open(parte) as origen:
+                while trozo := origen.read(_TROZO):
+                    analizador.feed(trozo)
+            analizador.close()
 
 
-def _celdas(libro: Any, hoja: Any, gasto: _Gasto) -> Iterator[tuple[int, dict[str, Any]]]:
+def _celdas(libro: Any, hoja: Any, buscadas: frozenset[tuple[int, int]] = frozenset()) -> Iterator[tuple[int, Any]]:
     """`(fila, celda)` de las celdas que el archivo escribe, sin rellenar huecos."""
     with hoja._get_source() as origen:
         analizador: Any = _Analizador(
@@ -105,30 +164,28 @@ def _celdas(libro: Any, hoja: Any, gasto: _Gasto) -> Iterator[tuple[int, dict[st
             date_formats=libro._date_formats,
             timedelta_formats=libro._timedelta_formats,
         )
+        analizador.buscadas = buscadas
         for fila, celdas in analizador.parse():
-            gasto.sumar(max(len(celdas), 1))
             for celda in celdas:
                 yield fila, celda
 
 
-def _formulas(libro: Any, hoja: Any, buscadas: set[tuple[int, int]], gasto: _Gasto) -> dict[tuple[int, int], str]:
+def _formulas(libro: Any, hoja: Any, buscadas: frozenset[tuple[int, int]]) -> dict[tuple[int, int], str]:
     """La fórmula de cada celda de `buscadas` que la tiene."""
     formulas: dict[tuple[int, int], str] = {}
-    for _, celda in _celdas(libro, hoja, gasto):
+    for _, celda in _celdas(libro, hoja, buscadas):
         posicion = (celda["row"], celda["column"])
         if celda["data_type"] == "f" and posicion in buscadas:
-            valor = celda["value"]
-            texto = valor if isinstance(valor, str) else getattr(valor, "text", None)
-            formulas[posicion] = str(texto or "=")
+            formulas[posicion] = _texto_de_formula(celda["value"])
     return formulas
 
 
-def _bloques_de_hoja(valores: Any, con_formulas: Any, indice: int, gasto: _Gasto) -> list[tuple[int, BloqueLeido]]:
+def _bloques_de_hoja(valores: Any, con_formulas: Any, indice: int) -> list[tuple[int, BloqueLeido]]:
     """`(fila, bloque)` de cada celda con valor o con una fórmula sin él, en el orden del archivo."""
     hoja = valores.worksheets[indice]
-    leidas = list(_celdas(valores, hoja, gasto))
-    sin_valor = {(c["row"], c["column"]) for _, c in leidas if c["value"] is None}
-    formulas = _formulas(con_formulas, con_formulas.worksheets[indice], sin_valor, gasto) if sin_valor else {}
+    leidas = list(_celdas(valores, hoja))
+    sin_valor = frozenset((c["row"], c["column"]) for _, c in leidas if c["value"] is None)
+    formulas = _formulas(con_formulas, con_formulas.worksheets[indice], sin_valor) if sin_valor else {}
     bloques: list[tuple[int, BloqueLeido]] = []
     for fila, celda in leidas:
         valor, posicion = celda["value"], (celda["row"], celda["column"])
@@ -143,12 +200,11 @@ def _bloques_de_hoja(valores: Any, con_formulas: Any, indice: int, gasto: _Gasto
 
 
 def _tramos(valores: Any, con_formulas: Any) -> Iterator[list[BloqueLeido]]:
-    gasto = _Gasto()
     for indice in range(len(valores.worksheets)):
         tramo: list[BloqueLeido] = []
         filas = 0
         anterior: int | None = None
-        for fila, bloque in _bloques_de_hoja(valores, con_formulas, indice, gasto):
+        for fila, bloque in _bloques_de_hoja(valores, con_formulas, indice):
             if fila != anterior:
                 anterior = fila
                 filas += 1

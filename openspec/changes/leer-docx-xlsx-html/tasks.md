@@ -72,15 +72,23 @@ Lo que se aparta o concreta `## Public interface` (L3):
 
 - `lectores.comun.LecturaFallida` y `Caja` pasan de `pdf.py` a `comun.py`.
 - Topes contra archivos hostiles (causa `…_ilegible`), no previstos: 200 MB descomprimidos, 5.000 entradas y sin DTD en
-  DOCX y XLSX; 200 hojas, ninguna parte repetida y 2.000.000 de celdas por libro (cuentan las dos pasadas y, como una,
-  cada fila sin celdas); 100.000 bloques, 1.000.000 de caracteres por bloque y 20.000.000 por documento; HTML de 20 MB,
-  500 elementos anidados, 200.000 elementos y 1.000.000 de atributos creados; `seccion` recortada a 200 caracteres.
-- El control de DTD mira toda parte de DOCX y XLSX salvo las que empiezan con la firma de un binario, sin fiarse de la
-  extensión, y rechaza una codificación XML declarada que no sea UTF-8, UTF-16, ASCII, ISO-8859-1 o windows-1252. Solo
-  pasa el `<!DOCTYPE svg>` sin subconjunto interno: un SVG que declare entidades deja el documento ilegible.
+  DOCX y XLSX; 200 hojas, ninguna parte repetida, 2.000.000 de celdas y 10.000.000 de elementos XML por libro y 16.384
+  celdas por fila (se cuentan una vez, antes de abrir el libro; las filas sin celdas no cuentan como celdas);
+  100.000 bloques, 1.000.000 de caracteres por bloque y 20.000.000 por documento (también mientras se traducen las
+  fórmulas compartidas); HTML de 20 MB, 500 elementos anidados, 200.000 elementos, 1.000.000 de atributos creados y
+  20.000 millones de caracteres vueltos a copiar (texto a trozos y contenido recolocado fuera de una tabla);
+  `seccion` recortada a 200 caracteres.
+- El control de DTD mira las partes de DOCX y XLSX que las bibliotecas pueden analizar como XML, sin fiarse de la
+  extensión ni del nombre, y rechaza una codificación XML declarada que no sea UTF-8, UTF-16, ASCII, ISO-8859-1 o
+  windows-1252. Se libran las binarias (por su firma) y las que declaran solo un tipo SVG, HTML o XHTML, están
+  enlazadas solo como imagen o `altChunk` (no desde el libro de un XLSX) y no tienen un nombre que openpyxl abra a
+  ciegas. En cualquier otra parte solo pasa el `<!DOCTYPE svg>` sin subconjunto interno.
+- DOCX: un `gridSpan` o `gridBefore` ausente, no entero o menor que 1 y 0, respectivamente, toma el valor por defecto
+  (1 y 0). Una celda que continúa una combinada en vertical y tiene texto propio lo conserva.
 - El recuento de registros del ZIP pasa de `servicios/zip.py` a `lectores/registros_zip.py`, para que lo usen los dos.
-- HTML: una fila con lista, tabla anidada o encabezado que empieza por un numeral es una pregunta con su texto propio, y
-  lo que cuelga de ella se lee aparte, como en un elemento de lista.
+- HTML: una fila con lista o tabla anidada que empieza por un numeral es una pregunta con su texto propio, y lo que
+  cuelga de ella se lee aparte, como en un elemento de lista. Una fila que contiene `h1` a `h4` es maquetación. Los
+  comentarios no entran en el árbol.
 - Fuera del Contact set: `backend/src/secopilot/ia/umbrales.py`, `frontend/src/etiquetas.ts` y
   `docs/adr/ADR-008-backend-api.md`.
 - El endpoint de evidencias de una postulación también admite DOCX y XLSX.

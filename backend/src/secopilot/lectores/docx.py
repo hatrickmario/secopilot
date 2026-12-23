@@ -1,9 +1,8 @@
 """Lector de DOCX con python-docx (ADR-005, FR-05): párrafos, filas de tabla y notas al pie, con su localizador.
 
 El cuerpo se recorre en orden de documento sobre su XML: una celda combinada en horizontal es un solo `w:tc` y la
-continuación de una vertical está vacía, así que toma el texto de su origen: sale una vez en cada fila que abarca. Con
-control de cambios se lee el texto vigente,
-sin lo borrado ni lo movido de sitio. python-docx no expone las notas al pie: se leen de `word/footnotes.xml`. Quedan
+continuación de una vertical que está vacía toma el texto de su origen: sale una vez en cada fila que abarca. Con
+control de cambios se lee el texto vigente, sin lo borrado ni lo movido de sitio. python-docx no expone las notas al pie: se leen de `word/footnotes.xml`. Quedan
 fuera las imágenes, los gráficos, los encabezados y pies de página y las notas al final.
 """
 
@@ -18,6 +17,7 @@ from docx.oxml.ns import qn
 from docx.oxml.parser import parse_xml
 
 from secopilot.dominio.bloques import TipoBloque
+from secopilot.lectores import comun
 from secopilot.lectores.comun import (
     BloqueLeido,
     Lectura,
@@ -104,23 +104,38 @@ def _nombres_de_estilos(documento: Any) -> dict[str, str]:
     return nombres
 
 
-def _numero(elemento: Any, ruta: str, defecto: int) -> int:
+def _numero(elemento: Any, ruta: str, *, minimo: int, defecto: int) -> int:
+    """El `w:val` entero de `ruta`; `defecto` si falta, no es un entero o baja de `minimo`."""
     hallado = elemento.find(ruta)
-    return defecto if hallado is None else int(hallado.get(qn("w:val")))
+    if hallado is None:
+        return defecto
+    try:
+        numero = int(hallado.get(qn("w:val"), ""))
+    except ValueError:
+        return defecto
+    return numero if numero >= minimo else defecto
 
 
 def _celdas(fila: Any, origen: dict[int, str]) -> list[str]:
-    """El texto de cada celda de la fila; `origen` guarda, por columna, el de la última que no continúa otra."""
-    columna = _numero(fila, f"{qn('w:trPr')}/{qn('w:gridBefore')}", 0)
+    """El texto de cada celda de la fila; `origen` guarda, por columna, el de la última que no continúa otra.
+
+    `LecturaFallida` en cuanto la fila unida pasaría del texto que admite un bloque.
+    """
+    columna = _numero(fila, f"{qn('w:trPr')}/{qn('w:gridBefore')}", minimo=0, defecto=0)
     textos: list[str] = []
+    largo = -len(SEPARADOR_CELDAS)
     for celda in _hijos(fila, _CELDA):
         vertical = celda.find(f"{qn('w:tcPr')}/{qn('w:vMerge')}")
-        if vertical is not None and vertical.get(qn("w:val")) != "restart" and columna in origen:
-            textos.append(origen[columna])
+        texto = _texto(celda)
+        if vertical is not None and vertical.get(qn("w:val")) != "restart":
+            texto = texto or origen.get(columna, "")
         else:
-            origen[columna] = _texto(celda)
-            textos.append(origen[columna])
-        columna += _numero(celda, f"{qn('w:tcPr')}/{qn('w:gridSpan')}", 1)
+            origen[columna] = texto
+        largo += len(SEPARADOR_CELDAS) + len(texto)
+        if largo > comun.TEXTO_BLOQUE_MAX:
+            raise LecturaFallida(CAUSA_ILEGIBLE)
+        textos.append(texto)
+        columna += _numero(celda, f"{qn('w:tcPr')}/{qn('w:gridSpan')}", minimo=1, defecto=1)
     return textos
 
 
