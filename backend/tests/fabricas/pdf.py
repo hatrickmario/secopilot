@@ -7,6 +7,9 @@ Un `texto` con saltos de línea se dibuja en varias líneas, una bajo otra.
 
 `tabla` se dibuja con bordes en la primera página con texto; `paginas_sin_texto` son páginas (desde 1) que solo llevan
 una imagen PNG de texto rasterizado con Pillow, sin objetos de texto (hay que leerlas con OCR).
+
+`paginas_degradadas` son páginas (desde 1) que se leen mal (FR-05): en vez de `texto` llevan el literal `(cid:N)` en la
+mayoría de sus palabras, como un PDF con una fuente sin mapa de caracteres, y la línea legible `LINEA_DEGRADADA`.
 """
 
 from collections.abc import Sequence
@@ -21,6 +24,9 @@ from reportlab.pdfgen.canvas import Canvas
 
 PREFIJO = "SINT-"
 TEXTO_POR_DEFECTO = "SINT pliego de condiciones sintetico"
+LINEA_DEGRADADA = "SINT El proponente debe aportar el certificado escaneado de antecedentes."
+# Con el pie «Pagina N de M»: 16 palabras legibles de 19, una calidad de 0,842 (entre 0,80 y 0,90).
+TEXTO_CALIDAD_MEDIA = "SINT El proponente debe aportar la oferta firmada por el representante legal xz qk zzt"
 ANCHO_COLUMNA = 130
 ALTO_FILA = 24
 TOPE_TABLA = 150  # distancia desde arriba de la página al borde superior de la tabla, bajo las dos líneas de texto
@@ -72,12 +78,19 @@ def _dibujar_tabla(lienzo: Canvas, tabla: Sequence[Sequence[str]], alto_pagina: 
             lienzo.drawString(izquierda + j * ANCHO_COLUMNA + 6, arriba - i * ALTO_FILA - 16, celda)
 
 
+def _lineas_degradadas() -> list[str]:
+    """Cuatro líneas de ocho `(cid:N)` y, en medio, la legible: los glifos son el 70 % de las palabras de la página."""
+    glifos = [" ".join(f"(cid:{8 * fila + i + 1})" for i in range(8)) for fila in range(4)]
+    return [*glifos[:2], LINEA_DEGRADADA, *glifos[2:]]
+
+
 def pliego_sint(
     paginas: int = 1,
     texto: str | None = None,
     *,
     tabla: Sequence[Sequence[str]] | None = None,
     paginas_sin_texto: Sequence[int] = (),
+    paginas_degradadas: Sequence[int] = (),
 ) -> bytes:
     """Un PDF de `paginas` páginas (al menos una) con `texto` (o el de por defecto) y el número de cada página.
 
@@ -89,7 +102,10 @@ def pliego_sint(
     sin_texto = set(paginas_sin_texto)
     if any(n < 1 or n > paginas for n in sin_texto):
         raise ValueError("una página sin texto cae fuera del documento")
-    con_texto = [n for n in range(1, paginas + 1) if n not in sin_texto]
+    degradadas = set(paginas_degradadas)
+    if any(n < 1 or n > paginas or n in sin_texto for n in degradadas):
+        raise ValueError("una página degradada cae fuera del documento o no tiene texto")
+    con_texto = [n for n in range(1, paginas + 1) if n not in sin_texto | degradadas]
     if tabla and not con_texto:
         raise ValueError("la tabla necesita una página con texto")
     pagina_de_tabla = con_texto[0] if tabla else None
@@ -105,7 +121,7 @@ def pliego_sint(
             )
         else:
             lienzo.setFont("Helvetica", 12)
-            lineas = contenido.split("\n")
+            lineas = _lineas_degradadas() if numero in degradadas else contenido.split("\n")
             for i, linea in enumerate(lineas):
                 lienzo.drawString(72, alto - 72 - 24 * i, linea)
             lienzo.drawString(72, alto - 72 - 24 * len(lineas), f"Pagina {numero} de {paginas}")
