@@ -859,3 +859,61 @@ def test_una_marca_no_cambia_el_orden_de_una_pagina_de_texto_girado_con_tabla() 
     (marcada,) = leer_pdf(_pdf(con_marca)).paginas
     assert marcada.bloques[: len(limpia.bloques)] == limpia.bloques
     assert [b.tipo for b in marcada.bloques[len(limpia.bloques) :]] == ["marca_agua"]
+
+
+def test_una_pagina_con_texto_y_marca_no_requiere_ocr() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.drawString(72, 700, "SINT linea")
+        _en_diagonal(lienzo, "SINT marca", 150, 250)
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+    assert not pagina.requiere_ocr
+    assert [b.tipo for b in pagina.bloques] == ["texto", "marca_agua"]
+
+
+@pytest.mark.parametrize("giro", [90, 180, 270])
+def test_en_una_pagina_con_rotate_la_marca_no_cambia_los_demas_bloques_y_queda_dentro(giro: int) -> None:
+    def sin_marca(lienzo: Canvas) -> None:
+        lienzo.setPageRotation(giro)
+        _matriz(lienzo, arriba=450)
+        lienzo.drawString(72, 100, "SINT pie")
+
+    def con_marca(lienzo: Canvas) -> None:
+        sin_marca(lienzo)
+        _en_diagonal(lienzo, "SINT marca", 200, 250)
+
+    (limpia,) = leer_pdf(_pdf(sin_marca)).paginas
+    (marcada,) = leer_pdf(_pdf(con_marca)).paginas
+
+    assert limpia.bloques
+    assert [b for b in marcada.bloques if b.tipo != "marca_agua"] == limpia.bloques
+    (marca,) = [b for b in marcada.bloques if b.tipo == "marca_agua"]
+    ancho, alto = LETTER  # reportlab ya compensa /Rotate en la MediaBox: la página vista es siempre carta vertical
+    assert 0 <= marca.caja.x0 < marca.caja.x1 <= ancho
+    assert 0 <= marca.caja.y0 < marca.caja.y1 <= alto
+
+
+@pytest.mark.parametrize(("separacion", "esperadas"), [(2, ["SINT marca"]), (4, ["SINT", "marca"])])
+def test_dos_lineas_de_base_paralelas_se_agrupan_solo_si_distan_hasta_3_pt(
+    separacion: float, esperadas: list[str]
+) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.translate(150, 250)
+        lienzo.rotate(45)
+        lienzo.setFont("Helvetica", 36)
+        lienzo.drawString(0, 0, "SINT")
+        lienzo.drawString(stringWidth("SINT  ", "Helvetica", 36), separacion, "marca")
+
+    assert sorted(_marcas(_pdf(dibujar))) == esperadas
+
+
+@pytest.mark.parametrize(("hueco", "esperada"), [(0.45, "AB"), (0.55, "A B")])  # en anchuras de la letra anterior
+def test_en_una_marca_hay_un_espacio_solo_si_el_hueco_supera_media_anchura(hueco: float, esperada: str) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.translate(150, 250)
+        lienzo.rotate(45)
+        lienzo.setFont("Helvetica", 36)
+        lienzo.drawString(0, 0, "A")
+        lienzo.drawString(stringWidth("A", "Helvetica", 36) * (1 + hueco), 0, "B")
+
+    assert _marcas(_pdf(dibujar)) == [esperada]
