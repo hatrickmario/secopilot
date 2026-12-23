@@ -139,3 +139,15 @@ def test_el_pliego_de_s1_lleva_cada_texto_en_su_pagina() -> None:
     assert normalizar(fabrica.REQUISITO_EXPERIENCIA_S1_11) in paginas[1]
     assert normalizar(fabrica.MENCION_NO_EXIGIDA) in paginas[1]
     assert paginas[2] == normalizar(fabrica.REQUISITO_SEMBRADO_S1_07)
+
+
+def test_la_marca_de_agua_y_la_inclinacion_cambian_el_pdf_y_sin_ellas_no() -> None:
+    base = pliego_sint(1, "SINT texto")
+    assert pliego_sint(1, "SINT texto", marca_agua=None, inclinacion_texto=0.0) == base
+    assert pliego_sint(1, "SINT texto", marca_agua="SINT-COPIA") != base
+    assert pliego_sint(1, "SINT texto", inclinacion_texto=2.0) != base
+
+
+def test_la_marca_de_agua_necesita_una_pagina_con_texto() -> None:
+    with pytest.raises(ValueError, match="marca"):
+        pliego_sint(1, paginas_sin_texto=[1], marca_agua="SINT-COPIA")

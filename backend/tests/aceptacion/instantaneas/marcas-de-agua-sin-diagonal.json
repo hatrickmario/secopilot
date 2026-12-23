@@ -1,0 +1,210 @@
+{
+  "pliego_s1": [
+    {
+      "pagina": 1,
+      "orden": 0,
+      "tipo": "texto",
+      "texto": "El proponente debe aportar el certificado de existencia y representación legal,",
+      "caja": [
+        72.0,
+        62.48400000000004,
+        486.20400000000035,
+        74.48400000000004
+      ]
+    },
+    {
+      "pagina": 1,
+      "orden": 1,
+      "tipo": "texto",
+      "texto": "en el que conste que su objeto social le permite ejecutar el objeto del contrato",
+      "caja": [
+        72.0,
+        80.48400000000004,
+        486.21600000000035,
+        92.48400000000004
+      ]
+    },
+    {
+      "pagina": 1,
+      "orden": 2,
+      "tipo": "texto",
+      "texto": "y que la duración de la sociedad no es inferior al plazo del contrato y un año",
+      "caja": [
+        72.0,
+        98.48400000000004,
+        476.8800000000004,
+        110.48400000000004
+      ]
+    },
+    {
+      "pagina": 1,
+      "orden": 3,
+      "tipo": "texto",
+      "texto": "más.",
+      "caja": [
+        72.0,
+        116.48400000000004,
+        98.004,
+        128.48400000000004
+      ]
+    },
+    {
+      "pagina": 1,
+      "orden": 4,
+      "tipo": "texto",
+      "texto": "La entidad SINT atiende a la ciudadanía en su sede principal y publica en su",
+      "caja": [
+        72.0,
+        152.48400000000004,
+        479.5560000000004,
+        164.48400000000004
+      ]
+    },
+    {
+      "pagina": 1,
+      "orden": 5,
+      "tipo": "texto",
+      "texto": "página web los informes de gestión de cada vigencia.",
+      "caja": [
+        72.0,
+        170.48400000000004,
+        356.80800000000005,
+        182.48400000000004
+      ]
+    },
+    {
+      "pagina": 2,
+      "orden": 0,
+      "tipo": "texto",
+      "texto": "El proponente debe acreditar experiencia con máximo tres (3) contratos",
+      "caja": [
+        72.0,
+        62.48400000000004,
+        453.49200000000013,
+        74.48400000000004
+      ]
+    },
+    {
+      "pagina": 2,
+      "orden": 1,
+      "tipo": "texto",
+      "texto": "terminados cuyo objeto esté relacionado con el desarrollo o el mantenimiento de",
+      "caja": [
+        72.0,
+        80.48400000000004,
+        500.1960000000003,
+        92.48400000000004
+      ]
+    },
+    {
+      "pagina": 2,
+      "orden": 2,
+      "tipo": "texto",
+      "texto": "software.",
+      "caja": [
+        72.0,
+        98.48400000000004,
+        120.68400000000001,
+        110.48400000000004
+      ]
+    },
+    {
+      "pagina": 2,
+      "orden": 3,
+      "tipo": "texto",
+      "texto": "La entidad podrá solicitar al adjudicatario una póliza de cumplimiento.",
+      "caja": [
+        72.0,
+        134.48400000000004,
+        442.16400000000016,
+        146.48400000000004
+      ]
+    },
+    {
+      "pagina": 3,
+      "orden": 0,
+      "tipo": "texto",
+      "texto": "El proponente debe presentar la constancia de visita técnica al sitio de la",
+      "caja": [
+        72.0,
+        62.48400000000004,
+        459.52800000000025,
+        74.48400000000004
+      ]
+    },
+    {
+      "pagina": 3,
+      "orden": 1,
+      "tipo": "texto",
+      "texto": "obra.",
+      "caja": [
+        72.0,
+        80.48400000000004,
+        99.348,
+        92.48400000000004
+      ]
+    }
+  ],
+  "tabla": [
+    {
+      "pagina": 1,
+      "orden": 0,
+      "tipo": "texto",
+      "texto": "SINT texto de la lectura",
+      "caja": [
+        72.0,
+        62.48400000000004,
+        197.38799999999998,
+        74.48400000000004
+      ]
+    },
+    {
+      "pagina": 1,
+      "orden": 1,
+      "tipo": "texto",
+      "texto": "Pagina 1 de 1",
+      "caja": [
+        72.0,
+        86.48400000000004,
+        146.052,
+        98.48400000000004
+      ]
+    },
+    {
+      "pagina": 1,
+      "orden": 2,
+      "tipo": "fila_tabla",
+      "texto": "SINT-celda-a1 | SINT-celda-b1 | SINT-celda-c1",
+      "caja": [
+        72.0,
+        150.0,
+        462.0,
+        174.0
+      ]
+    },
+    {
+      "pagina": 1,
+      "orden": 3,
+      "tipo": "fila_tabla",
+      "texto": "SINT-celda-a2 | SINT-celda-b2 | SINT-celda-c2",
+      "caja": [
+        72.0,
+        174.0,
+        462.0,
+        198.0
+      ]
+    },
+    {
+      "pagina": 1,
+      "orden": 4,
+      "tipo": "fila_tabla",
+      "texto": "SINT-celda-a3 | SINT-celda-b3 | SINT-celda-c3",
+      "caja": [
+        72.0,
+        198.0,
+        462.0,
+        222.0
+      ]
+    }
+  ]
+}

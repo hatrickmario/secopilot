@@ -37,7 +37,8 @@ class Documento(BaseModel):
     paginas: int | None = Field(default=None, description="Páginas del PDF; `null` mientras no se ha leído.")
     paginas_requieren_ocr: list[int] | None = Field(
         default=None,
-        description="Números de página (desde 1) sin texto, que necesitan OCR y no tienen bloques; `null` sin leer.",
+        description="Números de página (desde 1) sin texto, que necesitan OCR; `null` sin leer. Sus únicos bloques "
+        "posibles son los de tipo `marca_agua`.",
     )
     fragmentos: int | None = Field(
         default=None,
@@ -127,12 +128,14 @@ class ListaDocumentos(BaseModel):
 
 
 class Bloque(BaseModel):
-    """Un fragmento de una página con su localizador: una línea de texto o una fila de tabla."""
+    """Un fragmento de una página con su localizador: una línea de texto, una fila de tabla o una marca de agua."""
 
     id: UUID
     documento_id: UUID
     pagina: int = Field(description="Número de página, desde 1.")
-    orden: int = Field(description="Posición en la página, de arriba abajo y de izquierda a derecha, desde 0.")
+    orden: int = Field(
+        description="Posición en la página, desde 0: de arriba abajo y de izquierda a derecha, y después las marcas de agua."
+    )
     tipo: TipoBloque
     texto: str = Field(description="Las celdas de una fila de tabla van unidas con ` | `.")
     caja: list[float] = Field(

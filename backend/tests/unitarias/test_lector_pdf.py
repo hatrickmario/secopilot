@@ -732,3 +732,188 @@ def test_un_texto_de_cabeza_no_espera_a_otro_que_esta_al_lado(x_abajo: float, x_
     textos = [b.texto for b in pagina.bloques]
     assert textos.index("SINT arriba") < textos.index("SINT cuerpo 5")
     assert textos.index("SINT abajo") > textos.index("SINT cuerpo 20")
+
+
+def _en_diagonal(lienzo: Canvas, texto: str, x: float, y: float, angulo: float = 45.0, cuerpo: float = 36.0) -> None:
+    lienzo.saveState()
+    lienzo.translate(x, y)
+    lienzo.rotate(angulo)
+    lienzo.setFont("Helvetica", cuerpo)
+    lienzo.drawString(0, 0, texto)
+    lienzo.restoreState()
+
+
+def _marcas(pdf: bytes) -> list[str]:
+    (pagina,) = leer_pdf(pdf).paginas
+    return [b.texto for b in pagina.bloques if b.tipo == "marca_agua"]
+
+
+@pytest.mark.parametrize(
+    ("angulo", "es_marca"),
+    [
+        (14, False),
+        (15, True),
+        (45, True),
+        (75, True),
+        (76, False),
+        (90, False),
+        (135, True),
+        (-45, True),
+        (-2, False),
+        (195, True),
+        (255, True),
+        (284, False),
+    ],
+)
+def test_es_diagonal_el_texto_entre_15_y_75_grados_de_cualquier_cuadrante(angulo: float, es_marca: bool) -> None:
+    pdf = _pdf(lambda lienzo: _en_diagonal(lienzo, "SINT marca", 300, 400, angulo))
+    assert _marcas(pdf) == (["SINT marca"] if es_marca else [])
+
+
+def test_una_marca_dibujada_letra_a_letra_es_un_solo_bloque_con_sus_espacios() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.translate(150, 250)
+        lienzo.rotate(45)
+        lienzo.setFont("Helvetica", 36)
+        for n, letra in reversed(list(enumerate("SINT  COPIA"))):  # el orden en el PDF no es el de escritura
+            if letra != " ":
+                lienzo.drawString(stringWidth("SINT  COPIA"[:n], "Helvetica", 36), 0, letra)
+
+    assert _marcas(_pdf(dibujar)) == ["SINT COPIA"]
+
+
+def test_una_marca_repetida_da_un_bloque_por_linea_de_base_de_arriba_abajo() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        _en_diagonal(lienzo, "SINT abajo", 250, 100)
+        _en_diagonal(lienzo, "SINT arriba", 100, 450)
+        _en_diagonal(lienzo, "SINT otro angulo", 100, 450, -45)
+
+    assert sorted(_marcas(_pdf(dibujar))) == ["SINT abajo", "SINT arriba", "SINT otro angulo"]
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+    assert [b.orden for b in pagina.bloques] == [0, 1, 2]
+    assert [b.caja.y0 for b in pagina.bloques] == sorted(b.caja.y0 for b in pagina.bloques)
+
+
+def test_la_caja_de_una_marca_envuelve_las_cuatro_esquinas_de_sus_letras() -> None:
+    pdf = _pdf(lambda lienzo: _en_diagonal(lienzo, "M", 300, 400, 45, 100))
+    (pagina,) = leer_pdf(pdf).paginas
+    (marca,) = pagina.bloques
+    # El cuadro de la letra (ancho 83,3 y alto 100) girado 45 grados mide (83,3 + 100) / raíz de 2 por cada lado.
+    lado = (83.3 + 100) / 2**0.5
+    assert marca.caja.x1 - marca.caja.x0 == pytest.approx(lado, abs=1)
+    assert marca.caja.y1 - marca.caja.y0 == pytest.approx(lado, abs=1)
+
+
+@pytest.mark.parametrize("giro", [90, 180, 270])
+def test_en_una_pagina_con_rotate_cuenta_el_angulo_con_que_se_ve(giro: int) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setPageRotation(giro)
+        lienzo.setFont("Helvetica", 12)
+        lienzo.drawString(100, 100, "SINT linea")
+        _en_diagonal(lienzo, "SINT marca", 300, 300)
+
+    assert _marcas(_pdf(dibujar)) == ["SINT marca"]
+
+
+def test_una_marca_reflejada_se_separa_en_el_orden_en_que_avanza() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.translate(450, 250)
+        lienzo.scale(-1, 1)
+        _en_diagonal(lienzo, "SINT marca", 0, 0)
+
+    assert _marcas(_pdf(dibujar)) == ["SINT marca"]
+
+
+def test_un_cuerpo_negativo_no_invierte_la_marca() -> None:
+    pdf = _pdf(lambda lienzo: _en_diagonal(lienzo, "SINT marca", 450, 550, 45, -36))
+    assert _marcas(pdf) == ["SINT marca"]
+
+
+def test_una_pagina_con_solo_marca_requiere_ocr_y_conserva_la_marca() -> None:
+    (pagina,) = leer_pdf(_pdf(lambda lienzo: _en_diagonal(lienzo, "SINT marca", 150, 250))).paginas
+    assert pagina.requiere_ocr
+    assert [(b.tipo, b.texto, b.orden) for b in pagina.bloques] == [("marca_agua", "SINT marca", 0)]
+
+
+def test_los_espacios_en_diagonal_no_dan_un_bloque_de_marca() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.drawString(100, 100, "SINT linea")
+        _en_diagonal(lienzo, "   ", 300, 300)
+
+    assert _marcas(_pdf(dibujar)) == []
+
+
+def test_una_marca_no_cambia_el_orden_de_una_pagina_de_texto_girado_con_tabla() -> None:
+    def con_marca(lienzo: Canvas) -> None:
+        lienzo.translate(ANCHO, 0)
+        lienzo.rotate(90)
+        _matriz(lienzo, arriba=450)
+        _en_diagonal(lienzo, "SINT marca " * 3, 100, 100)
+
+    def sin_marca(lienzo: Canvas) -> None:
+        lienzo.translate(ANCHO, 0)
+        lienzo.rotate(90)
+        _matriz(lienzo, arriba=450)
+
+    (limpia,) = leer_pdf(_pdf(sin_marca)).paginas
+    (marcada,) = leer_pdf(_pdf(con_marca)).paginas
+    assert marcada.bloques[: len(limpia.bloques)] == limpia.bloques
+    assert [b.tipo for b in marcada.bloques[len(limpia.bloques) :]] == ["marca_agua"]
+
+
+def test_una_pagina_con_texto_y_marca_no_requiere_ocr() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.drawString(72, 700, "SINT linea")
+        _en_diagonal(lienzo, "SINT marca", 150, 250)
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).paginas
+    assert not pagina.requiere_ocr
+    assert [b.tipo for b in pagina.bloques] == ["texto", "marca_agua"]
+
+
+@pytest.mark.parametrize("giro", [90, 180, 270])
+def test_en_una_pagina_con_rotate_la_marca_no_cambia_los_demas_bloques_y_queda_dentro(giro: int) -> None:
+    def sin_marca(lienzo: Canvas) -> None:
+        lienzo.setPageRotation(giro)
+        _matriz(lienzo, arriba=450)
+        lienzo.drawString(72, 100, "SINT pie")
+
+    def con_marca(lienzo: Canvas) -> None:
+        sin_marca(lienzo)
+        _en_diagonal(lienzo, "SINT marca", 200, 250)
+
+    (limpia,) = leer_pdf(_pdf(sin_marca)).paginas
+    (marcada,) = leer_pdf(_pdf(con_marca)).paginas
+
+    assert limpia.bloques
+    assert [b for b in marcada.bloques if b.tipo != "marca_agua"] == limpia.bloques
+    (marca,) = [b for b in marcada.bloques if b.tipo == "marca_agua"]
+    ancho, alto = LETTER  # reportlab ya compensa /Rotate en la MediaBox: la página vista es siempre carta vertical
+    assert 0 <= marca.caja.x0 < marca.caja.x1 <= ancho
+    assert 0 <= marca.caja.y0 < marca.caja.y1 <= alto
+
+
+@pytest.mark.parametrize(("separacion", "esperadas"), [(2, ["SINT marca"]), (4, ["SINT", "marca"])])
+def test_dos_lineas_de_base_paralelas_se_agrupan_solo_si_distan_hasta_3_pt(
+    separacion: float, esperadas: list[str]
+) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.translate(150, 250)
+        lienzo.rotate(45)
+        lienzo.setFont("Helvetica", 36)
+        lienzo.drawString(0, 0, "SINT")
+        lienzo.drawString(stringWidth("SINT  ", "Helvetica", 36), separacion, "marca")
+
+    assert sorted(_marcas(_pdf(dibujar))) == esperadas
+
+
+@pytest.mark.parametrize(("hueco", "esperada"), [(0.45, "AB"), (0.55, "A B")])  # en anchuras de la letra anterior
+def test_en_una_marca_hay_un_espacio_solo_si_el_hueco_supera_media_anchura(hueco: float, esperada: str) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.translate(150, 250)
+        lienzo.rotate(45)
+        lienzo.setFont("Helvetica", 36)
+        lienzo.drawString(0, 0, "A")
+        lienzo.drawString(stringWidth("A", "Helvetica", 36) * (1 + hueco), 0, "B")
+
+    assert _marcas(_pdf(dibujar)) == [esperada]

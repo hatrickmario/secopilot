@@ -3,6 +3,12 @@
 Fuera de una tabla un bloque es una línea de texto (palabras agrupadas por `top` con tolerancia de 3 pt); dentro de una
 tabla con bordes, una fila (celdas unidas con ` | `). Los bloques de una página van mezclados, de arriba abajo y, a
 igualdad de `top`, de izquierda a derecha. Una página sin ningún carácter imprimible `requiere_ocr` y no tiene bloques.
+
+El texto en diagonal (una marca de agua: entre 15 y 75 grados respecto a la horizontal o la vertical) se aparta antes de
+leer lo demás, así que sus letras no entran en líneas ni en celdas ni cuentan para saber si la página tiene texto. Sale en
+bloques `marca_agua`, uno por línea de base, después de todos los de la página. Una página con solo marcas `requiere_ocr`
+y conserva esos bloques.
+
 Las cajas están en puntos PDF con el origen arriba a la izquierda: `y0` es el `top` y `y1` el `bottom`.
 
 El texto girado se lee como se vería al girar la hoja: cada párrafo va entero donde empieza, en su orden de lectura, y no
@@ -15,6 +21,7 @@ from collections import Counter
 from dataclasses import dataclass
 from io import BytesIO
 from itertools import pairwise
+from math import atan2, cos, degrees, hypot, radians
 from typing import Any, Literal
 
 import pdfplumber
@@ -28,6 +35,12 @@ TOLERANCIA_LINEA_PT = 3.0
 SEPARACION_MAXIMA_LINEAS = 1.5  # en alturas de línea; con más hueco es otro párrafo
 SEPARACION_MAXIMA_PALABRAS = 5.0  # en alturas de línea y solo en texto girado; con más hueco es otro rótulo
 SEPARADOR_CELDAS = " | "
+# Grados respecto a la horizontal o la vertical, extremos incluidos (marcas-de-agua, respuesta 1).
+DIAGONAL_DESDE = 15.0
+DIAGONAL_HASTA = 75.0
+# Dos caracteres en diagonal son de la misma línea de base si avanzan casi igual y distan poco en perpendicular.
+COSENO_MISMA_DIRECCION = cos(radians(1))
+DISTANCIA_LINEA_BASE_PT = 3.0
 # ADR-005 §21 y respuesta 3 de `leer-pdf`: solo tablas con bordes; las demás salen como líneas de texto.
 AJUSTES_TABLA: dict[str, Any] = {
     "vertical_strategy": "lines",
@@ -39,7 +52,7 @@ AJUSTES_TABLA: dict[str, Any] = {
 CAUSA_ILEGIBLE = "lectura:pdf_ilegible"
 CAUSA_CIFRADO = "lectura:pdf_cifrado"
 
-TipoBloque = Literal["texto", "fila_tabla"]
+TipoBloque = Literal["texto", "fila_tabla", "marca_agua"]
 
 
 class LecturaFallida(Exception):
@@ -88,10 +101,6 @@ def _normalizar(texto: str | None) -> str:
     return " ".join((texto or "").split())
 
 
-def _tiene_texto(pagina: Any) -> bool:
-    return any(_imprimible(c) for c in pagina.chars)
-
-
 def _imprimible(caracter: dict[str, Any]) -> bool:
     return bool(caracter["text"].strip()) and caracter["text"].isprintable()
 
@@ -104,6 +113,69 @@ def _giro(caracter: dict[str, Any]) -> int:
     if abs(b) > abs(a):
         return 90 if b > 0 else 270
     return 0 if a >= 0 else 180
+
+
+def _es_diagonal(caracter: dict[str, Any]) -> bool:
+    """Si avanza en diagonal en la página tal como se ve (`matrix` ya incluye `/Rotate`)."""
+    a, b = caracter["matrix"][:2]
+    # El redondeo absorbe el error de la matriz: un texto a 15 grados exactos puede llegar como 14,99999.
+    return DIAGONAL_DESDE <= round(degrees(atan2(b, a)) % 90, 2) <= DIAGONAL_HASTA
+
+
+def _avance(caracter: dict[str, Any]) -> tuple[float, float]:
+    """El vector unitario hacia el que se escribe, con la `y` hacia arriba."""
+    a, b = caracter["matrix"][:2]
+    largo = hypot(a, b) if caracter["adv"] >= 0 else -hypot(a, b)
+    return a / largo, b / largo
+
+
+def _en_linea_base(caracter: dict[str, Any], primero: dict[str, Any]) -> bool:
+    (ux, uy), (vx, vy) = _avance(primero), _avance(caracter)
+    dx = caracter["matrix"][4] - primero["matrix"][4]
+    dy = caracter["matrix"][5] - primero["matrix"][5]
+    return ux * vx + uy * vy >= COSENO_MISMA_DIRECCION and abs(ux * dy - uy * dx) <= DISTANCIA_LINEA_BASE_PT
+
+
+def _texto_en_diagonal(linea: list[dict[str, Any]]) -> str:
+    """Los caracteres en el orden de escritura, con un espacio donde el hueco supera media anchura del anterior."""
+    ux, uy = _avance(linea[0])
+    partes: list[str] = []
+    fin: float | None = None
+    media_anchura = 0.0
+    for inicio, caracter in sorted(
+        ((ux * c["matrix"][4] + uy * c["matrix"][5], c) for c in linea), key=lambda par: par[0]
+    ):
+        if fin is not None and inicio - fin > media_anchura:
+            partes.append(" ")
+        partes.append(caracter["text"] if caracter["text"].isprintable() else " ")
+        ancho = abs(caracter["adv"]) * hypot(*caracter["matrix"][:2])
+        fin, media_anchura = inicio + ancho, ancho / 2
+    return _normalizar("".join(partes))
+
+
+def _marcas_de_agua(caracteres: list[dict[str, Any]]) -> list[Encontrado]:
+    """Un bloque por cada línea de base de los caracteres en diagonal, de arriba abajo."""
+    lineas: list[list[dict[str, Any]]] = []
+    for caracter in caracteres:
+        for linea in lineas:
+            if _en_linea_base(caracter, linea[0]):
+                linea.append(caracter)
+                break
+        else:
+            lineas.append([caracter])
+    resultado: list[Encontrado] = []
+    for linea in lineas:
+        visibles = [c for c in linea if _imprimible(c)]
+        if not visibles:
+            continue
+        caja = Caja(
+            min(c["x0"] for c in visibles),
+            min(c["top"] for c in visibles),
+            max(c["x1"] for c in visibles),
+            max(c["bottom"] for c in visibles),
+        )
+        resultado.append((_texto_en_diagonal(linea), caja, "marca_agua"))
+    return sorted(resultado, key=_posicion)
 
 
 def _girar_caja(caja: Caja, giro: int) -> Caja:
@@ -276,18 +348,27 @@ def _filas_de_tabla(vistas: list[_Vista], tablas: list[Any]) -> list[Encontrado]
     return resultado
 
 
-def _leer_pagina(pagina: Any) -> Pagina:
-    numero = int(pagina.page_number)
-    if not _tiene_texto(pagina):
-        return Pagina(numero, True, [])
-    giros = [giro for giro, _ in Counter(_giro(c) for c in pagina.chars if _imprimible(c)).most_common()]
-    vistas = [_Vista([_girar_caracter(c, giro) for c in pagina.chars if _giro(c) == giro], giro) for giro in giros]
+def _encontrados(pagina: Any, caracteres: list[dict[str, Any]]) -> list[Encontrado]:
+    """Las líneas y filas de tabla que forman `caracteres`, que no incluyen los que van en diagonal."""
+    giros = [giro for giro, _ in Counter(_giro(c) for c in caracteres if _imprimible(c)).most_common()]
+    vistas = [_Vista([_girar_caracter(c, giro) for c in caracteres if _giro(c) == giro], giro) for giro in giros]
     tablas = pagina.find_tables(AJUSTES_TABLA)
     textos = [(vista, _bloques_de_texto(vista, tablas)) for vista in vistas]
     derechos = [b for vista, bloques in textos if vista.giro == 0 for b in bloques] + _filas_de_tabla(vistas, tablas)
-    encontrados = _ordenar(derechos, [(vista, bloques) for vista, bloques in textos if vista.giro != 0])
+    return _ordenar(derechos, [(vista, bloques) for vista, bloques in textos if vista.giro != 0])
+
+
+def _leer_pagina(pagina: Any) -> Pagina:
+    numero = int(pagina.page_number)
+    rectos: list[dict[str, Any]] = []
+    diagonales: list[dict[str, Any]] = []
+    for caracter in pagina.chars:
+        (diagonales if _es_diagonal(caracter) else rectos).append(caracter)
+    requiere_ocr = not any(_imprimible(c) for c in rectos)
+    encontrados = [] if requiere_ocr else _encontrados(pagina, rectos)
+    encontrados += _marcas_de_agua(diagonales)
     bloques = [Bloque(texto, numero, caja, tipo, orden) for orden, (texto, caja, tipo) in enumerate(encontrados)]
-    return Pagina(numero, False, bloques)
+    return Pagina(numero, requiere_ocr, bloques)
 
 
 def leer_pdf(contenido: bytes) -> LecturaPdf:
