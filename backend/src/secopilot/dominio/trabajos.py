@@ -28,6 +28,16 @@ class Etapa(StrEnum):
     resumen = "resumen"
 
 
+class Cierre(StrEnum):
+    """Lo que hizo `AlmacenTrabajos.cerrar`."""
+
+    escrito = "escrito"
+    # La licitación se publicó: el trabajo queda `hecho` sin escribir requisitos ni encolar nada (EBI-141).
+    descartado = "descartado"
+    # El token ya no es el del trabajo (se reencoló): no se escribió nada.
+    perdido = "perdido"
+
+
 class EstadoTrabajo(StrEnum):
     """Estado de un trabajo."""
 
@@ -205,3 +215,7 @@ def causa_indexacion_fallida(trabajos: Iterable[Trabajo]) -> str | None:
     if causa is None or causa.startswith(CAUSA_INDEXACION_PREFIJO):
         return causa
     return f"{CAUSA_INDEXACION_PREFIJO}{causa}"
+
+
+# Etapas cuyo cierre escribe en los requisitos de la licitación: en una publicada no escriben.
+ETAPAS_DE_REQUISITOS = (Etapa.extraccion, Etapa.validacion)

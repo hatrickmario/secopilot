@@ -20,6 +20,7 @@ from secopilot.dominio.licitaciones import (
     en_utc,
     normalizar_decimal,
 )
+from secopilot.dominio.publicacion import ResultadoPublicar
 from secopilot.dominio.trabajos import TipoPropietario
 from secopilot.persistencia.base import HORA, Base
 
@@ -56,6 +57,7 @@ class LicitacionFila(Base):
     creada_en: Mapped[datetime] = mapped_column(HORA)
     publicada_en: Mapped[datetime | None] = mapped_column(HORA)
     version_extraccion: Mapped[int] = mapped_column(Integer, server_default="1")
+    version_cambios: Mapped[int] = mapped_column(Integer, server_default="0")
 
 
 def _a_utc_sin_zona(momento: datetime | None) -> datetime | None:
@@ -91,6 +93,7 @@ def a_licitacion(fila: LicitacionFila) -> Licitacion:
         creada_en=creada,
         publicada_en=_de_utc_sin_zona(fila.publicada_en),
         version_extraccion=fila.version_extraccion,
+        version_cambios=fila.version_cambios,
     )
 
 
@@ -114,6 +117,7 @@ def a_fila(licitacion: Licitacion, owner_id: OwnerId) -> LicitacionFila:
         creada_en=_a_utc_sin_zona(licitacion.creada_en),
         publicada_en=_a_utc_sin_zona(licitacion.publicada_en),
         version_extraccion=licitacion.version_extraccion,
+        version_cambios=licitacion.version_cambios,
     )
 
 
@@ -152,8 +156,8 @@ class LicitacionRepositorio:
             filas = sesion.execute(consulta.order_by(LicitacionFila.creada_en, LicitacionFila.id)).scalars()
             return [a_licitacion(fila) for fila in filas]
 
-    def publicar(self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime) -> bool:
-        """Pasa el borrador a `publicada`; `False` si no es un borrador de ese propietario."""
+    def anotar_cambio(self, licitacion_id: UUID, *, owner_id: OwnerId) -> bool:
+        """Sube `version_cambios`; `False` si no es un borrador de ese propietario."""
         with self._fabrica.begin() as sesion:
             resultado = sesion.execute(
                 update(LicitacionFila)
@@ -162,9 +166,31 @@ class LicitacionRepositorio:
                     LicitacionFila.owner_id == owner_id,
                     LicitacionFila.estado == EstadoLicitacion.borrador.value,
                 )
-                .values(estado=EstadoLicitacion.publicada.value, publicada_en=_a_utc_sin_zona(publicada_en))
+                .values(version_cambios=LicitacionFila.version_cambios + 1)
             )
             return int(resultado.rowcount) == 1  # type: ignore[attr-defined]
+
+    def publicar(
+        self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime, version_cambios: int
+    ) -> ResultadoPublicar:
+        """Pasa el borrador a `publicada` si nadie escribió en él desde que se leyó `version_cambios`."""
+        propia = (LicitacionFila.id == licitacion_id, LicitacionFila.owner_id == owner_id)
+        with self._fabrica.begin() as sesion:
+            resultado = sesion.execute(
+                update(LicitacionFila)
+                .where(
+                    *propia,
+                    LicitacionFila.estado == EstadoLicitacion.borrador.value,
+                    LicitacionFila.version_cambios == version_cambios,
+                )
+                .values(estado=EstadoLicitacion.publicada.value, publicada_en=_a_utc_sin_zona(publicada_en))
+            )
+            if int(resultado.rowcount) == 1:  # type: ignore[attr-defined]
+                return ResultadoPublicar.publicada
+            estado = sesion.execute(select(LicitacionFila.estado).where(*propia)).scalar_one_or_none()
+            if estado == EstadoLicitacion.borrador.value:
+                return ResultadoPublicar.cambios_concurrentes
+            return ResultadoPublicar.no_es_borrador
 
     def _una(self, condicion: Any, owner_id: OwnerId, estado: EstadoLicitacion | None) -> Licitacion | None:
         consulta = select(LicitacionFila).where(condicion, LicitacionFila.owner_id == owner_id)
@@ -173,6 +199,26 @@ class LicitacionRepositorio:
         with self._fabrica() as sesion:
             fila = sesion.execute(consulta).scalars().first()
             return a_licitacion(fila) if fila is not None else None
+
+
+def bloquear_licitacion(sesion: Session, licitacion_id: UUID) -> EstadoLicitacion | None:
+    """El estado de la licitación con su fila bloqueada hasta el commit (`SELECT ... FOR UPDATE`), o `None`.
+
+    Quien además escriba en la cola o en documentos bloquea primero la licitación: ese orden evita interbloqueos.
+    """
+    estado = sesion.execute(
+        select(LicitacionFila.estado).where(LicitacionFila.id == licitacion_id).with_for_update()
+    ).scalar_one_or_none()
+    return EstadoLicitacion(estado) if estado is not None else None
+
+
+def subir_version_cambios(sesion: Session, licitacion_id: UUID) -> None:
+    """Anota un cambio dentro de la transacción que ya bloqueó la licitación."""
+    sesion.execute(
+        update(LicitacionFila)
+        .where(LicitacionFila.id == licitacion_id)
+        .values(version_cambios=LicitacionFila.version_cambios + 1)
+    )
 
 
 class _LecturaLicitaciones(Protocol):

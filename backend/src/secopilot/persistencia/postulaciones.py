@@ -50,8 +50,8 @@ class PostulacionFila(Base):
 class VinculoFila(Base):
     """Fila de `vinculos`: un documento de la empresa como evidencia de un requisito de la licitación.
 
-    `requisito_id` no es clave foránea: el requisito es de administración y el servicio comprueba que es de la
-    licitación. `orden` es la posición dentro de la petición que lo vinculó.
+    `requisito_id` es clave foránea `ON DELETE RESTRICT`: un requisito vinculado no se puede borrar (EBI-141). El
+    servicio comprueba que es de la licitación. `orden` es la posición dentro de la petición que lo vinculó.
     """
 
     __tablename__ = "vinculos"
@@ -61,6 +61,7 @@ class VinculoFila(Base):
         ),
         Index("ix_vinculos_propietario", "tipo_propietario", "owner_id"),
         Index("ix_vinculos_documento", "documento_id"),
+        Index("ix_vinculos_requisito", "requisito_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True), primary_key=True)
@@ -69,7 +70,9 @@ class VinculoFila(Base):
     postulacion_id: Mapped[UUID] = mapped_column(
         Uuid(native_uuid=True), ForeignKey("postulaciones.id", ondelete="CASCADE")
     )
-    requisito_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    requisito_id: Mapped[UUID] = mapped_column(
+        Uuid(native_uuid=True), ForeignKey("requisitos.id", name="fk_vinculos_requisito", ondelete="RESTRICT")
+    )
     documento_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True), ForeignKey("documentos.id"))
     orden: Mapped[int] = mapped_column(Integer)
     creado_en: Mapped[datetime] = mapped_column(HORA)

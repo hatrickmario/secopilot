@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from secopilot.contrato.huellas import huella_archivo, huella_prompts
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.ejecuciones import RegistroEjecucion
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
+from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 from secopilot.ia.modelo import FalloModelo, PeticionModelo, RespuestaModelo
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.ejecuciones import consultar_ejecucion, ultima_ejecucion_id
@@ -431,9 +431,9 @@ def test_dos_cierres_intercalados_dejan_la_ejecucion_terminada_con_todo_el_resum
     _encolar(contenedor)
     primero, segundo = _reclamar(contenedor), _reclamar(contenedor)
 
-    assert cola.cerrar(contenedor, segundo, EstadoTrabajo.hecho)
+    assert cola.cerrar(contenedor, segundo, EstadoTrabajo.hecho) is Cierre.escrito
     assert _registro(contenedor).fin is None  # el primero sigue en curso
-    assert cola.cerrar(contenedor, primero, EstadoTrabajo.hecho)
+    assert cola.cerrar(contenedor, primero, EstadoTrabajo.hecho) is Cierre.escrito
 
     registro = _registro(contenedor)
     ultimo = max(t.actualizado_en for t in contenedor.trabajos.listar_ambito_global(Ambito.licitacion, LICITACION))

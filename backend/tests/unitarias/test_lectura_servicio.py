@@ -9,7 +9,7 @@ from secopilot.dominio.bloques import ResultadoLectura, TipoBloque
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, Perfil
 from secopilot.dominio.documentos import clave_objeto
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
-from secopilot.dominio.trabajos import Ambito, EstadoDocumento, EstadoTrabajo, Etapa, Trabajo
+from secopilot.dominio.trabajos import Ambito, Cierre, EstadoDocumento, EstadoTrabajo, Etapa, Trabajo
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, adjuntar, listar_bloques, listar_documentos
 from secopilot.servicios.lectura import etapa_lectura
@@ -17,6 +17,7 @@ from secopilot.trabajos import cola
 from secopilot.trabajos.etapas import Contexto, registrar_etapa
 from secopilot.trabajos.worker import _ejecutar, drenar
 from tests.fabricas.pdf import pdf_cifrado, pdf_ilegible, pliego_sint
+from tests.unitarias.publicar import publicar_en_almacen
 
 AHORA = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
 
@@ -131,7 +132,7 @@ def test_el_resultado_de_un_worker_vencido_se_descarta_entero() -> None:
     assert estado is EstadoTrabajo.hecho
     assert resultado is not None  # el worker lento sí produjo bloques...
 
-    assert cola.cerrar(contenedor, trabajo, estado, causa, resultado) is False  # ...pero no se escriben
+    assert cola.cerrar(contenedor, trabajo, estado, causa, resultado) is Cierre.perdido  # ...pero no se escriben
     assert _bloques(contenedor, licitacion_id, documento_id) == ([], 0)
     assert contenedor.bloques.resumenes(licitacion_id, owner_id=OWNER_ADMINISTRACION) == {}
 
@@ -170,7 +171,7 @@ def test_una_empresa_solo_lee_los_bloques_de_licitaciones_publicadas() -> None:
     (en_borrador,) = _adjuntar(contenedor, borrador, ("SINT-a.pdf", pliego_sint()))
     (en_publicada,) = _adjuntar(contenedor, publicada, ("SINT-a.pdf", pliego_sint()))
     drenar(contenedor)
-    contenedor.licitaciones.publicar(publicada, owner_id=OWNER_ADMINISTRACION, publicada_en=AHORA)
+    publicar_en_almacen(contenedor, publicada, AHORA)
 
     assert listar_bloques(contenedor, Perfil.EMPRESA, borrador, en_borrador, limite=50) is None
     leidos = listar_bloques(contenedor, Perfil.EMPRESA, publicada, en_publicada, limite=50)

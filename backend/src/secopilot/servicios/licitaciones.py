@@ -16,16 +16,15 @@ from secopilot.dominio.licitaciones import (
     normalizar_codigo,
     url_de_fila,
 )
+from secopilot.dominio.licitaciones import (
+    LicitacionPublicada as LicitacionPublicada,
+)
 from secopilot.persistencia.secop import FuenteNoDisponible
 from secopilot.servicios.contenedor import Contenedor
 
 
 class LicitacionInexistente(Exception):
     """La licitación no existe, o no es de quien la pide."""
-
-
-class LicitacionPublicada(Exception):
-    """La licitación ya está publicada: es de solo lectura."""
 
 
 class ProcesoNoEncontrado(Exception):

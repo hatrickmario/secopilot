@@ -304,3 +304,13 @@ def test_las_extracciones_anteriores_nacen_sin_paginas_sin_extraer() -> None:
 
     assert re.search(r"ALTER TABLE extracciones ADD COLUMN paginas_sin_extraer \w+ NOT NULL DEFAULT '\[\]'", ddl)
     assert "DROP COLUMN paginas_sin_extraer" in _ddl("0014:0013", bajar=True)
+
+
+def test_la_publicacion_atomica_anade_la_version_y_la_clave_foranea_del_vinculo() -> None:
+    subir = _ddl("0014:0015")
+    bajar = _ddl("0015:0014", bajar=True)
+
+    assert re.search(r"ALTER TABLE licitaciones ADD COLUMN version_cambios INTEGER NOT NULL DEFAULT '0'", subir)
+    assert "FOREIGN KEY(requisito_id) REFERENCES requisitos (id) ON DELETE RESTRICT" in subir
+    assert subir.index("CREATE INDEX ix_vinculos_requisito") < subir.index("FOREIGN KEY(requisito_id)")
+    assert bajar.index("DROP FOREIGN KEY fk_vinculos_requisito") < bajar.index("DROP INDEX ix_vinculos_requisito")

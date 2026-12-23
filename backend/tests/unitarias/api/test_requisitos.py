@@ -14,6 +14,7 @@ from secopilot.servicios.documentos import ArchivoSubido, adjuntar
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pliego_sint
 from tests.rutas import RAIZ
+from tests.unitarias.publicar import publicar_en_almacen
 
 CSRF = {"X-Requested-With": "secopilot-web"}
 EMPRESA = "00000000-0000-4000-8000-0000000000aa"
@@ -57,9 +58,7 @@ def _montar(estado: EstadoLicitacion = EstadoLicitacion.publicada) -> tuple[Cont
         documentos.append(guardado.documento.id)
         drenar(contenedor)
     if estado is EstadoLicitacion.publicada:  # una publicada ya no admite documentos
-        assert contenedor.licitaciones.publicar(
-            licitacion.id, owner_id=OWNER_ADMINISTRACION, publicada_en=licitacion.creada_en
-        )
+        assert publicar_en_almacen(contenedor, licitacion.id, licitacion.creada_en)
     return contenedor, licitacion.id, documentos
 
 

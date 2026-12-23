@@ -7,10 +7,13 @@ from collections.abc import Callable, Collection
 from typing import TypeVar
 from uuid import UUID
 
+from opentelemetry.context import Context
+
 from secopilot.dominio.requisitos import ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
+    Cierre,
     EstadoTrabajo,
     Etapa,
     NuevoTrabajo,
@@ -84,13 +87,14 @@ def cerrar(
     estado: EstadoTrabajo,
     causa: str | None = None,
     resultado: ResultadoEtapa | None = None,
-) -> bool:
+) -> Cierre:
     """Cierra con el `token_reclamo` del trabajo. Si queda `hecho`, escribe su `resultado` y encola la etapa siguiente.
 
     Tras `extraccion` la unidad cambia: se encola una `validacion` por requisito extraído.
 
     El resultado, el estado y la etapa siguiente van en la misma transacción que comprueba el token (ADR-008 §3.7).
-    `False` si el trabajo se reencoló mientras tanto: el resultado se descarta entero.
+    `perdido` si el trabajo se reencoló mientras tanto: el resultado se descarta entero. `descartado` si la licitación ya
+    está publicada (EBI-141): deja el evento `secopilot.escritura_descartada`.
     """
     assert trabajo.token_reclamo is not None  # noqa: S101 - un trabajo reclamado siempre lo trae
     siguientes: list[NuevoTrabajo] = []
@@ -113,4 +117,19 @@ def cerrar(
                     traceparent=trabajo.traceparent,
                 )
             )
-    return contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, estado, causa, siguientes, resultado)
+    cierre = contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, estado, causa, siguientes, resultado)
+    if cierre is Cierre.descartado:
+        _avisar_descarte(contenedor, trabajo)
+    return cierre
+
+
+def _avisar_descarte(contenedor: Contenedor, trabajo: Trabajo) -> None:
+    """El span del trabajo ya terminó al cerrar: el evento va en uno propio, sin texto (ADR-009 §3.2)."""
+    atributos = {
+        "session.id": str(trabajo.ambito_id),
+        "secopilot.licitacion.id": str(trabajo.ambito_id),
+        "secopilot.trabajo.id": str(trabajo.id),
+        "secopilot.trabajo.etapa": trabajo.etapa.value,
+    }
+    with contenedor.tracer.start_as_current_span("cierre descartado", context=Context(), attributes=atributos) as span:
+        span.add_event("secopilot.escritura_descartada", {"secopilot.causa": "licitacion_publicada"})

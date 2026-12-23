@@ -18,6 +18,7 @@ from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pliego_sint
 from tests.integracion.test_extraccion_mariadb import LINEA, _contenedor, _salida
 from tests.integracion.test_lectura_mariadb import _adjuntar, _licitacion
+from tests.unitarias.publicar import publicar_en_almacen
 
 OTRA = "SINT El proponente debe aportar la oferta."
 TERCERA = "SINT El proponente debe aportar la garantia."
@@ -73,9 +74,7 @@ def test_resolver_y_publicar(fabrica_cola: sessionmaker[Session]) -> None:
         EstadoRevision.confirmado,
     }
     assert visibles[1] == 2
-    assert not contenedor.licitaciones.publicar(
-        licitacion_id, owner_id=OWNER_ADMINISTRACION, publicada_en=datetime(2026, 12, 16, tzinfo=UTC)
-    )
+    assert not publicar_en_almacen(contenedor, licitacion_id, datetime(2026, 12, 16, tzinfo=UTC))
 
 
 def test_decidir_es_todo_o_nada(fabrica_cola: sessionmaker[Session]) -> None:

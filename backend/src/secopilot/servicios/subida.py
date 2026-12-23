@@ -27,6 +27,7 @@ from secopilot.dominio.documentos import (
 )
 from secopilot.dominio.licitaciones import en_utc
 from secopilot.dominio.trabajos import Ambito, EstadoDocumento, Etapa, NuevoTrabajo, TipoPropietario
+from secopilot.servicios.borrador import escribir_en_borrador
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, DocumentoConEstado, RechazoArchivo, ResultadoAdjuntar
 from secopilot.servicios.ejecuciones import abrir_ejecucion
@@ -54,6 +55,19 @@ class DestinoLicitacion:
             huella_sha256=huella,
             tamano_bytes=tamano,
             creado_en=creado_en,
+        )
+
+    def escribir[T](
+        self, contenedor: Contenedor, owner_id: OwnerId, escribir: Callable[[], T], deshacer: Callable[[T], None]
+    ) -> T:
+        """La escritura de un archivo en el borrador: si la licitación se publicó, no queda nada (EBI-141)."""
+        return escribir_en_borrador(
+            contenedor,
+            self.licitacion_id,
+            owner_id=owner_id,
+            orden="escribir_antes",
+            escribir=escribir,
+            deshacer=deshacer,
         )
 
     def crear(self, contenedor: Contenedor, documento: Documento | DocumentoEmpresa, owner_id: OwnerId) -> None:
@@ -99,6 +113,12 @@ class DestinoRepositorio:
             id=uuid4(), nombre=nombre, huella_sha256=huella, tamano_bytes=tamano, creado_en=creado_en
         )
 
+    def escribir[T](
+        self, contenedor: Contenedor, owner_id: OwnerId, escribir: Callable[[], T], deshacer: Callable[[T], None]
+    ) -> T:
+        """El repositorio de una empresa no se publica: se escribe sin más."""
+        return escribir()
+
     def crear(self, contenedor: Contenedor, documento: Documento | DocumentoEmpresa, owner_id: OwnerId) -> None:
         assert isinstance(documento, DocumentoEmpresa)  # noqa: S101 - lo construye este destino
         contenedor.documentos_empresa.crear(documento, owner_id=owner_id)
@@ -143,13 +163,27 @@ def subir(
     guardados: list[DocumentoConEstado] = []
     rechazados: list[RechazoArchivo] = []
     for archivo in archivos:
-        resultado = guardar(contenedor, destino, archivo, owner_id=owner_id)
+        resultado = _guardar_en_destino(contenedor, destino, archivo, owner_id=owner_id)
         if isinstance(resultado, RechazoArchivo):
             rechazados.append(resultado)
             continue
         encolar_lectura(contenedor, destino, resultado, owner_id=owner_id)
         guardados.append(DocumentoConEstado(resultado.documento, EstadoDocumento.en_cola))
     return ResultadoAdjuntar(guardados, rechazados)
+
+
+def _guardar_en_destino(
+    contenedor: Contenedor, destino: DestinoSubida, archivo: ArchivoSubido, *, owner_id: OwnerId
+) -> DocumentoGuardado | RechazoArchivo:
+    """`guardar` como escritura del destino; lo que se guardó se deshace si el destino ya no admite cambios."""
+
+    def compensar(resultado: DocumentoGuardado | RechazoArchivo) -> None:
+        if isinstance(resultado, DocumentoGuardado):
+            deshacer(contenedor, destino, resultado, owner_id=owner_id)
+
+    return destino.escribir(
+        contenedor, owner_id, lambda: guardar(contenedor, destino, archivo, owner_id=owner_id), compensar
+    )
 
 
 def guardar(

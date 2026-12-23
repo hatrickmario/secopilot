@@ -16,13 +16,18 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
+from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.cumplimiento import OrigenResultado, ResultadoValoracion, valoracion_fallida
+from secopilot.dominio.fragmentos import ResultadoIndexacion
+from secopilot.dominio.licitaciones import EstadoLicitacion
 from secopilot.dominio.requisitos import ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoDeDocumento, ResultadoEtapa
 from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
+    ETAPAS_DE_REQUISITOS,
     Ambito,
+    Cierre,
     EstadoTrabajo,
     Etapa,
     NuevoTrabajo,
@@ -33,6 +38,7 @@ from secopilot.dominio.trabajos import (
 )
 from secopilot.persistencia.base import HORA, Base
 from secopilot.persistencia.bloques import escribir_resultado
+from secopilot.persistencia.licitaciones import bloquear_licitacion, subir_version_cambios
 from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
 from secopilot.persistencia.resultados import escribir_valoracion
 
@@ -263,13 +269,23 @@ class AlmacenTrabajosSql:
         causa: str | None = None,
         siguientes: Sequence[NuevoTrabajo] = (),
         resultado: ResultadoEtapa | None = None,
-    ) -> bool:
+    ) -> Cierre:
         """Cierra el trabajo, escribe su resultado y encola los siguientes en la misma transacción, si el token es suyo.
 
-        `False` si el trabajo se reencoló mientras tanto: no se escribe nada, tampoco el resultado.
+        `perdido` si el trabajo se reencoló mientras tanto: no se escribe nada, tampoco el resultado. `descartado` si es
+        una `extraccion` o `validacion` de una licitación ya publicada: queda `hecho` sin escribir en los requisitos.
         """
         ahora = self._ahora()
         with self._fabrica.begin() as sesion:
+            licitacion_id, cierre = None, Cierre.escrito
+            if estado is not EstadoTrabajo.pendiente and not isinstance(
+                resultado, ResultadoLectura | ResultadoIndexacion | ResultadoValoracion
+            ):
+                licitacion_id = self._licitacion_de_requisitos(sesion, trabajo_id)
+            # Se bloquea antes que el documento y el trabajo: mismo orden en todas las transacciones.
+            if licitacion_id is not None and bloquear_licitacion(sesion, licitacion_id) is EstadoLicitacion.publicada:
+                estado, causa, siguientes, resultado = EstadoTrabajo.hecho, None, (), None
+                licitacion_id, cierre = None, Cierre.descartado
             pendiente = resultado if estado is EstadoTrabajo.hecho else None
             if isinstance(pendiente, ResultadoDeDocumento) and not self._documento_vigente(sesion, pendiente):
                 # El documento se retiró mientras corría la etapa: escribir violaría la FK. Se cierra sin escribir nada.
@@ -284,7 +300,9 @@ class AlmacenTrabajosSql:
                 .values(estado=estado.value, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=ahora)
             )
             if actualizado.rowcount == 0:  # type: ignore[attr-defined]
-                return False
+                return Cierre.perdido
+            if licitacion_id is not None:
+                subir_version_cambios(sesion, licitacion_id)
             if isinstance(pendiente, ResultadoExtraccion):
                 escribir_extraccion(sesion, pendiente)
             elif isinstance(pendiente, ResultadoValidacion):
@@ -303,7 +321,19 @@ class AlmacenTrabajosSql:
                 self._al_fallar(sesion, sesion.get_one(TrabajoFila, trabajo_id), causa)
             for nuevo in siguientes:
                 insertar_trabajo(sesion, nuevo, self._ahora())
-            return True
+            return cierre
+
+    @staticmethod
+    def _licitacion_de_requisitos(sesion: Session, trabajo_id: UUID) -> UUID | None:
+        """La licitación cuyos requisitos escribe el cierre de ese trabajo, o `None` si es otra etapa."""
+        fila = sesion.execute(
+            select(TrabajoFila.ambito_id).where(
+                TrabajoFila.id == trabajo_id,
+                TrabajoFila.ambito == Ambito.licitacion.value,
+                TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_REQUISITOS]),
+            )
+        ).first()
+        return fila[0] if fila is not None else None
 
     @staticmethod
     def _al_fallar(sesion: Session, fila: TrabajoFila, causa: str | None) -> None:
@@ -364,16 +394,37 @@ class AlmacenTrabajosSql:
             .where(TrabajoFila.estado == EstadoTrabajo.en_curso.value, TrabajoFila.latido < limite)
             .with_for_update(skip_locked=True)
         )
+        agotadas = (
+            select(TrabajoFila.ambito_id)
+            .where(
+                TrabajoFila.estado == EstadoTrabajo.en_curso.value,
+                TrabajoFila.latido < limite,
+                TrabajoFila.intentos >= intentos_max,
+                TrabajoFila.ambito == Ambito.licitacion.value,
+                TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_REQUISITOS]),
+            )
+            .distinct()
+        )
         with self._fabrica.begin() as sesion:
+            # Las licitaciones se bloquean antes que los trabajos, como en `cerrar`, y en orden.
+            licitaciones = sorted(sesion.execute(agotadas).scalars())
+            estados = {x: bloquear_licitacion(sesion, x) for x in licitaciones}
             filas = sesion.execute(consulta).scalars().all()
             for fila in filas:
                 fila.token_reclamo = None
                 fila.latido = None
                 fila.actualizado_en = ahora
-                if fila.intentos >= intentos_max:
+                publicada = (
+                    fila.etapa in ETAPAS_DE_REQUISITOS and estados.get(fila.ambito_id) is EstadoLicitacion.publicada
+                )
+                if fila.intentos >= intentos_max and publicada:
+                    fila.estado = EstadoTrabajo.hecho.value
+                elif fila.intentos >= intentos_max:
                     fila.estado = EstadoTrabajo.fallido.value
                     fila.causa_fallo = "infraestructura:LatidoVencido"
                     self._al_fallar(sesion, fila, fila.causa_fallo)
+                    if fila.etapa in ETAPAS_DE_REQUISITOS and estados.get(fila.ambito_id) is not None:
+                        subir_version_cambios(sesion, fila.ambito_id)
                 else:
                     fila.estado = EstadoTrabajo.pendiente.value
             return len(filas)

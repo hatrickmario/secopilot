@@ -16,9 +16,10 @@ from secopilot.dominio.documentos import Documento, DocumentoEmpresa
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
 from secopilot.dominio.postulaciones import Postulacion, Vinculo
+from secopilot.dominio.publicacion import ResultadoPublicar
 from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito, ResumenExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
+from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
 
 class AlmacenCuentas(Protocol):
@@ -112,11 +113,13 @@ class AlmacenTrabajos(Protocol):
         causa: str | None = None,
         siguientes: Sequence[NuevoTrabajo] = (),
         resultado: ResultadoEtapa | None = None,
-    ) -> bool:
+    ) -> Cierre:
         """Cierra el trabajo, escribe su `resultado` y encola `siguientes` en la misma operación, solo si el token es suyo.
 
-        Libera el token y el latido. `False` (sin escribir nada, tampoco el resultado) si el trabajo ya no está
-        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El `resultado` se escribe según
+        Libera el token y el latido. `perdido` (sin escribir nada, tampoco el resultado) si el trabajo ya no está
+        `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El cierre de `extraccion` y
+        `validacion` de una licitación ya publicada es `descartado`: el trabajo queda `hecho`, sin escribir en los
+        requisitos ni encolar `siguientes`; en un borrador sube `version_cambios`. El `resultado` se escribe según
         su tipo: el de una lectura o una extracción reemplaza lo que el documento tuviera de esa etapa, el de una
         indexación guarda su recuento y el de una validación, el estado de su requisito.
         """
@@ -154,8 +157,14 @@ class RepositorioLicitaciones(Protocol):
         """Las licitaciones de ese propietario por orden de creación; con `estado`, solo las de ese estado."""
         ...
 
-    def publicar(self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime) -> bool:
-        """Pasa el borrador a `publicada`; `False` si no es un borrador de ese propietario."""
+    def anotar_cambio(self, licitacion_id: UUID, *, owner_id: OwnerId) -> bool:
+        """Sube `version_cambios` del borrador; `False` (sin tocar nada) si no es un borrador de ese propietario."""
+        ...
+
+    def publicar(
+        self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime, version_cambios: int
+    ) -> ResultadoPublicar:
+        """Pasa el borrador a `publicada` solo si su `version_cambios` sigue siendo esa."""
         ...
 
 
@@ -388,7 +397,14 @@ class RepositorioRequisitos(Protocol):
         ...
 
     def decidir(self, decisiones: Sequence[Decision], *, owner_id: OwnerId) -> None:
-        """Guarda todas las decisiones o ninguna. `DecisionExistente` si alguno de los requisitos ya tenía una."""
+        """Guarda todas las decisiones o ninguna. `DecisionExistente` si alguno de los requisitos ya tenía una.
+
+        `LicitacionPublicada` si la licitación dejó de ser un borrador: se comprueba en la misma transacción.
+        """
+        ...
+
+    def borrar_decisiones(self, ambito_id: UUID, huellas: Collection[str], *, owner_id: OwnerId) -> None:
+        """Quita las decisiones de esas huellas (compensación de `decidir`)."""
         ...
 
     def recuento_validacion(
