@@ -71,9 +71,13 @@ contrato:
 	$(call pytest_tolerante,$(UV) pytest tests/contrato --disable-socket --allow-unix-socket)
 
 # G5. Necesita red (base de vulnerabilidades) y gitleaks 8.30.1 en el PATH.
+# Vulnerabilidades ignoradas, cada una con su issue para quitarla (ADR-008 §5.2):
+# - GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940, pillow 13.0.0, ImageMath): sin versión corregida el 23-dic y el código no
+#   usa ImageMath (EBI-157). Se quita al subir pillow a la versión que la corrige (EBI-158).
+AUDITORIA_IGNORAR := --ignore-vuln GHSA-rr9w-vmjp-9cg9
 auditoria:
 	cd $(BACKEND) && uv export --locked --all-groups --no-emit-project --format requirements-txt -o $(REQ_AUDITORIA) >/dev/null
-	uvx pip-audit@2.10.1 -r $(REQ_AUDITORIA) --require-hashes --disable-pip
+	uvx pip-audit@2.10.1 -r $(REQ_AUDITORIA) --require-hashes --disable-pip $(AUDITORIA_IGNORAR)
 	gitleaks git --redact --log-opts="$(BASE)..HEAD" .
 
 # Pruebas de los scripts de las compuertas (tools/) y de los hooks de .claude/hooks.
