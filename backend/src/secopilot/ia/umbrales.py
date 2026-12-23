@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 RUTA_UMBRALES = Path(__file__).resolve().parents[4] / "prompts" / "umbrales.yaml"
 
@@ -29,6 +29,7 @@ class Umbrales(BaseModel):
     zip_anidamiento_max: int
     zip_descomprimido_max_gb: int
     zip_razon_compresion_max: int
+    calidad_lectura_umbral: float = Field(ge=0, le=1, allow_inf_nan=False)
 
 
 def cargar_umbrales(ruta: Path = RUTA_UMBRALES) -> Umbrales:
