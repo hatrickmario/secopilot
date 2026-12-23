@@ -201,14 +201,18 @@ class LicitacionRepositorio:
             return a_licitacion(fila) if fila is not None else None
 
 
-def bloquear_licitacion(sesion: Session, licitacion_id: UUID) -> EstadoLicitacion | None:
+def bloquear_licitacion(
+    sesion: Session, licitacion_id: UUID, *, owner_id: OwnerId | None = None
+) -> EstadoLicitacion | None:
     """El estado de la licitación con su fila bloqueada hasta el commit (`SELECT ... FOR UPDATE`), o `None`.
 
+    Con `owner_id`, solo si es de ese propietario; sin él, solo la cola, que opera sobre todos (`@acceso_global`).
     Quien además escriba en la cola o en documentos bloquea primero la licitación: ese orden evita interbloqueos.
     """
-    estado = sesion.execute(
-        select(LicitacionFila.estado).where(LicitacionFila.id == licitacion_id).with_for_update()
-    ).scalar_one_or_none()
+    consulta = select(LicitacionFila.estado).where(LicitacionFila.id == licitacion_id)
+    if owner_id is not None:
+        consulta = consulta.where(LicitacionFila.owner_id == owner_id)
+    estado = sesion.execute(consulta.with_for_update()).scalar_one_or_none()
     return EstadoLicitacion(estado) if estado is not None else None
 
 

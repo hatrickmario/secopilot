@@ -1,20 +1,30 @@
 """Lo que de `requisitos` y `extracciones` se comprueba sin base de datos (G1). El contrato real es G2."""
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.dialects.mysql.mariadb import MariaDBDialect
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
+from secopilot.dominio.licitaciones import LicitacionPublicada
 from secopilot.dominio.requisitos import (
     CategoriaRequisito,
+    Decision,
     EstadoRevision,
     Requisito,
     ResultadoExtraccion,
     TipoRequisito,
 )
 from secopilot.dominio.trabajos import TipoPropietario
-from secopilot.persistencia.requisitos import RequisitoFila, a_requisito, escribir_extraccion, valores_de_requisitos
+from secopilot.persistencia.requisitos import (
+    RequisitoFila,
+    RequisitoRepositorio,
+    a_requisito,
+    escribir_extraccion,
+    valores_de_requisitos,
+)
 
 
 def _resultado(cuantos: int, estado: EstadoRevision | None = None) -> ResultadoExtraccion:
@@ -87,3 +97,35 @@ def test_escribir_sustituye_lo_anterior_y_sin_requisitos_solo_guarda_el_resumen(
     resumen = con.sentencias[2].compile().params
     assert (resumen["requisitos_descartados"], resumen["paginas_sin_extraer"]) == (2, [3, 7])
     assert len(sin.consultas) == 3
+
+
+def test_decidir_bloquea_solo_la_licitacion_del_propietario() -> None:
+    """`SELECT ... FOR UPDATE` filtrado por `owner_id` (ADR-008 §3.4); sin fila, no se guarda nada."""
+
+    class _SesionSinLicitacion(_Sesion):
+        def __init__(self) -> None:
+            super().__init__()
+            self.anadidas: list[Any] = []
+
+        def execute(self, consulta: Any, valores: Any = None) -> Any:
+            super().execute(consulta, valores)
+            return type("_R", (), {"scalar_one_or_none": lambda self: None})()
+
+        def add_all(self, filas: list[Any]) -> None:
+            self.anadidas.extend(filas)
+
+    sesion = _SesionSinLicitacion()
+    contexto = type("_C", (), {"__enter__": lambda self: sesion, "__exit__": lambda self, *a: False})
+    fabrica = type("_F", (), {"begin": lambda self: contexto()})()
+    decision = Decision(uuid4(), "a" * 64, EstadoRevision.confirmado, None, uuid4(), datetime.now(UTC))
+
+    with pytest.raises(LicitacionPublicada):
+        RequisitoRepositorio(fabrica).decidir([decision], owner_id=OWNER_ADMINISTRACION)
+
+    (bloqueo,) = sesion.sentencias
+    compilada = bloqueo.compile(dialect=MariaDBDialect())
+    sql = str(compilada)
+    assert "FOR UPDATE" in sql
+    assert "licitaciones.owner_id = " in sql
+    assert OWNER_ADMINISTRACION in compilada.params.values()
+    assert sesion.anadidas == []

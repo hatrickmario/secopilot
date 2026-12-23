@@ -297,7 +297,7 @@ class RequisitoRepositorio:
         try:
             with self._fabrica.begin() as sesion:
                 for licitacion_id in sorted({d.licitacion_id for d in decisiones}):
-                    if bloquear_licitacion(sesion, licitacion_id) is not EstadoLicitacion.borrador:
+                    if bloquear_licitacion(sesion, licitacion_id, owner_id=owner_id) is not EstadoLicitacion.borrador:
                         raise LicitacionPublicada(licitacion_id)
                 sesion.add_all([a_fila_decision(d, owner_id) for d in decisiones])
         except IntegrityError:
