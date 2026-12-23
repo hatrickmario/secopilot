@@ -4,11 +4,11 @@ El mismo recorrido que hace la interfaz de la empresa, por HTTP contra la API y 
 publicada de `pliego_sint_s1()` en el catálogo, aplica, carga un certificado en cada uno de los dos requisitos de
 S1-11b, espera a que su repositorio los procese, confirma y sondea el avance hasta que `etapa_en_curso` es `null`.
 
-El resultado se comprueba con lo que garantizan las grabaciones: el requisito sin documentos queda `sin_evidencia`
-por regla, y todo requisito valorado (estado distinto de `no_analizado`) trae explicación y página citada. La
-valoración del modelo sale de `tests/grabaciones/valoracion`, grabada en la aceptación de S1-11b con la extracción
-simulada: si la petición de este recorrido no coincide con ninguna grabación, el requisito queda `no_analizado` con la
-causa `modelo:grabacion_faltante` (ver la descripción del PR).
+El resultado se comprueba con lo que garantizan las grabaciones: los requisitos de existencia y de experiencia, que
+tienen evidencia, quedan valorados (estado distinto de `no_analizado`) con explicación y página citada; los demás quedan
+`sin_evidencia` por regla. La valoración del modelo sale de `tests/grabaciones/valoracion`, grabada en la aceptación de
+S1-11b sobre la extracción grabada (EBI-145): si la petición de este recorrido no coincide con ninguna grabación, la
+prueba falla.
 """
 
 import time
@@ -128,13 +128,9 @@ def test_flujo_de_empresa_de_punta_a_punta(aplicacion: Aplicacion) -> None:
             if resultado["requisito_id"] not in (existencia, experiencia):
                 assert resultado["estado"] == "sin_evidencia", resultado
                 assert resultado["origen"] == "regla", resultado
-            elif resultado["estado"] in VALORADOS:
+            else:
+                assert resultado["estado"] in VALORADOS, resultado
                 assert resultado["explicacion"], resultado
                 assert resultado["cita_evidencia"]["pagina"] >= 1, resultado
-            else:
-                # Solo se admite la falta de grabación (ver el docstring); cualquier otro fallo del valorador es un error.
-                # TODO(HITL-4): grabar la valoración de este recorrido y exigir estados exactos.
-                assert resultado["estado"] == "no_analizado", resultado
-                assert "grabacion_faltante" in (resultado["motivo"] or ""), resultado
 
         assert cliente.post(f"{ruta}/confirmar").status_code == 409
