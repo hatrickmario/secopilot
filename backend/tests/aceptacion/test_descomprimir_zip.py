@@ -401,9 +401,13 @@ def test_solo_un_zip_de_verdad_se_admite_como_zip(
         ("SINT-desplazado.zip", "firma_no_coincide"),
     ]
     _drenar(contenedor)
-    for elemento in _listado(cliente, ruta):  # hasta S2-03 el `.docx` se rechaza y el listado queda vacío
-        assert elemento["nombre"] == "SINT-oferta.docx"
-        assert elemento.get("tipo_contenido") == "archivo"
+    # Desde S2-03 el `.docx` se admite: se lee como DOCX (y este no lo es por dentro), no se expande.
+    assert [r["nombre"] for r in cuerpo["rechazados"] if r["nombre"].endswith(".docx")] == []
+    (documento,) = _listado(cliente, ruta)
+    assert documento["nombre"] == "SINT-oferta.docx"
+    assert documento.get("tipo_contenido") == "archivo"
+    assert documento["estado"] == "error_lectura"
+    assert documento["causa_fallo"] == "lectura:docx_ilegible"
 
 
 @pytest.mark.fr("FR-02")
