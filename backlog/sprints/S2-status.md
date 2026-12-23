@@ -6,9 +6,8 @@ Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) el 26-dic.
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
 Actualizado: 2026-12-23, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: el lote 1 espera a personas. (1) Fabián revisa la grabación de EBI-145 (#133,
-HITL-3). (2) Evaluación local de EBI-140 (#141) y EBI-155 (#142) y `hitl-approved` (HITL-4). EBI-47 empieza
-con EBI-155 fusionada. Un ingeniero lanza `make e2e-navegador` para EBI-153 y EBI-154 y la fila `S2-02-zip`.
+Próxima acción: el run sigue con EBI-47 (lote 1), en curso; después, EBI-48. Un ingeniero lanza `make e2e-navegador` para
+EBI-153 y EBI-154 y la fila `S2-02-zip` (el 23-dic falló por un 502 de SECOP II).
 
 ## Historias
 
@@ -20,16 +19,16 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 |---|---|---|---|---|---|---|---|
 | 1 | 1 | EBI-147 · Unificar la subida | `unificar-subida` | 3 | merged | [#128](https://github.com/hatrickmario/secopilot/pull/128) | — |
 | 1 | 2 | EBI-141 · Publicación atómica | `publicacion-atomica` | 5 | merged | [#130](https://github.com/hatrickmario/secopilot/pull/130) | — |
-| 1 | 3 | EBI-145 · Valoración con la extracción real | `valoracion-extraccion-real` | 2 | awaiting-human | [#133](https://github.com/hatrickmario/secopilot/pull/133) | Grabada el 23-dic con la autorización de MJ. Falta HITL-3 de Fabián |
+| 1 | 3 | EBI-145 · Valoración con la extracción real | `valoracion-extraccion-real` | 2 | merged | [#133](https://github.com/hatrickmario/secopilot/pull/133) | HITL-3 de Fabián (23-dic) |
 | 1 | 4 | EBI-142 · Quitar una evidencia ilegible | `quitar-evidencia` | 3 | merged | [#134](https://github.com/hatrickmario/secopilot/pull/134) | — |
 | 1 | 5 | EBI-146 · Prueba «página rechazada» | `extraer-requisitos` | 1 | merged | [#136](https://github.com/hatrickmario/secopilot/pull/136) | — |
 | 1 | 6 | EBI-149 · Pruebas pendientes de S1 | `pruebas-pendientes-s1` | 3 | merged | [#138](https://github.com/hatrickmario/secopilot/pull/138) | — |
 | 1 | 7 | EBI-150 · Limpieza de salud | `limpieza-salud` | 1 | merged | [#139](https://github.com/hatrickmario/secopilot/pull/139) | — |
 | 1 | 8 | S2-07 · EBI-81 · Corregir la ficha | `corregir-ficha` | 3 | merged | [#137](https://github.com/hatrickmario/secopilot/pull/137) | — |
 | 1 | 9 | S2-02 · EBI-46 · Descomprimir ZIP | `descomprimir-zip` | 8 | merged | [#140](https://github.com/hatrickmario/secopilot/pull/140) | Falta la fila `S2-02-zip` (ingeniero) |
-| 1 | 10 | EBI-140 · Marcas de agua | `marcas-de-agua` | 5 | awaiting-human | [#141](https://github.com/hatrickmario/secopilot/pull/141) | HITL-4: evaluación local `S1-06-extraccion` y `hitl-approved` |
-| 1 | 11 | S2-04c · EBI-155 · Calidad de lectura | `calidad-lectura` | 5 | awaiting-human | [#142](https://github.com/hatrickmario/secopilot/pull/142) | HITL-4: filas `S2-04c-calidad` y `S1-06-extraccion`, y `hitl-approved` |
-| 1 | 12 | S2-03 · EBI-47 · DOCX, XLSX y HTML | `leer-docx-xlsx-html` | 8 | todo | — | HITL-4; fila `S2-03-formatos` |
+| 1 | 10 | EBI-140 · Marcas de agua | `marcas-de-agua` | 5 | merged | [#141](https://github.com/hatrickmario/secopilot/pull/141) | HITL-4 de Fabián (23-dic), sin regresión |
+| 1 | 11 | S2-04c · EBI-155 · Calidad de lectura | `calidad-lectura` | 5 | merged | [#142](https://github.com/hatrickmario/secopilot/pull/142) | HITL-4 de Fabián (23-dic), sin regresión; falta medir `FIJACION DE INDICADORES.pdf` desde S2-04 |
+| 1 | 12 | S2-03 · EBI-47 · DOCX, XLSX y HTML | `leer-docx-xlsx-html` | 8 | in-progress | — | HITL-4; fila `S2-03-formatos` |
 | 1 | 13 | S2-04 · EBI-48 · OCR en segundo plano | `ocr-segundo-plano` | 8 | todo | — | HITL-4; `make ocr` y fila `S2-04-ocr` |
 | 1 | 14 | EBI-135 · Normalizar tablas | `normalizar-tablas` | 8 | todo | — | HITL-4; `make grabar` (agente) |
 | 1 | 15 | S2-05 · EBI-78 · Clasificar documentos | `clasificar-documentos` | 8 | todo | — | HITL-4; `make grabar` (agente); fila `S2-05-clasificacion` |
@@ -66,7 +65,8 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
   lote 1 no termina antes del close del 26-dic. Decidir entre aplicar ya la línea de corte (S2-08b y S2-09 al Sprint
   3), mover el close o aceptar que se queden más historias fuera.
 
-- Lista de palabras legibles de EBI-155 (hallazgo 17): ampliarla antes de fusionar #142 o recalibrar en el close.
+- Lista de palabras legibles de EBI-155 (hallazgo 17): el pliego real da 0,934 de mínima, así que no urge. Decidir en el
+  close si se amplía.
 - Texto en diagonal legítimo (hallazgo 16): aceptar la regla del ángulo o afinarla.
 
 ## Pendiente para el close
@@ -76,7 +76,8 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 - Antes de aplicar la migración `0015` en una base con datos, comprobar que no hay vínculos huérfanos: se para y dice
   cómo localizarlos.
 - Aplicar las `## Desviaciones` de cada `tasks.md` a su `design.md` y specs (L3).
-- Recalibrar `calidad_lectura_umbral` con la fila `S2-04c-calidad` (P3).
+- Recalibrar `calidad_lectura_umbral` con la fila `S2-04c-calidad` (P3): el 23-dic, 68 páginas, mínima 0,934 y mediana
+  0,991, ninguna bajo 0,80.
 - Archivar `extraer-requisitos` (EBI-146 ya está fusionada).
 - Corregir `S2-plan.md` §4.2 y §4.11 y el design de `corregir-ficha`: el patrón es escribir con el borrador bloqueado y
   subir `version_cambios` en la misma transacción, sin `deshacer` (EBI-81). Vale para S2-05 y S2-08.
