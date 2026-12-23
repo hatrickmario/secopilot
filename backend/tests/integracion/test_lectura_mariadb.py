@@ -15,6 +15,7 @@ from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion
 from secopilot.dominio.trabajos import (
     Ambito,
+    Cierre,
     EstadoDocumento,
     EstadoTrabajo,
     Etapa,
@@ -165,7 +166,7 @@ def test_un_worker_vencido_que_intenta_cerrar_no_deja_bloques_escritos(fabrica_c
     assert isinstance(resultado, ResultadoLectura)
     assert len(resultado.bloques) > 0  # el worker lento sí leyó el PDF
 
-    assert cola.cerrar(contenedor, trabajo, estado, causa, resultado) is False
+    assert cola.cerrar(contenedor, trabajo, estado, causa, resultado) is Cierre.perdido
 
     assert _filas(fabrica_cola, documento_id) == (0, 0)
     (pendiente,) = [t for t in _todos(contenedor, licitacion_id) if t.unidad_id == documento_id]
@@ -190,7 +191,10 @@ def test_el_resultado_de_cerrar_reemplaza_el_anterior_y_respeta_al_propietario(
         trabajo = contenedor.trabajos.reclamar({Etapa.lectura})
         assert trabajo is not None
         assert trabajo.token_reclamo is not None
-        assert contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, None, (), resultado)
+        assert (
+            contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, None, (), resultado)
+            is Cierre.escrito
+        )
 
     leidos, total = contenedor.bloques.listar(
         documento_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50

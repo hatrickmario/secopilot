@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from secopilot.config import Config
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
+from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 from secopilot.ia.umbrales import cargar_umbrales
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
 from secopilot.persistencia.licitaciones import LicitacionRepositorio
@@ -152,10 +152,10 @@ def test_un_latido_vencido_se_reencola_y_el_resultado_tardio_se_descarta(fabrica
     # El worker lento termina tarde: su token ya no vale y no escribe nada.
     assert (
         almacen.cerrar(identificador, lento.token_reclamo, EstadoTrabajo.hecho, None, [_nuevo(Etapa.extraccion)])
-        is False
+        is Cierre.perdido
     )
     assert len(_todos(almacen)) == 1
-    assert almacen.cerrar(identificador, rapido.token_reclamo, EstadoTrabajo.hecho) is True
+    assert almacen.cerrar(identificador, rapido.token_reclamo, EstadoTrabajo.hecho) is Cierre.escrito
     cerrado = almacen.obtener(identificador)
     assert cerrado is not None
     assert cerrado.estado is EstadoTrabajo.hecho
@@ -230,7 +230,7 @@ def _ronda_de_cierre(almacen: AlmacenTrabajosSql) -> None:
         ]
     )
 
-    assert cierre is True
+    assert cierre is Cierre.escrito
     assert isinstance(primero, UUID)
     assert primero == segundo
     assert [(t.etapa, t.id) for t in _todos(almacen) if t.unidad_id == unidad][1] == (Etapa.clasificacion, primero)

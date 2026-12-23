@@ -1,11 +1,11 @@
 ## 1. Tareas
 
-- [ ] 1.1 Migración: `licitaciones.version_cambios` y la clave foránea `vinculos.requisito_id ON DELETE RESTRICT`
-- [ ] 1.2 `servicios/borrador.py` con `escribir_en_borrador` y sus dos órdenes, en memoria y en MariaDB
-- [ ] 1.3 `publicar` con la versión leída y `cambios_concurrentes`; regenerar `backend/openapi.json`
-- [ ] 1.4 Adjuntar, `PATCH …/requisitos/{r}` y `confirmar-pendientes` escriben con `escribir_en_borrador`
-- [ ] 1.5 El cierre de `extraccion` y `validacion` no escribe en una licitación publicada (`Cierre.descartado` y evento)
-- [ ] 1.6 ADR-008 §3.5 y etiqueta de `cambios_concurrentes` en la interfaz
+- [x] 1.1 Migración: `licitaciones.version_cambios` y la clave foránea `vinculos.requisito_id ON DELETE RESTRICT`
+- [x] 1.2 `servicios/borrador.py` con `escribir_en_borrador` y sus dos órdenes, en memoria y en MariaDB
+- [x] 1.3 `publicar` con la versión leída y `cambios_concurrentes`; regenerar `backend/openapi.json`
+- [x] 1.4 Adjuntar, `PATCH …/requisitos/{r}` y `confirmar-pendientes` escriben con `escribir_en_borrador`
+- [x] 1.5 El cierre de `extraccion` y `validacion` no escribe en una licitación publicada (`Cierre.descartado` y evento)
+- [x] 1.6 ADR-008 §3.5 y etiqueta de `cambios_concurrentes` en la interfaz
 
 ## 2. Lista de pruebas
 
@@ -46,4 +46,23 @@ la comprobación y el `UPDATE`, en los dos órdenes. Además, la clave foránea 
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- La escritura de decisiones (`requisitos.decidir`, que usan resolver y confirmar pendientes) comprueba dentro de su
+  transacción que la licitación sigue en borrador (`SELECT … FOR UPDATE`; igual en memoria) y lanza
+  `LicitacionPublicada`. Cierra la ventana de `anotar_antes`: otra sesión publica entre la anotación y la escritura.
+  Por eso `LicitacionPublicada` pasa a `dominio/licitaciones.py` (`servicios.licitaciones` la reexporta).
+- La costura de «publicar primero, decidir después» envuelve `contenedor.licitaciones.anotar_cambio`, no
+  `requisitos.decidir`: con el requisito aún pendiente, la publicación no puede terminar dentro de `decidir`.
+- El servicio que el design llama `decidir_requisito` es `servicios.requisitos.resolver_requisito`.
+- `decidir` es atómico, así que no hay escrituras de decisiones a medias: `borrar_decisiones` se pasa como `deshacer`,
+  que `anotar_antes` no llama, y no se invoca ante un error (borraría las decisiones de otra sesión).
+- `escribir_antes` deshace también si la anotación falla con un error, no solo si no afecta a ninguna fila.
+- El cierre de `extraccion` y `validacion` sobre una publicada queda `hecho` y `descartado` también si la etapa había
+  fallado. `reencolar_vencidos` deja `hecho` el que agota intentos, sin evento (no pasa por `trabajos/cola.py`).
+- `cerrar` y `reencolar_vencidos` averiguan la licitación en una sesión aparte, antes de su transacción: una lectura sin
+  bloqueo dentro de ella fijaba la instantánea y MariaDB respondía 1020 (G2).
+- `escribir_en_borrador` añade `escribio` (por defecto, siempre): con `escribir_antes`, un archivo rechazado no anota
+  nada y solo vuelve a exigir el borrador. `confirmar-pendientes` sin pendientes tampoco anota.
+- La reparación de un duplicado sin trabajo, que sigue dentro de `guardar`, anota el cambio antes de encolar.
+- La migración 0015 para antes del primer DDL si hay vínculos sin requisito (no lo comprueba con `--sql`).
+- Fuera del Contact set: `DetalleLicitacion.tsx` vuelve a leer documentos, avance y requisitos tras
+  `cambios_concurrentes`, con su prueba `DetalleLicitacion.test.tsx`.

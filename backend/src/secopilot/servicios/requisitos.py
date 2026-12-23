@@ -14,6 +14,7 @@ from secopilot.dominio.requisitos import (
     esta_pendiente,
     para_empresa,
 )
+from secopilot.servicios.borrador import escribir_en_borrador
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.licitaciones import LicitacionInexistente, exigir_borrador, obtener_licitacion
 
@@ -103,6 +104,20 @@ def _decision(
     )
 
 
+def _decidir(contenedor: Contenedor, licitacion_id: UUID, decisiones: list[Decision], *, owner_id: OwnerId) -> None:
+    """Anota el cambio y después guarda: una decisión puede cumplir la condición de publicar (EBI-141)."""
+    escribir_en_borrador(
+        contenedor,
+        licitacion_id,
+        owner_id=owner_id,
+        orden="anotar_antes",
+        escribir=lambda: contenedor.requisitos.decidir(decisiones, owner_id=owner_id),
+        deshacer=lambda _: contenedor.requisitos.borrar_decisiones(
+            licitacion_id, [d.huella for d in decisiones], owner_id=owner_id
+        ),
+    )
+
+
 def resolver_requisito(
     contenedor: Contenedor,
     licitacion_id: UUID,
@@ -124,7 +139,7 @@ def resolver_requisito(
         raise TransicionNoValida(requisito_id)
     decision = _decision(contenedor, licitacion_id, requisito, cuenta_id, motivo_descarte)
     try:
-        contenedor.requisitos.decidir([decision], owner_id=owner_id)
+        _decidir(contenedor, licitacion_id, [decision], owner_id=owner_id)
     except DecisionExistente:  # otra petición decidió entre la consulta y la escritura
         raise TransicionNoValida(requisito_id) from None
     decidido = obtener_requisito(contenedor, Perfil.ADMINISTRACION, licitacion_id, requisito_id)
@@ -137,9 +152,12 @@ def confirmar_pendientes(contenedor: Contenedor, licitacion_id: UUID, *, owner_i
     """Confirma todos los pendientes y devuelve cuántos. `TransicionNoValida` si otra petición decidió alguno a la vez."""
     exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
     pendientes = contenedor.requisitos.pendientes(licitacion_id, owner_id=owner_id)
+    if not pendientes:  # nada que escribir ni que anotar; se publicó mientras tanto: se dice
+        exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
+        return 0
     decisiones = [_decision(contenedor, licitacion_id, r, cuenta_id, None) for r in pendientes]
     try:
-        contenedor.requisitos.decidir(decisiones, owner_id=owner_id)
+        _decidir(contenedor, licitacion_id, decisiones, owner_id=owner_id)
     except DecisionExistente:
         raise TransicionNoValida(licitacion_id) from None
     return len(decisiones)

@@ -57,6 +57,7 @@ const ETIQUETAS: Record<string, string> = {
   sin_documentos_vigentes: "no hay documentos adjuntados",
   documentos_en_proceso: "hay documentos en procesamiento",
   requisitos_pendientes: "hay requisitos pendientes de revisión",
+  cambios_concurrentes: "alguien cambió la licitación mientras se publicaba; revísala y vuelve a publicar",
 };
 
 /** La etiqueta del PRD para un valor de la API; el propio valor si no tiene, y una raya si es nulo. */

@@ -22,7 +22,7 @@ from secopilot.config import Config
 from secopilot.contrato.huellas import huella_prompts
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.resultados import ResultadoEtapa
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, Trabajo
+from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, Trabajo
 from secopilot.ia.modelo import FalloModelo
 from secopilot.servicios.contenedor import Contenedor, directorio_de_prompts
 from secopilot.servicios.ejecuciones import ejecucion_del_trabajo
@@ -151,7 +151,8 @@ def procesar_siguiente(
         en_curso.agregar(trabajo.token_reclamo)
     try:
         estado, causa, resultado = _ejecutar(contenedor, trabajo)
-        if not cola.cerrar(contenedor, trabajo, estado, causa, resultado):
+        cierre = cola.cerrar(contenedor, trabajo, estado, causa, resultado)
+        if cierre is Cierre.perdido:
             registro.warning("trabajo %s reencolado mientras se ejecutaba: resultado descartado", trabajo.id)
         elif isinstance(resultado, ResultadoIndexacion):
             limpiar_si_retirado(

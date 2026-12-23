@@ -21,6 +21,7 @@ from secopilot.servicios.requisitos import listar_requisitos
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pliego_sint
 from tests.rutas import RAIZ
+from tests.unitarias.publicar import publicar_en_almacen
 
 AHORA = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
 LINEA = "SINT El proponente debe aportar el RUT."
@@ -298,7 +299,7 @@ def test_una_empresa_no_ve_lo_que_no_esta_validado_y_los_requisitos_se_filtran_y
     documento_id = _adjuntar(contenedor, publicada, pliego_sint(1, f"{LINEA}\n{otra}"))
     _adjuntar(contenedor, borrador, pliego_sint(1, LINEA))
     drenar(contenedor)
-    contenedor.licitaciones.publicar(publicada, owner_id=OWNER_ADMINISTRACION, publicada_en=AHORA)
+    publicar_en_almacen(contenedor, publicada, AHORA)
 
     assert listar_requisitos(contenedor, Perfil.EMPRESA, borrador, limite=50) is None
     assert listar_requisitos(contenedor, Perfil.ADMINISTRACION, uuid4(), limite=50) is None

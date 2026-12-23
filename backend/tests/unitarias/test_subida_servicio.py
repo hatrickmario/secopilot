@@ -14,6 +14,7 @@ from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitac
 from secopilot.dominio.trabajos import Ambito, TipoPropietario, Trabajo
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, RechazoArchivo
+from secopilot.servicios.licitaciones import LicitacionPublicada
 from secopilot.servicios.subida import (
     DestinoLicitacion,
     DestinoRepositorio,
@@ -25,6 +26,7 @@ from secopilot.servicios.subida import (
     subir,
 )
 from tests.fabricas.pdf import pliego_sint
+from tests.unitarias.publicar import publicar_en_almacen
 
 EMPRESA = OwnerId(UUID("00000000-0000-4000-8000-00000000000a"))
 AHORA = datetime(2026, 12, 23, 10, 0, tzinfo=UTC)
@@ -178,3 +180,64 @@ def test_subir_sigue_con_los_demas_archivos_tras_un_rechazo(escena: Escena) -> N
     assert [r.causa for r in resultado.rechazados] == [Causa.formato_no_admitido]
     assert [g.documento.nombre for g in resultado.guardados] == ["SINT-a.pdf"]
     assert len(escena.trabajos()) == 1
+
+
+def _version_cambios(escena: Escena) -> int:
+    assert isinstance(escena.destino, DestinoLicitacion)
+    licitacion = escena.contenedor.licitaciones.obtener(escena.destino.licitacion_id, owner_id=escena.owner_id)
+    assert licitacion is not None
+    return licitacion.version_cambios
+
+
+def test_un_rechazo_no_anota_un_cambio() -> None:
+    escena = Escena("licitacion")
+    subir(escena.contenedor, escena.destino, [_archivo()], owner_id=escena.owner_id)
+    antes = _version_cambios(escena)
+
+    resultado = subir(
+        escena.contenedor,
+        escena.destino,
+        [ArchivoSubido("SINT-x.rar", io.BytesIO(b"Rar!")), _archivo()],
+        owner_id=escena.owner_id,
+    )
+
+    assert [r.causa for r in resultado.rechazados] == [Causa.formato_no_admitido, Causa.duplicado]
+    assert _version_cambios(escena) == antes
+
+
+def test_reparar_un_duplicado_anota_el_cambio_antes_de_encolar(monkeypatch: pytest.MonkeyPatch) -> None:
+    escena = Escena("licitacion")
+    _guardado(escena)  # quedó sin trabajo
+    original = escena.contenedor.trabajos.encolar
+    versiones: list[int] = []
+
+    def encolar(*args: Any) -> UUID:
+        versiones.append(_version_cambios(escena))
+        return original(*args)
+
+    monkeypatch.setattr(escena.contenedor.trabajos, "encolar", encolar)
+
+    subir(escena.contenedor, escena.destino, [_archivo()], owner_id=escena.owner_id)
+
+    assert versiones == [1]
+    assert _version_cambios(escena) == 1
+
+
+def test_una_publicada_mientras_tanto_no_recibe_el_trabajo_de_la_reparacion(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Otra petición escribió la fila sin anotarla todavía y la publicación terminó: no se encola nada."""
+    escena = Escena("licitacion")
+    _guardado(escena)
+    assert isinstance(escena.destino, DestinoLicitacion)
+    licitacion_id = escena.destino.licitacion_id
+    original = escena.filas.obtener_por_huella
+
+    def publicar_y_buscar(*args: Any, **kwargs: Any) -> Any:
+        assert publicar_en_almacen(escena.contenedor, licitacion_id, AHORA)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(escena.filas, "obtener_por_huella", publicar_y_buscar)
+
+    with pytest.raises(LicitacionPublicada):
+        subir(escena.contenedor, escena.destino, [_archivo()], owner_id=escena.owner_id)
+
+    assert escena.trabajos() == []

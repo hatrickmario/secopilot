@@ -13,7 +13,15 @@ from sqlalchemy.exc import OperationalError
 from secopilot.dominio.bloques import ResultadoLectura, ResumenLectura
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.fragmentos import ResultadoIndexacion
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, crear_trabajo
+from secopilot.dominio.trabajos import (
+    Ambito,
+    Cierre,
+    EstadoTrabajo,
+    Etapa,
+    NuevoTrabajo,
+    TipoPropietario,
+    crear_trabajo,
+)
 from secopilot.persistencia import trabajos as modulo
 from secopilot.persistencia.base import Base, crear_motor
 from secopilot.persistencia.trabajos import AlmacenTrabajosSql, a_fila_trabajo, a_trabajo
@@ -188,7 +196,7 @@ def test_cerrar_escribe_la_lectura_en_la_sesion_que_hace_el_update_con_el_token(
         TipoPropietario.administracion, OwnerId(uuid4()), uuid4(), uuid4(), ResumenLectura(1, ()), ()
     )
 
-    assert almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.hecho, None, (), resultado) is True
+    assert almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.hecho, None, (), resultado) is Cierre.escrito
 
     assert recibidas == [sesion]  # la misma sesión (y transacción) que el UPDATE con el token
     assert "FOR UPDATE" in _sql(sesion.consultas[0])  # primero comprueba el documento (y lo bloquea)
@@ -220,7 +228,7 @@ def test_cerrar_con_una_indexacion_de_un_documento_retirado_falla_sin_escribir_l
         unidad_id=resultado.documento_id,
     )
 
-    assert almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.hecho, None, (siguiente,), resultado) is True
+    assert almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.hecho, None, (siguiente,), resultado) is Cierre.escrito
 
     assert escritas == []  # sin UPDATE de `lecturas`
     actualizaciones = [c for c in sesion.consultas if _sql(c).startswith("UPDATE")]

@@ -18,6 +18,7 @@ from secopilot.trabajos import cola
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pliego_sint
 from tests.rutas import RAIZ
+from tests.unitarias.publicar import publicar_en_almacen
 from tests.unitarias.test_almacen_trabajos_memoria import Reloj
 from tests.unitarias.test_extraccion_servicio import (
     AHORA,
@@ -176,7 +177,7 @@ def test_el_detalle_respeta_quien_puede_ver_la_licitacion() -> None:
     borrador, _ = _preparar(contenedor)
     publicada, _ = _preparar(contenedor)
     drenar(contenedor)
-    contenedor.licitaciones.publicar(publicada, owner_id=OWNER_ADMINISTRACION, publicada_en=AHORA)
+    publicar_en_almacen(contenedor, publicada, AHORA)
     del_borrador, de_la_publicada = _unico(contenedor, borrador), _unico(contenedor, publicada)
 
     visible = obtener_requisito(contenedor, Perfil.EMPRESA, publicada, de_la_publicada.id)

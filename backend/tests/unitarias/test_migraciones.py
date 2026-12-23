@@ -5,9 +5,13 @@ verdad (`upgrade` → `downgrade base` → `upgrade` y `alembic check`) es G2: `
 `secopilot_test_migraciones`.
 """
 
+import importlib.util
 import io
 import re
+from types import ModuleType, SimpleNamespace
+from typing import Any
 
+import pytest
 from alembic.config import Config as AlembicConfig
 
 from alembic import command
@@ -304,3 +308,65 @@ def test_las_extracciones_anteriores_nacen_sin_paginas_sin_extraer() -> None:
 
     assert re.search(r"ALTER TABLE extracciones ADD COLUMN paginas_sin_extraer \w+ NOT NULL DEFAULT '\[\]'", ddl)
     assert "DROP COLUMN paginas_sin_extraer" in _ddl("0014:0013", bajar=True)
+
+
+def test_la_publicacion_atomica_anade_la_version_y_la_clave_foranea_del_vinculo() -> None:
+    subir = _ddl("0014:0015")
+    bajar = _ddl("0015:0014", bajar=True)
+
+    assert re.search(r"ALTER TABLE licitaciones ADD COLUMN version_cambios INTEGER NOT NULL DEFAULT '0'", subir)
+    assert "FOREIGN KEY(requisito_id) REFERENCES requisitos (id) ON DELETE RESTRICT" in subir
+    assert subir.index("CREATE INDEX ix_vinculos_requisito") < subir.index("FOREIGN KEY(requisito_id)")
+    assert bajar.index("DROP FOREIGN KEY fk_vinculos_requisito") < bajar.index("DROP INDEX ix_vinculos_requisito")
+
+
+class _Op:
+    """`alembic.op` sobre una base con `huerfanos` vínculos sin requisito; guarda el DDL que se le pide."""
+
+    def __init__(self, huerfanos: int) -> None:
+        self.ddl: list[str] = []
+        self.consultas: list[str] = []
+        self._huerfanos = huerfanos
+
+    def get_context(self) -> Any:
+        return SimpleNamespace(as_sql=False)
+
+    def get_bind(self) -> Any:
+        def execute(consulta: Any) -> Any:
+            self.consultas.append(str(consulta))
+            return SimpleNamespace(scalar_one=lambda: self._huerfanos)
+
+        return SimpleNamespace(execute=execute)
+
+    def __getattr__(self, nombre: str) -> Any:
+        return lambda *_, **__: self.ddl.append(nombre)
+
+
+def _migracion_0015() -> ModuleType:
+    ruta = BACKEND / "alembic" / "versions" / "0015_publicacion_atomica.py"
+    especificacion = importlib.util.spec_from_file_location("migracion_0015", ruta)
+    assert especificacion is not None
+    assert especificacion.loader is not None
+    modulo = importlib.util.module_from_spec(especificacion)
+    especificacion.loader.exec_module(modulo)
+    return modulo
+
+
+def test_con_vinculos_huerfanos_la_migracion_para_antes_del_primer_ddl(monkeypatch: pytest.MonkeyPatch) -> None:
+    modulo, op = _migracion_0015(), _Op(3)
+    monkeypatch.setattr(modulo, "op", op)
+
+    with pytest.raises(RuntimeError, match=r"3 vinculos(.|\n)*LEFT JOIN requisitos"):
+        modulo.upgrade()
+
+    assert op.ddl == []
+
+
+def test_sin_vinculos_huerfanos_la_migracion_sigue(monkeypatch: pytest.MonkeyPatch) -> None:
+    modulo, op = _migracion_0015(), _Op(0)
+    monkeypatch.setattr(modulo, "op", op)
+
+    modulo.upgrade()
+
+    assert op.ddl == ["add_column", "create_index", "create_foreign_key"]
+    assert len(op.consultas) == 1
