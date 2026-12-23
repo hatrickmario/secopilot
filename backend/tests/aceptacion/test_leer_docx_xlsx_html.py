@@ -192,7 +192,7 @@ def _texto_w(elemento: Any) -> str:
 
 
 def _estructura_docx(contenido: bytes) -> list[tuple[str, str, str, Any]]:
-    """`(localizador, tipo, texto, fila_xml)` de cada bloque esperado: el cuerpo en su orden y después las notas."""
+    """`(localizador, tipo, texto, celdas)` de cada bloque esperado: el cuerpo en su orden y después las notas."""
     partes = _partes(contenido)
     cuerpo = _xml(partes["word/document.xml"]).find(f"{W}body")
     esperados: list[tuple[str, str, str, Any]] = []
@@ -205,8 +205,8 @@ def _estructura_docx(contenido: bytes) -> list[tuple[str, str, str, Any]]:
             esperados.append((f"párrafo {parrafos}", "encabezado" if titulo else "texto", _texto_w(hijo), None))
         elif hijo.tag == f"{W}tbl":
             tablas += 1
-            for numero, fila in enumerate(hijo.findall(f"{W}tr"), start=1):
-                esperados.append((f"tabla {tablas}, fila {numero}", "fila_tabla", "", fila))
+            for numero, celdas in enumerate(_filas_docx(hijo), start=1):
+                esperados.append((f"tabla {tablas}, fila {numero}", "fila_tabla", "", celdas))
     assert "word/footnotes.xml" in partes, "la fábrica DOCX debe traer notas al pie"
     notas = {n.get(f"{W}id"): _texto_w(n) for n in _xml(partes["word/footnotes.xml"]).findall(f"{W}footnote")}
     referencias = [r.get(f"{W}id") for r in cuerpo.iter(f"{W}footnoteReference")]
@@ -215,24 +215,42 @@ def _estructura_docx(contenido: bytes) -> list[tuple[str, str, str, Any]]:
     return esperados
 
 
+def _filas_docx(tabla: Any) -> list[list[tuple[str, bool]]]:
+    """`(texto, combinada)` de las celdas de cada fila; la que continúa en vertical lleva el texto de su origen."""
+    filas: list[list[tuple[str, bool]]] = []
+    origen: dict[int, str] = {}
+    for fila in tabla.findall(f"{W}tr"):
+        celdas: list[tuple[str, bool]] = []
+        columna = 0
+        for celda in fila.findall(f"{W}tc"):
+            horizontal = celda.find(f"{W}tcPr/{W}gridSpan")
+            vertical = celda.find(f"{W}tcPr/{W}vMerge")
+            texto = _plano(_texto_w(celda))
+            if vertical is not None and vertical.get(f"{W}val") != "restart":
+                texto = origen[columna]
+            else:
+                origen[columna] = texto
+            celdas.append((texto, horizontal is not None or vertical is not None))
+            columna += 1 if horizontal is None else int(horizontal.get(f"{W}val"))
+        filas.append(celdas)
+    return filas
+
+
 def _exigir_bloques_docx(contenido: bytes, bloques: list[dict[str, Any]]) -> None:
     esperados = _estructura_docx(contenido)
     assert [b["localizador"] for b in bloques] == [e[0] for e in esperados]
-    for bloque, (localizador, tipo, texto, fila) in zip(bloques, esperados, strict=True):
+    for bloque, (localizador, tipo, texto, celdas) in zip(bloques, esperados, strict=True):
         assert bloque["tipo"] == tipo, f"{localizador}: tipo {bloque['tipo']}"
         assert bloque["caja"] is None, f"{localizador}: solo el PDF lleva caja"
         assert bloque["seccion"] is None
-        if fila is None:
+        if celdas is None:
             assert _plano(texto) in _plano(bloque["texto"]), f"{localizador}: «{bloque['texto']}»"
             continue
-        celdas = fila.findall(f"{W}tc")
         partes = [_plano(p) for p in bloque["texto"].split("|")]
         assert len(partes) <= len(celdas), f"{localizador}: una celda combinada aparece repetida: {partes}"
-        for celda in celdas:
-            texto_celda = _plano(_texto_w(celda))
+        for texto_celda, combinada in celdas:
             if not texto_celda:
                 continue
-            combinada = celda.find(f"{W}tcPr/{W}gridSpan") is not None or (celda.find(f"{W}tcPr/{W}vMerge") is not None)
             assert texto_celda in _plano(bloque["texto"]), f"{localizador}: falta «{texto_celda}»"
             if combinada:
                 assert partes.count(texto_celda) == 1, f"{localizador}: «{texto_celda}» debe salir una vez: {partes}"
@@ -280,6 +298,35 @@ def test_la_nota_se_numera_por_aparicion(cliente_admin: Any, contenedor: Any, ru
 
 
 @pytest.mark.fr("FR-05")
+@pytest.mark.scenario("leer-docx-xlsx-html:parrafos-filas-y-notas")
+def test_dos_tablas_con_un_parrafo_en_medio(cliente_admin: Any, contenedor: Any, ruta: str) -> None:
+    partes = _partes(_docx())
+    documento_xml = partes["word/document.xml"].decode()
+    filas = "".join(
+        f"<w:tr><w:tc><w:p><w:r><w:t>SINT concepto {n}</w:t></w:r></w:p></w:tc>"
+        f"<w:tc><w:p><w:r><w:t>SINT dato {n}</w:t></w:r></w:p></w:tc></w:tr>"
+        for n in (1, 2)
+    )
+    tabla = f"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>{filas}</w:tbl>"
+    nuevos = f"<w:p><w:r><w:t>SINT parrafo entre tablas</w:t></w:r></w:p>{tabla}"
+    assert documento_xml.count("</w:tbl>") == 1, "la fábrica DOCX tiene una tabla"
+    partes["word/document.xml"] = documento_xml.replace("</w:tbl>", f"</w:tbl>{nuevos}").encode()
+    contenido = _zip(partes)
+
+    _, bloques = _leer(cliente_admin, contenedor, ruta, "SINT-tablas.docx", contenido)
+
+    localizadores = [b["localizador"] for b in bloques]
+    assert localizadores == [e[0] for e in _estructura_docx(contenido)], "los bloques van en el orden del documento"
+    (intermedio,) = [b for b in bloques if "SINT parrafo entre tablas" in b["texto"]]
+    posicion = localizadores.index(intermedio["localizador"])
+    assert re.fullmatch(r"párrafo \d+", intermedio["localizador"])
+    assert re.fullmatch(r"tabla 1, fila \d+", localizadores[posicion - 1])
+    assert localizadores[posicion + 1 : posicion + 3] == ["tabla 2, fila 1", "tabla 2, fila 2"]
+    textos = {b["localizador"]: _plano(b["texto"]) for b in bloques}
+    assert textos["tabla 2, fila 2"] == "SINT concepto 2 | SINT dato 2"
+
+
+@pytest.mark.fr("FR-05")
 @pytest.mark.scenario("leer-docx-xlsx-html:fragmentos-de-docx-con-su-localizador")
 def test_fragmentos_de_docx_con_su_localizador(cliente_admin: Any, contenedor: Any, ruta: str) -> None:
     fragmentos = _fabrica("docx", "FRAGMENTOS_DOCX")
@@ -315,9 +362,13 @@ def _celdas(contenido: bytes) -> dict[str, tuple[int, str | None, str | None]]:
         destino = destinos[hoja.get(f"{R}id")].lstrip("/")
         for celda in _xml(partes[destino if destino.startswith("xl/") else f"xl/{destino}"]).iter(f"{S}c"):
             formula, valor, en_linea = celda.find(f"{S}f"), celda.find(f"{S}v"), celda.find(f"{S}is")
+            # Una cadena vacía (`t="str"`) es un valor calculado; un `<v></v>` sin ese tipo, no.
+            cadena_vacia = celda.get("t") == "str" and valor is not None and not valor.text
             con_valor = valor is not None and bool(valor.text)
             sin_valor = None
             texto = None
+            if cadena_vacia:
+                continue
             if formula is not None and not con_valor:
                 sin_valor = f"={formula.text}"
             elif en_linea is not None:
@@ -409,6 +460,50 @@ def test_formula_sin_valor_calculado(cliente_admin: Any, contenedor: Any, ruta: 
 
     obtenidas = {b["localizador"]: b["texto"] for b in bloques if b["tipo"] == "formula_sin_valor"}
     assert obtenidas == formulas
+
+
+def _con_celdas_al_final(contenido: bytes, celdas: str) -> bytes:
+    """Añade una fila 150 con esas celdas a la primera hoja."""
+    partes = _partes(contenido)
+    primera = re.sub(r"<dimension [^>]*/>", '<dimension ref="A1:Z150"/>', partes["xl/worksheets/sheet1.xml"].decode())
+    partes["xl/worksheets/sheet1.xml"] = primera.replace(
+        "</sheetData>", f'<row r="150">{celdas}</row></sheetData>'
+    ).encode()
+    return _zip(partes)
+
+
+def _primera_hoja(contenido: bytes) -> str:
+    primera = _xml(_partes(contenido)["xl/workbook.xml"]).find(f"{S}sheets/{S}sheet")
+    return str(primera.get("name"))
+
+
+@pytest.mark.fr("FR-05")
+@pytest.mark.scenario("leer-docx-xlsx-html:formula-sin-valor-calculado")
+def test_formula_con_valor_calculado_es_una_celda(cliente_admin: Any, contenedor: Any, ruta: str) -> None:
+    contenido = _con_celdas_al_final(
+        _xlsx(),
+        '<c r="A150"><f>40+2</f><v>42</v></c><c r="B150" t="str"><f>"SINT "&amp;"total"</f><v>SINT total</v></c>',
+    )
+
+    _, bloques = _leer(cliente_admin, contenedor, ruta, "SINT-calculado.xlsx", contenido)
+
+    _exigir_celdas(contenido, bloques)
+    hoja = _primera_hoja(contenido)
+    por_localizador = {b["localizador"]: (b["tipo"], b["texto"]) for b in bloques}
+    assert por_localizador[_localizador_de_celda(hoja, "A150")] == ("celda", "42")
+    assert por_localizador[_localizador_de_celda(hoja, "B150")] == ("celda", "SINT total")
+
+
+@pytest.mark.fr("FR-05")
+@pytest.mark.scenario("leer-docx-xlsx-html:formula-sin-valor-calculado")
+def test_formula_cuyo_valor_es_la_cadena_vacia(cliente_admin: Any, contenedor: Any, ruta: str) -> None:
+    contenido = _con_celdas_al_final(_xlsx(), '<c r="A150" t="str"><f>""</f><v></v></c>')
+
+    _, bloques = _leer(cliente_admin, contenedor, ruta, "SINT-vacia.xlsx", contenido)
+
+    vacia = _localizador_de_celda(_primera_hoja(contenido), "A150")
+    assert [b["tipo"] for b in bloques if b["localizador"] == vacia] == []
+    _exigir_celdas(contenido, bloques)
 
 
 # --- HTML ---------------------------------------------------------------------------------------------------------
