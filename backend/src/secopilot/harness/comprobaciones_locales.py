@@ -28,7 +28,7 @@ from uuid import UUID
 
 import httpx
 
-from secopilot.contrato.documentos import Documento, ListaDocumentos, ResultadoSubida
+from secopilot.contrato.documentos import Bloque, Documento, ListaBloques, ListaDocumentos, ResultadoSubida
 from secopilot.contrato.ejecuciones import Ejecucion
 from secopilot.contrato.licitaciones import FichasProceso, Licitacion
 from secopilot.contrato.postulaciones import ListaResultados, Postulacion
@@ -676,6 +676,53 @@ def rutina_calidad(contexto: Contexto, fila: Fila) -> str:
     return informe_por_documento
 
 
+def _rutas_de_la_celda(celda: str) -> list[str]:
+    """Las rutas de una celda «`a`, `b` y `c`»."""
+    return [r.strip("` ") for r in re.split(r"`\s*(?:,|\by\b)\s*`", celda)]
+
+
+def _todos_los_bloques(cliente: httpx.Client, ruta_documento: str) -> list[Bloque]:
+    bloques: list[Bloque] = []
+    while True:
+        respuesta = cliente.get(
+            f"{ruta_documento}/bloques", params={"limite": LIMITE_PAGINA, "desplazamiento": len(bloques)}
+        )
+        _exigir(respuesta, 200, "pedir los bloques")
+        pagina = ListaBloques.model_validate(respuesta.json())
+        bloques.extend(pagina.elementos)
+        if len(bloques) >= pagina.total or not pagina.elementos:
+            return bloques
+
+
+def rutina_formatos(contexto: Contexto, fila: Fila) -> str:
+    """S2-03-formatos: adjunta cada archivo de la fila y, leído, cuenta sus bloques por tipo y los sin localizador.
+
+    Falla si algún bloque no tiene localizador o algún archivo no se puede leer; un archivo que falla no quita los datos
+    de los demás. Los fragmentos y su localizador los comprueba a mano el ingeniero.
+    """
+    partes: list[str] = []
+    fallos = 0
+    for relativo in _rutas_de_la_celda(fila.archivo):
+        try:
+            adjunto = _adjuntar(contexto, replace(fila, archivo=relativo))
+            admin = contexto.cliente("admin")
+            _esperar_leido(contexto, admin, adjunto)
+            bloques = _todos_los_bloques(admin, f"{adjunto.ruta_licitacion}/documentos/{adjunto.documento.id}")
+            tipos = Counter(b.tipo.value for b in bloques)
+            sin_localizador = sum(1 for b in bloques if not b.localizador.strip())
+            fallos += 1 if sin_localizador or not bloques else 0
+            recuento = ", ".join(f"{n} {tipo}" for tipo, n in sorted(tipos.items())) or "ninguno"
+            detalle = f"bloques: {recuento}; sin localizador: {sin_localizador}"
+        except ComprobacionFallida as error:
+            fallos += 1
+            detalle = str(error)
+        partes.append(f"{Path(relativo).name}: {detalle}")
+    informe_por_documento = ". ".join(partes)
+    if fallos:
+        raise ComprobacionFallida(informe_por_documento)
+    return informe_por_documento
+
+
 # Del `Id` de la fila a su rutina. Cada historia añade la suya; una fila sin rutina se salta.
 RUTINAS: dict[str, Rutina] = {
     "S1-04-sha": rutina_sha,
@@ -683,6 +730,7 @@ RUTINAS: dict[str, Rutina] = {
     "S1-09a-repositorio": rutina_repositorio,
     "S1-11b-valoracion": rutina_valoracion,
     "S2-02-zip": rutina_zip,
+    "S2-03-formatos": rutina_formatos,
     "S2-04c-calidad": rutina_calidad,
 }
 

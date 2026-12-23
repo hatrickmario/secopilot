@@ -48,13 +48,13 @@ async def cargar_documentos(
     owner_id: OwnerId = Depends(empresa_actual),  # noqa: B008
     contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
 ) -> ResultadoSubida:
-    """Guarda cada PDF tal cual en el repositorio de la empresa de la sesión, con su huella SHA-256, y lo deja en cola.
+    """Guarda cada PDF, DOCX o XLSX tal cual en el repositorio de la empresa de la sesión y lo deja en cola.
 
     Un `.zip` se guarda como contenedor y el worker lo expande, como en una licitación.
 
     Multipart con uno o más campos `archivos`, con las mismas comprobaciones y causas de rechazo que la subida de una
-    licitación (`duplicado` es por repositorio: el mismo PDF en dos empresas no es un duplicado). Si se rechazan todos, la
-    respuesta sigue siendo 201 con `guardados` vacío.
+    licitación (`duplicado` es por repositorio: el mismo archivo en dos empresas no es un duplicado). Si se rechazan
+    todos, la respuesta sigue siendo 201 con `guardados` vacío.
     """
     async with archivos_subidos(request, contenedor) as archivos:
         # SHA-256, S3 y MariaDB son síncronos y pueden tardar: fuera del bucle de eventos.

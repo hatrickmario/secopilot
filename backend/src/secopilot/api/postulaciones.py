@@ -209,9 +209,9 @@ async def cargar(
     owner_id: OwnerId = Depends(empresa_actual),  # noqa: B008
     contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
 ) -> ResultadoEvidencias:
-    """Guarda los PDF en el repositorio de la empresa y los asocia al requisito al momento, sin esperar a procesarlos.
+    """Guarda PDF, DOCX o XLSX en el repositorio y los asocia al requisito al momento, sin esperar a procesarlos.
 
-    Un PDF que ya estaba en el repositorio no se guarda otra vez: se asocia el existente, con `existente: true`.
+    Un archivo que ya estaba en el repositorio no se guarda otra vez: se asocia el existente, con `existente: true`.
     """
     try:
         async with archivos_subidos(request, contenedor) as archivos:

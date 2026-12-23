@@ -24,7 +24,8 @@ class Umbrales(BaseModel):
     sesion_maxima_h: int
     subida_max_archivo_mb: int
     subida_max_peticion_mb: int
-    formatos_admitidos: list[str]
+    formatos_admitidos: list[str]  # en una licitación
+    formatos_admitidos_repositorio: list[str]
     zip_entradas_max: int
     zip_anidamiento_max: int
     zip_descomprimido_max_gb: int

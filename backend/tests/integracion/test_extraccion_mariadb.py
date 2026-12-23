@@ -71,6 +71,7 @@ def _resultado(licitacion_id: UUID, documento_id: UUID, *textos: str) -> Resulta
             CategoriaRequisito.juridica,
             f"{i:064d}",
             texto,
+            "p. 1",
         )
         for i, texto in enumerate(textos)
     )

@@ -10,7 +10,9 @@ sesion_inactividad_h: 8
 sesion_maxima_h: 24
 subida_max_archivo_mb: 100
 subida_max_peticion_mb: 500
-formatos_admitidos: [pdf]
+# FR-02: la página HTML del proceso solo entra en una licitación.
+formatos_admitidos: [pdf, docx, xlsx, html]
+formatos_admitidos_repositorio: [pdf, docx, xlsx]
 zip_entradas_max: 1000
 zip_anidamiento_max: 3
 zip_descomprimido_max_gb: 2

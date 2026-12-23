@@ -21,15 +21,17 @@ from secopilot.dominio.documentos import (
     Documento,
     DocumentoEmpresa,
     DocumentoExistente,
+    Formato,
     TipoContenido,
     causa_de_rechazo,
     clave_objeto,
     clave_objeto_empresa,
-    extension,
+    formato_de,
     nombre_base,
 )
 from secopilot.dominio.licitaciones import en_utc
 from secopilot.dominio.trabajos import Ambito, EstadoDocumento, Etapa, NuevoTrabajo, TipoPropietario
+from secopilot.ia.umbrales import Umbrales
 from secopilot.servicios.borrador import anotar_cambio, escribir_en_borrador
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, DocumentoConEstado, RechazoArchivo, ResultadoAdjuntar
@@ -48,11 +50,20 @@ class DestinoLicitacion:
     licitacion_id: UUID
     admite_zip: ClassVar[bool] = True
 
+    def formatos(self, umbrales: Umbrales) -> Sequence[str]:
+        return umbrales.formatos_admitidos
+
     def clave(self, documento_id: UUID, owner_id: OwnerId) -> str:
         return clave_objeto(self.licitacion_id, documento_id)
 
     def documento(
-        self, nombre: str, huella: str, tamano: int, creado_en: datetime, tipo_contenido: TipoContenido
+        self,
+        nombre: str,
+        huella: str,
+        tamano: int,
+        creado_en: datetime,
+        tipo_contenido: TipoContenido,
+        formato: Formato,
     ) -> Documento:
         return Documento(
             id=uuid4(),
@@ -62,6 +73,7 @@ class DestinoLicitacion:
             tamano_bytes=tamano,
             creado_en=creado_en,
             tipo_contenido=tipo_contenido,
+            formato=formato,
         )
 
     def escribir[T](
@@ -118,11 +130,20 @@ class DestinoRepositorio:
     version: int
     admite_zip: bool = True  # no lo admite la carga de evidencias: un ZIP no se puede vincular
 
+    def formatos(self, umbrales: Umbrales) -> Sequence[str]:
+        return umbrales.formatos_admitidos_repositorio
+
     def clave(self, documento_id: UUID, owner_id: OwnerId) -> str:
         return clave_objeto_empresa(owner_id, documento_id)
 
     def documento(
-        self, nombre: str, huella: str, tamano: int, creado_en: datetime, tipo_contenido: TipoContenido
+        self,
+        nombre: str,
+        huella: str,
+        tamano: int,
+        creado_en: datetime,
+        tipo_contenido: TipoContenido,
+        formato: Formato,
     ) -> DocumentoEmpresa:
         return DocumentoEmpresa(
             id=uuid4(),
@@ -131,6 +152,7 @@ class DestinoRepositorio:
             tamano_bytes=tamano,
             creado_en=creado_en,
             tipo_contenido=tipo_contenido,
+            formato=formato,
         )
 
     def escribir[T](
@@ -221,7 +243,7 @@ def guardar(
     tamano, inicio = _medir_archivo(archivo.contenido)
     causa = causa_de_rechazo(
         nombre,
-        umbrales.formatos_admitidos,
+        destino.formatos(umbrales),
         inicio,
         tamano,
         umbrales.subida_max_archivo_mb * MB,
@@ -235,9 +257,9 @@ def guardar(
         return RechazoArchivo(nombre, Causa.duplicado, destino.id_existente(existente))
 
     # con `admite_zip`, `causa_de_rechazo` solo deja pasar un `.zip` como contenedor
-    contenedor_zip = destino.admite_zip and extension(nombre) == EXTENSION_ZIP
+    contenedor_zip = destino.admite_zip and formato_de(nombre) == EXTENSION_ZIP
     tipo = TipoContenido.zip if contenedor_zip else TipoContenido.archivo
-    documento = destino.documento(nombre, huella, tamano, en_utc(contenedor.reloj()), tipo)
+    documento = destino.documento(nombre, huella, tamano, en_utc(contenedor.reloj()), tipo, Formato(formato_de(nombre)))
     clave = destino.clave(documento.id, owner_id)
     contenedor.objetos.guardar(clave, archivo.contenido, owner_id=owner_id)
     try:

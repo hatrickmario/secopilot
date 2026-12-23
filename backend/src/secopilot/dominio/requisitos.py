@@ -64,6 +64,7 @@ class Requisito:
     categoria: CategoriaRequisito
     huella: str
     fragmento_citado: str
+    localizador: str  # el de `bloque_id`
     estado_revision: EstadoRevision | None = None
     motivo_revision: str | None = None
     # Sale de una página con «Lectura deficiente» al extraerlo (FR-05): no lo valida el agente.
@@ -228,4 +229,5 @@ def verificar_propuesta(
         categoria=CategoriaRequisito(categoria),
         huella=huella_requisito(documento_id, pagina, texto_literal),
         fragmento_citado=fragmento_de_cita(bloque_id, bloques),
+        localizador=next(b.localizador for b in bloques if b.id == bloque_id),
     )

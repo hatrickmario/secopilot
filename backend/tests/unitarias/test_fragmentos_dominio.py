@@ -20,7 +20,7 @@ EMPRESA = OwnerId(UUID("00000000-0000-4000-8000-00000000000a"))
 
 
 def _bloque(pagina: int, orden: int, texto: str, tipo: TipoBloque = TipoBloque.texto, doc: UUID = DOC) -> Bloque:
-    return Bloque(uuid4(), doc, pagina, orden, tipo, texto, (0.0, 0.0, 1.0, 1.0))
+    return Bloque(uuid4(), doc, pagina, orden, tipo, texto, (0.0, 0.0, 1.0, 1.0), f"p. {pagina}")
 
 
 def _trocear(*bloques: Bloque) -> list[Fragmento]:
