@@ -25,6 +25,7 @@ from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoE
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.licitaciones import (
+    CorreccionUsuario,
     EstadoLicitacion,
     Licitacion,
     LicitacionExistente,
@@ -545,6 +546,18 @@ class LicitacionRepositorioMemoria:
                 return False
             self._subir_version(licitacion_id)
             return True
+
+    def corregir_ficha(self, licitacion_id: UUID, cambios: CorreccionUsuario, *, owner_id: OwnerId) -> None:
+        with self.cerrojo:
+            borrador = self.obtener(licitacion_id, owner_id=owner_id, estado=EstadoLicitacion.borrador)
+            if borrador is None:
+                raise LicitacionPublicada(licitacion_id)
+            corregida = replace(
+                borrador,
+                fecha_cierre_usuario=cambios.get("fecha_cierre", borrador.fecha_cierre_usuario),
+                presupuesto_usuario=cambios.get("presupuesto_oficial", borrador.presupuesto_usuario),
+            )
+            self._licitaciones[licitacion_id] = (owner_id, corregida)
 
     def publicar(
         self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime, version_cambios: int

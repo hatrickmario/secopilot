@@ -1,22 +1,24 @@
 """Tabla `licitaciones`, su repositorio sobre MariaDB y la única puerta de lectura de las publicadas (ADR-008 §3.4)."""
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Protocol
 from uuid import UUID
 
-from sqlalchemy import Index, Integer, Numeric, String, Text, Uuid, select, update
+from sqlalchemy import Index, Integer, Numeric, SmallInteger, String, Text, Uuid, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.licitaciones import (
     ZONA_BOGOTA,
+    CorreccionUsuario,
     EstadoLicitacion,
     FichaSecop,
     Licitacion,
     LicitacionExistente,
+    LicitacionPublicada,
     en_utc,
     normalizar_decimal,
 )
@@ -58,6 +60,10 @@ class LicitacionFila(Base):
     publicada_en: Mapped[datetime | None] = mapped_column(HORA)
     version_extraccion: Mapped[int] = mapped_column(Integer, server_default="1")
     version_cambios: Mapped[int] = mapped_column(Integer, server_default="0")
+    # Lo que corrigió administración (EBI-81): la hora en UTC y, aparte, el desfase con que llegó.
+    fecha_cierre_usuario: Mapped[datetime | None] = mapped_column(HORA)
+    fecha_cierre_usuario_desfase_min: Mapped[int | None] = mapped_column(SmallInteger)
+    presupuesto_usuario: Mapped[Decimal | None] = mapped_column(Numeric(24, 2))
 
 
 def _a_utc_sin_zona(momento: datetime | None) -> datetime | None:
@@ -66,6 +72,26 @@ def _a_utc_sin_zona(momento: datetime | None) -> datetime | None:
 
 def _de_utc_sin_zona(momento: datetime | None) -> datetime | None:
     return en_utc(momento) if momento is not None else None
+
+
+def _columnas_de_correccion(cambios: CorreccionUsuario) -> dict[str, Any]:
+    """Las columnas que escribe una corrección: solo las de los datos que trae."""
+    columnas: dict[str, Any] = {}
+    if "fecha_cierre" in cambios:
+        fecha = cambios["fecha_cierre"]
+        desfase = fecha.utcoffset() if fecha is not None else None
+        columnas["fecha_cierre_usuario"] = _a_utc_sin_zona(fecha)
+        columnas["fecha_cierre_usuario_desfase_min"] = None if desfase is None else desfase // timedelta(minutes=1)
+    if "presupuesto_oficial" in cambios:
+        columnas["presupuesto_usuario"] = cambios["presupuesto_oficial"]
+    return columnas
+
+
+def _fecha_del_usuario(fila: LicitacionFila) -> datetime | None:
+    fecha = _de_utc_sin_zona(fila.fecha_cierre_usuario)
+    if fecha is None:
+        return None
+    return fecha.astimezone(timezone(timedelta(minutes=fila.fecha_cierre_usuario_desfase_min or 0)))
 
 
 def a_licitacion(fila: LicitacionFila) -> Licitacion:
@@ -94,6 +120,10 @@ def a_licitacion(fila: LicitacionFila) -> Licitacion:
         publicada_en=_de_utc_sin_zona(fila.publicada_en),
         version_extraccion=fila.version_extraccion,
         version_cambios=fila.version_cambios,
+        fecha_cierre_usuario=_fecha_del_usuario(fila),
+        presupuesto_usuario=normalizar_decimal(fila.presupuesto_usuario)
+        if fila.presupuesto_usuario is not None
+        else None,
     )
 
 
@@ -118,6 +148,12 @@ def a_fila(licitacion: Licitacion, owner_id: OwnerId) -> LicitacionFila:
         publicada_en=_a_utc_sin_zona(licitacion.publicada_en),
         version_extraccion=licitacion.version_extraccion,
         version_cambios=licitacion.version_cambios,
+        **_columnas_de_correccion(
+            {
+                "fecha_cierre": licitacion.fecha_cierre_usuario,
+                "presupuesto_oficial": licitacion.presupuesto_usuario,
+            }
+        ),
     )
 
 
@@ -169,6 +205,21 @@ class LicitacionRepositorio:
                 .values(version_cambios=LicitacionFila.version_cambios + 1)
             )
             return int(resultado.rowcount) == 1  # type: ignore[attr-defined]
+
+    def corregir_ficha(self, licitacion_id: UUID, cambios: CorreccionUsuario, *, owner_id: OwnerId) -> None:
+        """Escribe solo los valores del usuario que trae `cambios`; `LicitacionPublicada` si no es un borrador.
+
+        La licitación queda bloqueada hasta el commit: una publicación terminada entre la anotación del cambio y esta
+        escritura no recibe la corrección.
+        """
+        with self._fabrica.begin() as sesion:
+            if bloquear_licitacion(sesion, licitacion_id, owner_id=owner_id) is not EstadoLicitacion.borrador:
+                raise LicitacionPublicada(licitacion_id)
+            sesion.execute(
+                update(LicitacionFila)
+                .where(LicitacionFila.id == licitacion_id, LicitacionFila.owner_id == owner_id)
+                .values(**_columnas_de_correccion(cambios))
+            )
 
     def publicar(
         self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime, version_cambios: int

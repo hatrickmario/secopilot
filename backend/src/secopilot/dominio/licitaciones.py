@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 # Colombia no tiene horario de verano: la fuente da la hora local sin zona y siempre es UTC-5.
@@ -57,6 +57,59 @@ class Licitacion:
     version_extraccion: int = 1
     # Sube con cada escritura sobre el borrador; `publicar` exige que no cambie desde que comprobó (EBI-141).
     version_cambios: int = 0
+    # Lo que corrigió administración (FR-28, EBI-81); `ficha` sigue siendo lo que dio SECOP II.
+    fecha_cierre_usuario: datetime | None = None
+    presupuesto_usuario: Decimal | None = None
+
+    @property
+    def fecha_cierre_efectiva(self) -> datetime | None:
+        """La del usuario si la hay; si no, la de la fuente."""
+        return self.ficha.fecha_cierre if self.fecha_cierre_usuario is None else self.fecha_cierre_usuario
+
+    @property
+    def presupuesto_efectivo(self) -> Decimal | None:
+        """El del usuario si lo hay; si no, el de la fuente."""
+        return self.ficha.presupuesto_oficial if self.presupuesto_usuario is None else self.presupuesto_usuario
+
+
+class CorreccionUsuario(TypedDict, total=False):
+    """Los valores del usuario que cambian: un campo ausente no cambia y `None` borra la corrección."""
+
+    fecha_cierre: datetime | None
+    presupuesto_oficial: Decimal | None
+
+
+def validar_fecha_usuario(fecha: datetime) -> datetime:
+    """La fecha con un desfase fijo, si se puede guardar y devolver igual; `ValueError` si no.
+
+    Exige zona, un desfase en minutos enteros y que en UTC quepa en un `DATETIME` de MariaDB (año 1000 o posterior).
+    """
+    desfase = fecha.utcoffset()
+    if desfase is None:
+        raise ValueError("la fecha debe llevar zona horaria")
+    if desfase % timedelta(minutes=1):
+        raise ValueError("el desfase de la fecha debe ser de minutos enteros")
+    try:
+        anio = fecha.astimezone(UTC).year
+    except OverflowError:
+        raise ValueError("la fecha está fuera de rango") from None
+    if anio < 1000:
+        raise ValueError("la fecha está fuera de rango")
+    return fecha.replace(tzinfo=timezone(desfase))
+
+
+def validar_presupuesto_usuario(valor: Decimal) -> Decimal:
+    """El presupuesto normalizado, si es mayor que 0, tiene hasta 2 decimales y cabe; `ValueError` si no.
+
+    No se redondea: más decimales de los que guarda la columna es un error.
+    """
+    if not valor.is_finite() or not 0 < valor < PRESUPUESTO_MAXIMO:
+        raise ValueError("el presupuesto debe ser mayor que 0 y menor que 10^22")
+    normalizado = normalizar_decimal(valor)
+    exponente = normalizado.as_tuple().exponent
+    if isinstance(exponente, int) and exponente < -2:
+        raise ValueError("el presupuesto admite como mucho 2 decimales")
+    return normalizado
 
 
 class LicitacionExistente(Exception):

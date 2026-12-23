@@ -14,7 +14,7 @@ from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.cumplimiento import RequisitoFijado, ResultadoAnalisis
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
-from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
+from secopilot.dominio.licitaciones import CorreccionUsuario, EstadoLicitacion, Licitacion
 from secopilot.dominio.postulaciones import Postulacion, Vinculo
 from secopilot.dominio.publicacion import ResultadoPublicar
 from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito, ResumenExtraccion
@@ -159,6 +159,13 @@ class RepositorioLicitaciones(Protocol):
 
     def anotar_cambio(self, licitacion_id: UUID, *, owner_id: OwnerId) -> bool:
         """Sube `version_cambios` del borrador; `False` (sin tocar nada) si no es un borrador de ese propietario."""
+        ...
+
+    def corregir_ficha(self, licitacion_id: UUID, cambios: CorreccionUsuario, *, owner_id: OwnerId) -> None:
+        """Escribe solo los valores del usuario que trae `cambios`, exigiendo el borrador en la misma operación.
+
+        `LicitacionPublicada` (sin tocar nada) si no es un borrador de ese propietario.
+        """
         ...
 
     def publicar(
