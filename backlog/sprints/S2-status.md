@@ -3,11 +3,11 @@
 Objetivo: cualquier proceso del dataset entra completo en el borrador: ZIP, todos los formatos, páginas escaneadas,
 proyecto y definitivo, adendas cargadas al crear y la ficha completa de SECOP II (`S2-plan.md`).
 Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) el 26-dic.
-Estado: planning en revisión.
-Actualizado: 2026-12-19, por Fabián con la sesión del planning (Claude Code). Fuente de verdad: Linear y GitHub; si
+Estado: planning fusionado el 23-dic (#122, HITL-1 de MJ); el run aún no ha empezado.
+Actualizado: 2026-12-23, por Fabián con la sesión del planning (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: HITL-1 del PR de planning. Lo revisa MJ, pone `hitl-approved` y lo fusiona. Después, Fabián saca
-EBI-153 y EBI-154 de *Triage* (HITL-2) y MJ lanza `/sprint-run 2`.
+Próxima acción: Fabián saca EBI-153 y EBI-154 de *Triage* (HITL-2). Después, MJ hace `git pull` en `master` y lanza
+`/sprint-run 2`.
 
 ## Historias
 
@@ -46,6 +46,8 @@ Fuera del run:
 | S2-11 · EBI-103 | Guía de anotación v1 y CO1.NTC.10633812 anotado (6 h) | todo | Fabián, en paralelo con el run |
 | S2-12 · EBI-104 | Close del sprint, el 26-dic | todo | Los dos ingenieros |
 | EBI-148 | Hallazgos de extracción y validación (HITL-4) | Pasa al Sprint 3 (P1), con EBI-136 | — |
+| EBI-157 | G5 ignora GHSA-rr9w-vmjp-9cg9 de `pillow` 13.0.0, sin versión corregida (bloqueaba todo PR) | fusionada (#125, 23-dic) | — |
+| EBI-158 | Subir `pillow` a la versión que corrige el GHSA y quitar la excepción de G5 | espera a que salga la versión corregida | Fabián, en un PR `factory/` |
 
 ## Decisiones de los ingenieros
 
@@ -55,6 +57,9 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 
 - Replanificar los Sprints 3 a 8 con las horas reales de S1 y S2: en el close de S2 (P0).
 - R6 (gold set de 4 procesos): se puede decidir en el close de S2 (P5).
+- Calendario: §5.5 del plan suponía el HITL-1 el 20 o 21-dic y fue el 23-dic. Con unas cuatro historias por día, el
+  lote 1 no termina antes del close del 26-dic. Decidir entre aplicar ya la línea de corte (S2-08b y S2-09 al Sprint
+  3), mover el close o aceptar que se queden más historias fuera.
 
 ## Pendiente para el close
 
