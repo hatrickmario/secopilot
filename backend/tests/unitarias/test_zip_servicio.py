@@ -15,7 +15,8 @@ from hypothesis import strategies as st
 
 from secopilot.dominio.documentos import Causa, RechazadoZip
 from secopilot.dominio.zip import LimitesZip
-from secopilot.servicios.zip import Expansion, ZipIlegible, expandir
+from secopilot.servicios import zip as modulo
+from secopilot.servicios.zip import TROZO, Expansion, ZipIlegible, expandir
 from tests.fabricas.zip import zip_anidado, zip_con_entradas, zip_corrupto, zip_sint
 
 PDF = b"%PDF-1.7 SINT "
@@ -34,7 +35,7 @@ def _expandir(
         contenido,
         limites=limites,
         formatos_admitidos=["PDF"],
-        huellas_existentes=set(),
+        huellas_existentes={},
         limite_archivo_bytes=limite_archivo,
         directorio=tmp_path,
     )
@@ -254,3 +255,87 @@ def test_ninguna_ruta_de_entrada_produce_un_archivo_fuera_del_directorio(ruta: s
         ficheros = [p for p in Path(raiz).rglob("*") if p.is_file()]
         assert ficheros == [a.ruta_temporal for a in expansion.archivos]
         assert all(p.parent == directorio for p in ficheros)
+
+
+def _con_firma_en_el_registro_final(contenido: bytes) -> bytes:
+    """El registro final con `PK\x05\x06` en sus campos de disco: `zipfile` lo abre; un `rfind` se queda corto."""
+    datos = bytearray(contenido)
+    datos[-18:-14] = b"PK\x05\x06"
+    return bytes(datos)
+
+
+def _con_datos_extensibles(contenido: bytes, extra: bytes) -> bytes:
+    """Añade datos extensibles al registro ZIP64: la posición del registro solo la dice el localizador."""
+    registro = contenido.rindex(b"PK\x06\x06")
+    datos = bytearray(contenido)
+    struct.pack_into("<Q", datos, registro + 4, 44 + len(extra))
+    datos[registro + 56 : registro + 56] = extra
+    return bytes(datos)
+
+
+@pytest.mark.parametrize("caso", ["registro_manipulado", "datos_extensibles"])
+def test_un_registro_final_hostil_no_salta_el_recuento(
+    caso: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if caso == "datos_extensibles":
+        monkeypatch.setattr(zipfile, "ZIP_FILECOUNT_LIMIT", 1)
+        contenido = _con_datos_extensibles(zip_con_entradas(150), b"SINT" * 8)
+    else:
+        contenido = _con_firma_en_el_registro_final(zip_con_entradas(150))
+    with zipfile.ZipFile(BytesIO(contenido)) as archivo:
+        assert len(archivo.infolist()) == 150, "`zipfile` lo abre entero"
+    abiertos: list[object] = []
+    monkeypatch.setattr(zipfile, "ZipFile", lambda *a, **k: abiertos.append(a))
+
+    expansion = _expandir(contenido, tmp_path, limites=replace(LIMITES, entradas_max=1))
+
+    assert expansion.rechazados == TODO_EL_ZIP
+    assert abiertos == []
+
+
+@pytest.mark.parametrize(("campo", "valor"), [(12, 0xFFFFFF), (12, 7)])
+def test_un_directorio_incoherente_es_ilegible_sin_abrirlo(
+    campo: int, valor: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    datos = bytearray(zip_con_entradas(3))
+    struct.pack_into("<L", datos, len(datos) - 22 + campo, valor)  # tamaño del directorio central
+    abiertos: list[object] = []
+    monkeypatch.setattr(zipfile, "ZipFile", lambda *a, **k: abiertos.append(a))
+
+    with pytest.raises(ZipIlegible):
+        _expandir(bytes(datos), tmp_path)
+    assert abiertos == []
+
+
+def test_si_se_abren_mas_entradas_de_las_contadas_es_ilegible(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(modulo, "_contar_registros", lambda *_: 2)
+
+    with pytest.raises(ZipIlegible):
+        _expandir(zip_con_entradas(3), tmp_path)
+
+
+def test_las_carpetas_de_windows_no_son_entradas(tmp_path: Path) -> None:
+    contenido = _zip_stored(("Anexos\\", b""), ("Anexos\\SINT-a.pdf", _pdf("a")))
+
+    expansion = _expandir(contenido, tmp_path, limites=replace(LIMITES, entradas_max=1))
+
+    assert [a.ruta_interna for a in expansion.archivos] == ["Anexos/SINT-a.pdf"]
+    assert expansion.rechazados == []
+
+
+def test_la_lectura_se_corta_al_pasar_el_limite_por_archivo(tmp_path: Path) -> None:
+    contenido = _zip_stored(("SINT-a.pdf", _pdf("a", 5 * TROZO)))
+    limites = replace(LIMITES, descomprimido_max_bytes=TROZO)
+
+    expansion = _expandir(contenido, tmp_path, limites=limites, limite_archivo=100)
+
+    assert _rechazos(expansion) == [("SINT-a.pdf", Causa.tamano_excedido)], "no se lee más que el primer trozo"
+
+
+def test_lo_leido_de_las_entradas_rechazadas_suma_al_total(tmp_path: Path) -> None:
+    contenido = _zip_stored(("SINT-a.pdf", _pdf("a", 600)), ("SINT-b.pdf", _pdf("b", 600)))
+    limites = replace(LIMITES, descomprimido_max_bytes=1000)
+
+    expansion = _expandir(contenido, tmp_path, limites=limites, limite_archivo=100)
+
+    assert expansion.rechazados == TODO_EL_ZIP

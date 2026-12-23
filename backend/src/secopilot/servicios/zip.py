@@ -29,11 +29,10 @@ from secopilot.dominio.documentos import (
     Documento,
     DocumentoEmpresa,
     RechazadoZip,
+    causa_de_rechazo,
     clave_objeto,
     clave_objeto_empresa,
     extension,
-    firma_coincide,
-    firma_de_zip,
     nombre_con_ruta,
 )
 from secopilot.dominio.licitaciones import en_utc
@@ -61,6 +60,9 @@ MB = 1024 * 1024
 TROZO = 64 * 1024
 METODOS_ADMITIDOS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)  # los demás descomprimen sin tope de memoria
 CIFRADA = 0x1
+# Posiciones, en lo que da `zipfile._EndRecData`, del tamaño del directorio central y del registro que lo cierra.
+_TAMANO_DIRECTORIO = 5
+_POSICION_FINAL = 9
 # El directorio central se lee entero al abrir: antes se cuentan sus registros (carpetas y archivos del sistema
 # incluidos, que no son entradas), con este margen sobre el límite de entradas.
 FACTOR_REGISTROS = 10
@@ -117,7 +119,7 @@ class _Arbol:
 
     limites: LimitesZip
     formatos: frozenset[str]
-    existentes: Collection[str]
+    existentes: Mapping[str, UUID]
     limite_archivo: int
     directorio: Path
     entradas: int = 0
@@ -133,19 +135,31 @@ class _Arbol:
         return self.directorio / str(uuid4())
 
     def abrir(self, contenido: BinaryIO) -> zipfile.ZipFile:
-        """El ZIP, tras contar sus registros; `ZipIlegible` o `_LimiteDelZip`."""
+        """El ZIP, tras contar sus registros; `ZipIlegible` o `_LimiteDelZip`.
+
+        Falla cerrado: sin un recuento válido no se abre, y lo que se abre no puede pasar de lo contado.
+        """
         tope = self.limites.entradas_max * FACTOR_REGISTROS + REGISTROS_DE_MARGEN
         try:
-            if _contar_registros(contenido, tope) > tope:
+            registros = _contar_registros(contenido, tope)
+            if registros > tope:
                 raise _LimiteDelZip
             contenido.seek(0)
-            return zipfile.ZipFile(contenido)
+            archivo = zipfile.ZipFile(contenido)
+            if len(archivo.infolist()) > registros:
+                archivo.close()
+                raise ZipIlegible
+            return archivo
         except _ERRORES_DE_ZIP as error:
             raise ZipIlegible from error
 
     def recorrer(self, archivo: zipfile.ZipFile, nivel: int, prefijo: str) -> None:
+        nombradas = ((info, _nombre(info)) for info in archivo.infolist())
         entradas = [
-            (info, _nombre(info)) for info in archivo.infolist() if not info.is_dir() and not es_ignorada(_nombre(info))
+            (info, nombre)
+            for info, nombre in nombradas
+            # las carpetas de un ZIP de Windows acaban en barra invertida, que `is_dir` no reconoce
+            if not normalizar_separadores(nombre).endswith("/") and not es_ignorada(nombre)
         ]
         self.entradas += len(entradas)
         if self.entradas > self.limites.entradas_max:
@@ -169,15 +183,14 @@ class _Arbol:
             return
         destino = self.temporal() if anidado or formato in self.formatos else None
         lectura = self._leer(archivo, info, destino)
-        causa = lectura.causa or self._causa(formato, lectura)
+        causa = lectura.causa or causa_de_rechazo(
+            ruta, self.formatos, lectura.inicio, lectura.tamano, self.limite_archivo, admite_zip=True
+        )
         if causa is None and anidado:
             assert destino is not None  # noqa: S101 - un anidado siempre se escribe
             self._anidado(destino, ruta, nivel)
         elif causa is None and lectura.huella in self.existentes:
-            existentes = self.existentes
-            self.rechazar(
-                ruta, Causa.duplicado, existentes.get(lectura.huella) if isinstance(existentes, Mapping) else None
-            )
+            self.rechazar(ruta, Causa.duplicado, self.existentes[lectura.huella])
         elif causa is None and lectura.huella in self.vistos:
             self.rechazar(ruta, Causa.duplicado)
         elif causa is None:
@@ -189,16 +202,6 @@ class _Arbol:
             self.rechazar(ruta, causa)
         if destino is not None:
             destino.unlink(missing_ok=True)
-
-    def _causa(self, formato: str, lectura: _Lectura) -> Causa | None:
-        anidado = formato == EXTENSION_ZIP
-        if not anidado and formato not in self.formatos:
-            return Causa.formato_no_admitido
-        if lectura.tamano > self.limite_archivo:
-            return Causa.tamano_excedido
-        if not (firma_de_zip(lectura.inicio) if anidado else firma_coincide(formato, lectura.inicio)):
-            return Causa.firma_no_coincide
-        return None
 
     def _leer(self, archivo: zipfile.ZipFile, info: zipfile.ZipInfo, destino: Path | None) -> _Lectura:
         """Descomprime por trozos; corta al pasar la razón o el tamaño por archivo, y todo el ZIP al pasar el total."""
@@ -227,7 +230,7 @@ class _Arbol:
                     if len(inicio) < VENTANA_FIRMA:
                         inicio += trozo[: VENTANA_FIRMA - len(inicio)]
                     if tamano > self.limite_archivo:
-                        # no se sigue leyendo; la causa la decide `_causa` (el formato va antes que el tamaño)
+                        # no se sigue leyendo; la causa la decide `causa_de_rechazo` (el formato va antes que el tamaño)
                         return _Lectura(None, "", tamano, inicio)
                     resumen.update(trozo)
                     if salida is not None:
@@ -260,30 +263,24 @@ def _nombre(info: zipfile.ZipInfo) -> str:
 def _contar_registros(contenido: BinaryIO, tope: int) -> int:
     """Cuántos registros tiene el directorio central, contando como mucho `tope + 1` y sin cargarlo entero.
 
-    Localiza el final del directorio como `zipfile` (también ZIP64). Si no lo encuentra, da 0 y abrir fallará.
+    El registro final (y el de ZIP64) los localiza el propio `zipfile`, para que no puedan discrepar de lo que abrirá.
+    `BadZipFile` si no hay un directorio válido: solo da 0 si está vacío.
     """
-    largo = contenido.seek(0, 2)
-    cola_desde = max(largo - 65_557 - 20 - 56, 0)
-    contenido.seek(cola_desde)
-    cola = contenido.read()
-    fin = cola.rfind(b"PK\x05\x06")
-    if fin < 0 or len(cola) - fin < 22:
-        return 0
-    tamano_directorio: int = struct.unpack_from("<L", cola, fin + 12)[0]
-    hasta = fin
-    if fin >= 76 and cola[fin - 20 : fin - 16] == b"PK\x06\x07" and cola[fin - 76 : fin - 72] == b"PK\x06\x06":
-        hasta = fin - 76
-        tamano_directorio = struct.unpack_from("<Q", cola, hasta + 40)[0]
-    posicion = cola_desde + hasta - tamano_directorio
-    final = cola_desde + hasta
-    registros = 0
-    while 0 <= posicion < final and registros <= tope:
-        contenido.seek(posicion)
+    final = zipfile._EndRecData(contenido)  # type: ignore[attr-defined]
+    if final is None:
+        raise zipfile.BadZipFile("sin registro final")
+    tamano = final[_TAMANO_DIRECTORIO]
+    inicio = final[_POSICION_FINAL] - tamano
+    if inicio < 0:
+        raise zipfile.BadZipFile("el directorio central empieza antes que el archivo")
+    leidos = registros = 0
+    while leidos < tamano and registros <= tope:
+        contenido.seek(inicio + leidos)
         cabecera = contenido.read(46)
         if len(cabecera) < 46 or not cabecera.startswith(b"PK\x01\x02"):
-            break
+            raise zipfile.BadZipFile("directorio central incoherente")
         nombre, extra, comentario = struct.unpack_from("<3H", cabecera, 28)
-        posicion += 46 + nombre + extra + comentario
+        leidos += 46 + nombre + extra + comentario
         registros += 1
     return registros
 
@@ -293,15 +290,15 @@ def expandir(
     *,
     limites: LimitesZip,
     formatos_admitidos: Collection[str],
-    huellas_existentes: Collection[str],
+    huellas_existentes: Mapping[str, UUID],
     limite_archivo_bytes: int,
     directorio: Path,
 ) -> Expansion:
     """Los archivos admitidos de un ZIP, también de los anidados, y los rechazados con su causa; `ZipIlegible`.
 
     Si las entradas o el descomprimido de todo el árbol pasan del límite, no hay archivos y el único rechazado, sin
-    ruta, es `zip_limite_excedido`. Si `huellas_existentes` es un diccionario de huella a id de documento, el rechazo
-    `duplicado` dice cuál era.
+    ruta, es `zip_limite_excedido`. `huellas_existentes` va de huella a id de documento: el rechazo `duplicado` dice
+    cuál era.
     """
     arbol = _Arbol(
         limites,
