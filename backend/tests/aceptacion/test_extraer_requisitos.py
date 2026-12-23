@@ -49,6 +49,7 @@ LINEA_D = "SINT El proponente debe disponer de un director de proyecto."
 LINEA_INVENTADA = "SINT El proponente debe entregar una muestra fisica del producto."
 VACIA: dict[str, Any] = {"requisitos": []}
 MAL_FORMADA = "SINT esto no es JSON {"
+RECHAZO = "SINT rechazo"
 
 
 def _importar(nombre: str) -> Any:
@@ -74,9 +75,25 @@ def _cliente_reproductor() -> Any:
 
 
 def _cliente_simulado(respuestas: list[str | dict[str, Any]]) -> Any:
+    """`ClienteSimulado` envuelto en `ClienteValidado`; la respuesta `RECHAZO` es una negativa del modelo."""
     modelo = _importar("secopilot.ia.modelo")
+
+    class SimuladoQueRechaza(modelo.ClienteSimulado):  # type: ignore[misc, name-defined]
+        def completar(self, peticion: Any, intento: int = 0) -> Any:
+            cruda = super().completar(peticion, intento)
+            if cruda.texto == RECHAZO:
+                raise modelo.FalloModelo(
+                    "rechazo",
+                    prompt_id=peticion.prompt_id,
+                    huella="SINT",
+                    reintentos=intento,
+                    tokens_entrada=cruda.tokens_entrada,
+                    tokens_salida=cruda.tokens_salida,
+                )
+            return cruda
+
     return modelo.ClienteValidado(
-        modelo.ClienteSimulado(respuestas), concurrencia_max=4, precios=RAIZ / "prompts" / "precios.yaml"
+        SimuladoQueRechaza(respuestas), concurrencia_max=4, precios=RAIZ / "prompts" / "precios.yaml"
     )
 
 
@@ -293,3 +310,22 @@ def test_salida_mal_formada_persistente(cliente_admin: Any, contenedor: Any, lic
     assert extraccion["hecho"] == 0
     assert [f["unidad_id"] for f in extraccion["fallidos"]] == [documento_id]
     assert extraccion["fallidos"][0]["causa"], "el avance debe llevar la causa del trabajo fallido"
+
+
+@pytest.mark.fr("FR-07")
+@pytest.mark.scenario("extraer-requisitos:pagina-rechazada-por-el-modelo")
+@pytest.mark.parametrize(
+    "contenedor",
+    [[{"requisitos": [_propuesta(LINEA_A, 1)]}, RECHAZO, {"requisitos": [_propuesta(LINEA_C, 3)]}]],
+    indirect=True,
+)
+def test_pagina_rechazada_por_el_modelo(cliente_admin: Any, contenedor: Any, licitacion_id: str) -> None:
+    documento_id = _extraer(cliente_admin, contenedor, licitacion_id, _pliego(3, LINEA_A, LINEA_C))
+    doc = _documento(cliente_admin, licitacion_id, documento_id)
+    assert doc["estado"] == "procesado", f"el documento quedó {doc['estado']} ({doc.get('causa_fallo')})"
+    assert doc["paginas_sin_extraer"] == [2]
+    propuestas = _requisitos(cliente_admin, licitacion_id, documento_id)
+    assert sorted((p["pagina"], _normalizar(p["texto_literal"])) for p in propuestas) == [
+        (1, _normalizar(LINEA_A)),
+        (3, _normalizar(LINEA_C)),
+    ]
