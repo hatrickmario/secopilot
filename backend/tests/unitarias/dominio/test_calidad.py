@@ -54,6 +54,15 @@ def test_una_tabla_sin_estructura_deja_la_calidad_en_la_mitad_como_mucho() -> No
         "¿Cumple?",
         "«Pliego»",
         "muy",
+        "más",
+        "sí",
+        "él",
+        "según",
+        '"casa"',
+        "'casa'",
+        "[casa]",
+        "{casa}",
+        "¡casa!",
         "PINGÜINO",
         "año",
         "Y",
@@ -75,7 +84,24 @@ def test_palabras_legibles(palabra: str) -> None:
 
 @pytest.mark.parametrize(
     "palabra",
-    ["x", "xyz", "ççç", "(cid:12)", "(cid:abc)", "pro\x00ponente", "\x07", "@@@", "1//2", "A..1"],
+    [
+        "i",
+        '"x"',
+        "'x'",
+        "[x]",
+        "{x}",
+        "x!",
+        "x",
+        "xyz",
+        "ççç",
+        "(cid:12)",
+        "(cid:abc)",
+        "pro\x00ponente",
+        "\x07",
+        "@@@",
+        "1//2",
+        "A..1",
+    ],
 )
 def test_palabras_ilegibles(palabra: str) -> None:
     assert calidad_unidad(palabra) == 0.0

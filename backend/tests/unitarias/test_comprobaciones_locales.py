@@ -6,7 +6,7 @@ Las pruebas usan `tmp_path` con un PDF `SINT-` y la API en memoria; nunca la car
 import time
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from secopilot.api.app import crear_app
+from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
 from secopilot.harness import comprobaciones_locales as modulo
 from secopilot.harness.comprobaciones_locales import (
     ComprobacionFallida,
@@ -32,6 +33,7 @@ from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pdf_ilegible, pliego_sint
 from tests.fabricas.zip import zip_corrupto, zip_sint
 from tests.rutas import RAIZ
+from tests.unitarias.publicar import publicar_en_almacen
 
 CODIGO = "CO1.NTC.10633812"
 RELATIVO = f"{CODIGO}/1-Pliegos/SINT-pliego.pdf"
@@ -825,6 +827,39 @@ def test_un_archivo_que_falla_no_quita_los_datos_del_otro(
     assert resultado.estado == "falla"
     assert "bajo el umbral: p. 2" in resultado.detalle
     assert "SINT-escaneado.pdf: el archivo de la fila no existe" in resultado.detalle
+
+
+def test_en_una_pasada_completa_el_archivo_que_ya_no_se_puede_adjuntar_no_hace_fallar_la_fila(
+    raiz_empresa: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    (raiz_empresa / ESCANEADO).write_bytes(pliego_sint(1, paginas_sin_texto=[1]))
+    contenedor = _con_pliego_valorable()
+    worker(contenedor)
+
+    resultados = _comprobar_filas(contenedor, raiz_empresa, FILA_REPOSITORIO + FILA_VALORACION + FILA_CALIDAD)
+
+    valoracion, calidad = resultados[-2:]
+    assert valoracion.estado == "ok", valoracion.detalle
+    assert calidad.estado == "ok", calidad.detalle
+    assert calidad.detalle.startswith("SINT-pliego.pdf: ")
+    assert "calidad mínima" in calidad.detalle
+    assert calidad.detalle.endswith("SINT-escaneado.pdf: la licitación está publicada y no tiene el archivo")
+
+
+def test_una_licitacion_publicada_sin_el_pliego_si_es_un_fallo(
+    raiz_calidad: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    contenedor = _con_modelo([], frozenset({"lectura"}))
+    worker(contenedor)
+    _comprobar_calidad(contenedor, raiz_calidad)
+    (licitacion,) = contenedor.licitaciones.listar(owner_id=OWNER_ADMINISTRACION)
+    assert publicar_en_almacen(contenedor, licitacion.id, datetime(2026, 12, 23, tzinfo=UTC))
+    (raiz_calidad / RELATIVO).write_bytes(pliego_sint(1, "SINT otro pliego"))
+
+    resultado = _comprobar_calidad(contenedor, raiz_calidad)
+
+    assert resultado.estado == "falla"
+    assert "SINT-pliego.pdf: la licitación está publicada y no tiene el archivo" in resultado.detalle
 
 
 def test_un_documento_que_no_se_puede_leer_es_un_fallo_con_su_causa(

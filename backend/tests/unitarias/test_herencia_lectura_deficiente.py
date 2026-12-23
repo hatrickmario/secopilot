@@ -4,6 +4,10 @@ from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
+from fastapi.testclient import TestClient
+
+from secopilot.api.app import crear_app
 from secopilot.contrato.documentos import CalidadPagina, Documento
 from secopilot.dominio.bloques import ResumenLectura
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, Perfil
@@ -17,7 +21,9 @@ from secopilot.trabajos import cola
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pliego_sint
 from tests.rutas import RAIZ
+from tests.unitarias.publicar import publicar_en_almacen
 from tests.unitarias.test_extraccion_servicio import (
+    AHORA,
     LINEA,
     _adjuntar,
     _documento,
@@ -28,8 +34,9 @@ from tests.unitarias.test_extraccion_servicio import (
     _trabajo,
 )
 from tests.unitarias.test_persistencia_requisitos import _resultado
+from tests.unitarias.test_postulaciones_servicio import EMPRESA, _con_postulacion
 
-# Con el pie de la fábrica (4 palabras legibles), 3 palabras ilegibles: calidad 0,4.
+# Seis palabras ilegibles. En una página con `LINEA` y el pie de la fábrica, la calidad es 0,647.
 BORROSA = "xz qk zzt\nxz qk zzt"
 
 
@@ -97,7 +104,7 @@ def test_la_propuesta_de_una_pagina_deficiente_queda_pendiente_sin_llamar_al_val
 
 def test_el_umbral_que_marca_la_propuesta_es_el_de_la_extraccion() -> None:
     contenedor = _contenedor(_salida(_propuesta()), {"respalda": True, "motivo": "SINT"})
-    _con_umbral(contenedor, 0.4)  # la página vale 0,4: no está por debajo
+    _con_umbral(contenedor, 0.4)  # la página vale 0,647: no está por debajo
 
     licitacion_id, requisito = _extraido(contenedor)
     _con_umbral(contenedor, 0.9)
@@ -120,6 +127,60 @@ def test_la_propuesta_deficiente_se_confirma_como_las_demas_y_la_empresa_no_ve_l
     assert confirmado.id == requisito.id
     visible = para_empresa(confirmado)
     assert (visible.lectura_deficiente, visible.motivo_revision) == (False, None)
+
+
+def _cliente_empresa(contenedor: Contenedor, empresa_id: UUID) -> TestClient:
+    contenedor.crear_cuenta("SINT-A", "SINT-clave", "empresa", empresa_id=empresa_id)
+    cliente = TestClient(crear_app(contenedor), headers={"X-Requested-With": "secopilot-web"})
+    assert cliente.post("/api/v1/sesion", json={"usuario": "SINT-A", "clave": "SINT-clave"}).status_code == 200
+    return cliente
+
+
+def test_extraer_desde_una_lectura_anterior_a_la_calidad_no_marca_y_valida(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor = _contenedor(_salida(_propuesta()), {"respalda": True, "motivo": "SINT"})
+    resumen = contenedor.bloques.resumen
+
+    def anterior(*args: Any, **kwargs: Any) -> ResumenLectura | None:
+        lectura = resumen(*args, **kwargs)
+        return None if lectura is None else replace(lectura, calidades=None)
+
+    monkeypatch.setattr(contenedor.bloques, "resumen", anterior)
+
+    _, requisito = _extraido(contenedor)
+
+    assert not requisito.lectura_deficiente
+    assert (requisito.estado_revision, requisito.motivo_revision) == ("validado_automaticamente", "SINT")
+
+
+def test_la_empresa_no_ve_la_marca_en_el_detalle_del_requisito() -> None:
+    contenedor = _contenedor(_salida(_propuesta()))
+    licitacion_id, requisito = _extraido(contenedor)
+    confirmar_pendientes(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION, cuenta_id=uuid4())
+    assert publicar_en_almacen(contenedor, licitacion_id, AHORA)
+    cliente = _cliente_empresa(contenedor, uuid4())
+
+    detalle = cliente.get(f"/api/v1/licitaciones/{licitacion_id}/requisitos/{requisito.id}")
+
+    assert detalle.status_code == 200
+    assert (detalle.json()["lectura_deficiente"], detalle.json()["motivo_revision"]) == (False, None)
+
+
+def test_el_repositorio_y_las_evidencias_marcan_con_el_umbral_vigente() -> None:
+    contenedor, postulacion_id, requisito_id = _con_postulacion()
+    cliente = _cliente_empresa(contenedor, EMPRESA)
+    pdf = pliego_sint(1, f"{LINEA}\n{BORROSA}")
+    archivos = [("archivos", ("SINT-a.pdf", pdf, "application/pdf"))]
+    repositorio = "/api/v1/repositorio/documentos"
+    evidencias = f"/api/v1/postulaciones/{postulacion_id}/requisitos/{requisito_id}/evidencias"
+    assert cliente.post(repositorio, files=archivos).status_code == 201
+    drenar(contenedor)
+
+    for umbral, marcadas in ((0.6, []), (0.9, [1])):
+        _con_umbral(contenedor, umbral)
+        (listado,) = [d for d in cliente.get(repositorio).json()["elementos"] if d["nombre"] == "SINT-a.pdf"]
+        (evidencia,) = cliente.post(evidencias, files=archivos).json()["guardados"]
+        assert (listado["calidad"], listado["paginas_lectura_deficiente"]) == (0.647, marcadas)
+        assert (evidencia["existente"], evidencia["paginas_lectura_deficiente"]) == (True, marcadas)
 
 
 def test_la_marca_se_guarda_con_el_requisito_y_una_fila_antigua_no_la_tiene() -> None:

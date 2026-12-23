@@ -61,6 +61,10 @@ class ComprobacionFallida(Exception):
     """La comprobación no dio el valor esperado; el mensaje va al informe, sin texto de documentos."""
 
 
+class ArchivoNoAdjuntable(ComprobacionFallida):
+    """La licitación ya está publicada sin el archivo, así que no se puede adjuntar."""
+
+
 @dataclass(frozen=True)
 class Fila:
     """Una fila de la tabla: sus seis columnas, sin las comillas invertidas de los códigos."""
@@ -189,7 +193,7 @@ def _adjuntar(contexto: Contexto, fila: Fila) -> Adjunto:
     if licitacion.estado.value == "publicada":  # S1-11b la publica; ya no admite documentos
         documento = _por_huella(_documentos(cliente, ruta_licitacion), _sha256(original))
         if documento is None:
-            raise ComprobacionFallida("la licitación está publicada y no tiene el archivo")
+            raise ArchivoNoAdjuntable("la licitación está publicada y no tiene el archivo")
         return Adjunto(ruta_licitacion, documento, original, "ya estaba adjunto (licitación publicada)")
 
     subida = cliente.post(
@@ -644,8 +648,9 @@ def _resumen_calidad(documento: Documento) -> str:
 def rutina_calidad(contexto: Contexto, fila: Fila) -> str:
     """S2-04c-calidad: adjunta el pliego y el otro archivo de la fila y, leídos, informa de su calidad por página.
 
-    No tiene valor esperado. Un archivo que falla no quita los datos del otro, pero la fila queda en fallo: por ejemplo,
-    si la licitación ya se publicó (S1-11b) sin él.
+    No tiene valor esperado. Un archivo que falla no quita los datos del otro, pero la fila queda en fallo. La excepción es
+    el otro archivo cuando la licitación ya se publicó sin él (en una pasada completa la publica S1-11b): se dice en el
+    resultado y la fila no falla.
     """
     referencia = PLIEGO_Y_OTRO.fullmatch(fila.archivo)
     if referencia is None:
@@ -660,7 +665,9 @@ def rutina_calidad(contexto: Contexto, fila: Fila) -> str:
             adjunto = _adjuntar(contexto, replace(fila, archivo=relativo))
             detalle = _resumen_calidad(_esperar_leido(contexto, contexto.cliente("admin"), adjunto))
         except ComprobacionFallida as error:
-            fallos += 1
+            # Sin el pliego la fila no tiene nada que informar: eso sí es un fallo.
+            if not (isinstance(error, ArchivoNoAdjuntable) and relativo == referencia[2]):
+                fallos += 1
             detalle = str(error)
         partes.append(f"{Path(relativo).name}: {detalle}")
     informe_por_documento = ". ".join(partes)
