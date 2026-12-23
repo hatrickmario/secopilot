@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.licitaciones import EstadoLicitacion
-from secopilot.dominio.publicacion import CondicionPublicacion
+from secopilot.dominio.publicacion import CondicionPublicacion, ResultadoPublicar
 from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario
 from secopilot.persistencia.licitaciones import LicitacionRepositorio, bloquear_licitacion
 from secopilot.persistencia.requisitos import DecisionFila, RequisitoFila
@@ -261,3 +261,37 @@ def test_reencolar_vencidos_admite_una_licitacion_que_cambia_tras_la_lectura_pre
     assert trabajo is not None
     assert trabajo.estado is EstadoTrabajo.fallido
     assert _version_cambios(licitaciones, licitacion_id) == antes + 2  # la de la otra sesión y la del fallo
+
+
+def test_publicar_entre_la_lectura_previa_y_el_cierre_lo_descarta(
+    fabrica_cola: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    licitaciones = LicitacionRepositorio(fabrica_cola)
+    licitacion_id = _licitacion(_contenedor_postulaciones(fabrica_cola))
+    almacen = AlmacenTrabajosSql(fabrica_cola, Reloj())
+    identificador = almacen.encolar(_trabajo_de(licitacion_id, Etapa.extraccion))
+    trabajo = almacen.reclamar({Etapa.extraccion})
+    assert trabajo is not None
+    assert trabajo.token_reclamo is not None
+    antes = _version_cambios(licitaciones, licitacion_id)
+    lectura_previa = almacen._licitacion_de_requisitos
+
+    def leer_y_dejar_que_otra_publique(*args: Any) -> UUID | None:
+        leida = lectura_previa(*args)
+        resultado = licitaciones.publicar(
+            licitacion_id, owner_id=OWNER_ADMINISTRACION, publicada_en=Reloj().ahora, version_cambios=antes
+        )
+        assert resultado is ResultadoPublicar.publicada
+        return leida
+
+    monkeypatch.setattr(almacen, "_licitacion_de_requisitos", leer_y_dejar_que_otra_publique)
+    siguiente = _trabajo_de(licitacion_id, Etapa.validacion)
+
+    cierre = almacen.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, None, [siguiente])
+
+    assert cierre is Cierre.descartado
+    cerrado = almacen.obtener(identificador)
+    assert cerrado is not None
+    assert cerrado.estado is EstadoTrabajo.hecho
+    assert len(almacen.listar_ambito_global(Ambito.licitacion, licitacion_id)) == 1  # sin encolar la siguiente
+    assert _version_cambios(licitaciones, licitacion_id) == antes
