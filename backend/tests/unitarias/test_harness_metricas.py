@@ -9,6 +9,7 @@ from hypothesis import strategies as st
 
 from secopilot.harness.emparejamiento import Elemento, Par, emparejar, solape
 from secopilot.harness.gold import GoldInvalido, leer_gold, traducir_categoria, traducir_tipo
+from secopilot.harness.informe import Repeticion, metricas_gold
 from secopilot.harness.metricas import coincidencia, exactitud, precision, razon, recall
 
 
@@ -99,3 +100,44 @@ def test_otra_pagina_y_bajo_umbral_no_empareja() -> None:
     resultado = emparejar([_e("e1", 2, "0123456789"), _e("e2", 1, "zzzzzzzzzz")], [_e("a1", 1, "0123456789")])
     assert resultado.pares == []
     assert [e.id for e in resultado.sin_anotado] == ["e1", "e2"]
+
+
+def _repeticion(guardadas: list[Elemento], estados: dict[str, str]) -> Repeticion:
+    return Repeticion(1, 0, None, guardadas, estados, None)  # type: ignore[arg-type]  # las métricas no leen la ejecución
+
+
+@pytest.mark.scenario("pruebas-pendientes-s1:propuestas-confirmadas-en-las-metricas-del-gold")
+def test_las_confirmadas_cuentan_como_validadas() -> None:
+    estados = {
+        "confirmada": "confirmado",
+        "automatica": "validado_automaticamente",
+        "sobrante": "confirmado",
+        "descartada": "descartado",
+        "pendiente": "pendiente_revision",
+    }
+    textos = {
+        "confirmada": "aaaaaaaaaa",
+        "automatica": "bbbbbbbbbb",
+        "sobrante": "cccccccccc",
+        "descartada": "dddddddddd",
+        "pendiente": "eeeeeeeeee",
+    }
+    anotados = [_e(f"a-{i}", 1, textos[i]) for i in ("confirmada", "automatica")]
+
+    metricas = metricas_gold(_repeticion([_e(i, 1, t) for i, t in textos.items()], estados), anotados, (1, 1))
+
+    assert (metricas["validadas"], metricas["pendientes"], metricas["validadas_sin_anotado"]) == (3, 1, 1)
+
+
+@pytest.mark.scenario("pruebas-pendientes-s1:desempate-por-orden")
+def test_a_igual_solape_se_empareja_la_propuesta_de_menor_orden() -> None:
+    texto = "0123456789"
+    despues, antes = _e("despues", 1, texto, orden=2), _e("antes", 1, texto, orden=1)
+
+    resultado = emparejar([despues, antes], [_e("a1", 1, texto)])
+
+    assert [p.extraido.id for p in resultado.pares] == ["antes"]
+    assert [e.id for e in resultado.sin_anotado] == ["despues"]
+    estados = {"antes": "pendiente_revision", "despues": "confirmado"}
+    metricas = metricas_gold(_repeticion([despues, antes], estados), [_e("a1", 1, texto)], (1, 1))
+    assert (metricas["validadas"], metricas["validadas_sin_anotado"]) == (1, 1)
