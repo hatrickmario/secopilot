@@ -36,8 +36,10 @@ from secopilot.dominio.trabajos import (
     crear_trabajo,
     hora_utc_sin_zona,
 )
+from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.persistencia.base import HORA, Base
 from secopilot.persistencia.bloques import escribir_resultado
+from secopilot.persistencia.documentos import escribir_expansion
 from secopilot.persistencia.licitaciones import bloquear_licitacion, subir_version_cambios
 from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
 from secopilot.persistencia.resultados import escribir_valoracion
@@ -273,11 +275,15 @@ class AlmacenTrabajosSql:
         """Cierra el trabajo, escribe su resultado y encola los siguientes en la misma transacción, si el token es suyo.
 
         `perdido` si el trabajo se reencoló mientras tanto: no se escribe nada, tampoco el resultado. `descartado` si es
-        una `extraccion` o `validacion` de una licitación ya publicada: queda `hecho` sin escribir en los requisitos.
+        una `extraccion`, una `validacion` o la expansión de un ZIP de una licitación ya publicada: queda `hecho` sin
+        escribir en ella.
         """
         ahora = self._ahora()
         licitacion_id = None
-        if estado is not EstadoTrabajo.pendiente and not isinstance(
+        if isinstance(resultado, ResultadoExpansion):
+            if resultado.tipo_propietario is TipoPropietario.administracion:  # su ámbito es la licitación
+                licitacion_id = resultado.ambito_id
+        elif estado is not EstadoTrabajo.pendiente and not isinstance(
             resultado, ResultadoLectura | ResultadoIndexacion | ResultadoValoracion
         ):
             licitacion_id = self._licitacion_de_requisitos(trabajo_id)
@@ -316,6 +322,9 @@ class AlmacenTrabajosSql:
                 )
             elif isinstance(pendiente, ResultadoValoracion):
                 escribir_valoracion(sesion, pendiente)
+            elif isinstance(pendiente, ResultadoExpansion):
+                omitidos = escribir_expansion(sesion, pendiente)
+                siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
             elif pendiente is not None:
                 escribir_resultado(sesion, pendiente)
             if estado is EstadoTrabajo.fallido:

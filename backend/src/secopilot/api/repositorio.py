@@ -6,7 +6,6 @@ multipart igual que la de una licitación (ver `api.documentos`): primero sesió
 """
 
 from typing import Any
-from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
@@ -14,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from secopilot.api.dependencias import contenedor_actual, declarar, empresa_actual, respuesta_problema
-from secopilot.api.documentos import BINARIO, CUERPO_MULTIPART, archivos_subidos
+from secopilot.api.documentos import BINARIO, CUERPO_MULTIPART, archivos_subidos, disposicion
 from secopilot.api.errores import documento_no_encontrado
 from secopilot.contrato.documentos import Documento, ListaDocumentos, Rechazado, ResultadoSubida
 from secopilot.dominio.cuentas import OwnerId
@@ -51,6 +50,8 @@ async def cargar_documentos(
 ) -> ResultadoSubida:
     """Guarda cada PDF tal cual en el repositorio de la empresa de la sesión, con su huella SHA-256, y lo deja en cola.
 
+    Un `.zip` se guarda como contenedor y el worker lo expande, como en una licitación.
+
     Multipart con uno o más campos `archivos`, con las mismas comprobaciones y causas de rechazo que la subida de una
     licitación (`duplicado` es por repositorio: el mismo PDF en dos empresas no es un duplicado). Si se rechazan todos, la
     respuesta sigue siendo 201 con `guardados` vacío.
@@ -76,7 +77,10 @@ def listar(
 ) -> ListaDocumentos:
     """Los documentos de la empresa de la sesión por orden de carga, con su estado y, si ya se leyeron, sus páginas."""
     documentos = listar_documentos(contenedor, owner_id=owner_id)
-    elementos = [Documento.desde_dominio(x.documento, x.estado, x.lectura, x.causa_fallo) for x in documentos]
+    elementos = [
+        Documento.desde_dominio(x.documento, x.estado, x.lectura, x.causa_fallo, rechazados=x.rechazados)
+        for x in documentos
+    ]
     return ListaDocumentos(elementos=elementos, total=len(elementos))
 
 
@@ -109,7 +113,7 @@ def contenido(
         media_type="application/octet-stream",
         headers={
             "Content-Length": str(documento.tamano_bytes),
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(documento.nombre)}",
+            "Content-Disposition": disposicion(documento.nombre),
             "X-Content-Type-Options": "nosniff",
         },
     )

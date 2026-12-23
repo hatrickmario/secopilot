@@ -10,7 +10,10 @@ from secopilot.dominio.cumplimiento import ResultadoValoracion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.requisitos import ResultadoExtraccion
 from secopilot.dominio.revision import ResultadoValidacion
+from secopilot.dominio.zip import ResultadoExpansion
 
 # Los que nacen de un documento: si se retira, su trabajo falla sin escribir nada.
-ResultadoDeDocumento = ResultadoLectura | ResultadoIndexacion | ResultadoExtraccion | ResultadoValidacion
+ResultadoDeDocumento = (
+    ResultadoLectura | ResultadoIndexacion | ResultadoExtraccion | ResultadoValidacion | ResultadoExpansion
+)
 ResultadoEtapa = ResultadoDeDocumento | ResultadoValoracion

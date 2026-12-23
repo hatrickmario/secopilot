@@ -7,16 +7,36 @@ veces el mismo contenido es un duplicado, con cualquier nombre. Un documento de 
 
 from datetime import datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, Computed, ForeignKey, Index, String, UniqueConstraint, Uuid, delete, select
+from sqlalchemy import (
+    BigInteger,
+    Computed,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    Uuid,
+    delete,
+    select,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
-from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente
+from secopilot.dominio.documentos import (
+    LONGITUD_RUTA,
+    Causa,
+    Documento,
+    DocumentoEmpresa,
+    DocumentoExistente,
+    RechazadoZip,
+    TipoContenido,
+)
 from secopilot.dominio.licitaciones import en_utc
 from secopilot.dominio.trabajos import TipoPropietario
+from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.persistencia.base import HORA, Base
 
 HUELLA_UNICA = "uq_documentos_ambito_huella"
@@ -50,10 +70,33 @@ class DocumentoFila(Base):
     ambito_id: Mapped[UUID] = mapped_column(
         Uuid(native_uuid=True), Computed("coalesce(licitacion_id, owner_id)", persisted=True), nullable=True
     )  # nunca es nulo (`owner_id` no lo es), pero MariaDB no admite NOT NULL en una columna generada
-    nombre: Mapped[str] = mapped_column(String(255))
+    nombre: Mapped[str] = mapped_column(String(LONGITUD_RUTA))
     huella_sha256: Mapped[str] = mapped_column(String(64))
     tamano_bytes: Mapped[int] = mapped_column(BigInteger)
     creado_en: Mapped[datetime] = mapped_column(HORA)
+    tipo_contenido: Mapped[str] = mapped_column(String(10), server_default=TipoContenido.archivo.value)
+    origen_zip_id: Mapped[UUID | None] = mapped_column(Uuid(native_uuid=True))
+    ruta_interna: Mapped[str | None] = mapped_column(String(LONGITUD_RUTA))
+
+
+class RechazoZipFila(Base):
+    """Fila de `rechazos_zip`: las entradas de un ZIP que no se convirtieron en documento. Cae con su ZIP."""
+
+    __tablename__ = "rechazos_zip"
+    __table_args__ = (
+        Index("ix_rechazos_zip_documento", "documento_id"),
+        Index("ix_rechazos_zip_ambito", "tipo_propietario", "owner_id", "ambito_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True), primary_key=True)
+    documento_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True), ForeignKey("documentos.id", ondelete="CASCADE"))
+    tipo_propietario: Mapped[str] = mapped_column(String(20))
+    owner_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    ambito_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
+    orden: Mapped[int] = mapped_column(Integer)
+    ruta_interna: Mapped[str] = mapped_column(String(LONGITUD_RUTA))
+    causa: Mapped[str] = mapped_column(String(40))
+    existente_id: Mapped[UUID | None] = mapped_column(Uuid(native_uuid=True))
 
 
 def a_documento(fila: DocumentoFila) -> Documento:
@@ -65,6 +108,9 @@ def a_documento(fila: DocumentoFila) -> Documento:
         huella_sha256=fila.huella_sha256,
         tamano_bytes=fila.tamano_bytes,
         creado_en=en_utc(fila.creado_en),
+        tipo_contenido=TipoContenido(fila.tipo_contenido),
+        origen_zip_id=fila.origen_zip_id,
+        ruta_interna=fila.ruta_interna,
     )
 
 
@@ -79,7 +125,82 @@ def a_fila(documento: Documento, owner_id: OwnerId) -> DocumentoFila:
         huella_sha256=documento.huella_sha256,
         tamano_bytes=documento.tamano_bytes,
         creado_en=en_utc(documento.creado_en).replace(tzinfo=None),
+        tipo_contenido=documento.tipo_contenido.value,
+        origen_zip_id=documento.origen_zip_id,
+        ruta_interna=documento.ruta_interna,
     )
+
+
+def _leer_rechazos(
+    fabrica: sessionmaker[Session], tipo: TipoPropietario, ambito_id: UUID, owner_id: OwnerId
+) -> dict[UUID, list[RechazadoZip]]:
+    consulta = (
+        select(RechazoZipFila)
+        .where(
+            RechazoZipFila.tipo_propietario == tipo.value,
+            RechazoZipFila.owner_id == owner_id,
+            RechazoZipFila.ambito_id == ambito_id,
+        )
+        .order_by(RechazoZipFila.documento_id, RechazoZipFila.orden)
+    )
+    rechazos: dict[UUID, list[RechazadoZip]] = {}
+    with fabrica() as sesion:
+        for fila in sesion.execute(consulta).scalars():
+            rechazos.setdefault(fila.documento_id, []).append(
+                RechazadoZip(fila.ruta_interna, Causa(fila.causa), fila.existente_id)
+            )
+    return rechazos
+
+
+def escribir_expansion(sesion: Session, resultado: ResultadoExpansion) -> set[UUID]:
+    """Escribe los hijos y los rechazos de un ZIP en la transacción de `sesion`; da los ids que no se crearon.
+
+    Un hijo cuya huella llegó al destino entre la expansión y el cierre queda como rechazo `duplicado`: se inserta
+    en un punto de salvaguarda, y la restricción de huella deshace solo esa fila. Las lecturas llevan `FOR UPDATE`
+    (ver `insertar_trabajo`).
+    """
+    omitidos: set[UUID] = set()
+    rechazados = list(resultado.rechazados)
+    for hijo in resultado.hijos:
+        documento = hijo.documento
+        fila = (
+            a_fila(documento, resultado.owner_id)
+            if isinstance(documento, Documento)
+            else a_fila_empresa(documento, resultado.owner_id)
+        )
+        try:
+            with sesion.begin_nested():
+                sesion.add(fila)
+        except IntegrityError as error:
+            if not _es_huella_repetida(error):
+                raise
+            omitidos.add(documento.id)
+            existente = sesion.execute(
+                select(DocumentoFila.id)
+                .where(
+                    DocumentoFila.tipo_propietario == resultado.tipo_propietario.value,
+                    DocumentoFila.ambito_id == resultado.ambito_id,
+                    DocumentoFila.huella_sha256 == documento.huella_sha256,
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            rechazados.append(RechazadoZip(documento.ruta_interna or "", Causa.duplicado, existente))
+    sesion.add_all(
+        RechazoZipFila(
+            id=uuid4(),
+            documento_id=resultado.documento_id,
+            tipo_propietario=resultado.tipo_propietario.value,
+            owner_id=resultado.owner_id,
+            ambito_id=resultado.ambito_id,
+            orden=orden,
+            ruta_interna=rechazo.ruta_interna,
+            causa=rechazo.causa.value,
+            existente_id=rechazo.existente_id,
+        )
+        for orden, rechazo in enumerate(rechazados)
+    )
+    sesion.flush()
+    return omitidos
 
 
 class DocumentoRepositorio:
@@ -131,6 +252,10 @@ class DocumentoRepositorio:
             fila = sesion.execute(consulta).scalars().first()
             return a_documento(fila) if fila is not None else None
 
+    def rechazados(self, licitacion_id: UUID, *, owner_id: OwnerId) -> dict[UUID, list[RechazadoZip]]:
+        """Los rechazos de los ZIP de la licitación de ese propietario, por id del ZIP, en una sola consulta."""
+        return _leer_rechazos(self._fabrica, TipoPropietario.administracion, licitacion_id, owner_id)
+
     def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
         """Los documentos de la licitación de ese propietario, por orden de creación."""
         consulta = (
@@ -149,6 +274,9 @@ def a_documento_empresa(fila: DocumentoFila) -> DocumentoEmpresa:
         huella_sha256=fila.huella_sha256,
         tamano_bytes=fila.tamano_bytes,
         creado_en=en_utc(fila.creado_en),
+        tipo_contenido=TipoContenido(fila.tipo_contenido),
+        origen_zip_id=fila.origen_zip_id,
+        ruta_interna=fila.ruta_interna,
     )
 
 
@@ -162,6 +290,9 @@ def a_fila_empresa(documento: DocumentoEmpresa, owner_id: OwnerId) -> DocumentoF
         huella_sha256=documento.huella_sha256,
         tamano_bytes=documento.tamano_bytes,
         creado_en=en_utc(documento.creado_en).replace(tzinfo=None),
+        tipo_contenido=documento.tipo_contenido.value,
+        origen_zip_id=documento.origen_zip_id,
+        ruta_interna=documento.ruta_interna,
     )
 
 
@@ -208,6 +339,10 @@ class DocumentoEmpresaRepositorio:
         """Borra el documento de ese repositorio; si no existe, no hace nada."""
         with self._fabrica.begin() as sesion:
             sesion.execute(delete(DocumentoFila).where(DocumentoFila.id == documento_id, *_de_la_empresa(owner_id)))
+
+    def rechazados(self, *, owner_id: OwnerId) -> dict[UUID, list[RechazadoZip]]:
+        """Los rechazos de los ZIP del repositorio de la empresa, por id del ZIP, en una sola consulta."""
+        return _leer_rechazos(self._fabrica, TipoPropietario.empresa, owner_id, owner_id)
 
     def listar(self, *, owner_id: OwnerId) -> list[DocumentoEmpresa]:
         """Los documentos del repositorio por orden de creación."""

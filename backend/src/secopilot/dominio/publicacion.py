@@ -29,17 +29,24 @@ _EN_PROCESO = (EstadoDocumento.en_cola, EstadoDocumento.en_procesamiento)
 
 
 def condiciones_incumplidas(
-    documentos: Collection[UUID], trabajos: Iterable[Trabajo], *, hay_pendientes: bool
+    documentos: Collection[UUID],
+    trabajos: Iterable[Trabajo],
+    *,
+    hay_pendientes: bool,
+    contenedores: Collection[UUID] = (),
 ) -> list[CondicionPublicacion]:
     """Las condiciones que no se cumplen; vacía si se puede publicar.
 
     `trabajos` son los de la versión vigente de la licitación. Hay documentos en proceso si queda algún trabajo por
     terminar, también de validación, o si algún documento sigue en cola porque le falta el trabajo. Un documento
-    cuya lectura o extracción falló no impide publicar.
+    cuya lectura o extracción falló no impide publicar. `contenedores` son los ZIP: no son documentos vigentes (cuentan
+    sus hijos), pero mientras no se han expandido siguen en proceso.
     """
     todos = list(trabajos)
     activos = any(t.estado in (EstadoTrabajo.pendiente, EstadoTrabajo.en_curso) for t in todos)
-    en_proceso = any(estado_documento(t for t in todos if t.unidad_id == d) in _EN_PROCESO for d in documentos)
+    en_proceso = any(
+        estado_documento(t for t in todos if t.unidad_id == d) in _EN_PROCESO for d in (*documentos, *contenedores)
+    )
     incumplidas = []
     if not documentos:
         incumplidas.append(CondicionPublicacion.sin_documentos_vigentes)

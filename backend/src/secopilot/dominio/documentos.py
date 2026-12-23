@@ -14,6 +14,11 @@ from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 # La firma de cada formato se busca en los primeros `VENTANA_FIRMA` bytes (design.md de `adjuntar-pdf`).
 VENTANA_FIRMA = 1024
 LONGITUD_NOMBRE = 255
+# Nombre y ruta interna de un documento que sale de un ZIP (columnas `String(1000)`).
+LONGITUD_RUTA = 1000
+EXTENSION_ZIP = "zip"
+# Un ZIP empieza por una entrada local o, si está vacío, por el final del directorio central.
+FIRMAS_ZIP = (b"PK\x03\x04", b"PK\x05\x06")
 FIRMAS: dict[str, bytes] = {"pdf": b"%PDF-"}
 
 
@@ -24,6 +29,26 @@ class Causa(StrEnum):
     formato_no_admitido = "formato_no_admitido"
     firma_no_coincide = "firma_no_coincide"
     tamano_excedido = "tamano_excedido"
+    zip_ruta_insegura = "zip_ruta_insegura"
+    zip_limite_excedido = "zip_limite_excedido"
+    # Una entrada de un ZIP que no se puede leer: corrupta, cifrada o con un método de compresión no admitido.
+    zip_ilegible = "zip_ilegible"
+
+
+class TipoContenido(StrEnum):
+    """Si el documento es un archivo o un ZIP que solo contiene a otros."""
+
+    archivo = "archivo"
+    zip = "zip"
+
+
+@dataclass(frozen=True)
+class RechazadoZip:
+    """Una entrada de un ZIP que no se convirtió en documento; `existente_id` solo en `duplicado`."""
+
+    ruta_interna: str
+    causa: Causa
+    existente_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -36,6 +61,9 @@ class Documento:
     huella_sha256: str
     tamano_bytes: int
     creado_en: datetime
+    tipo_contenido: TipoContenido = TipoContenido.archivo
+    origen_zip_id: UUID | None = None  # el ZIP adjuntado del que sale
+    ruta_interna: str | None = None
 
 
 @dataclass(frozen=True)
@@ -47,6 +75,9 @@ class DocumentoEmpresa:
     huella_sha256: str
     tamano_bytes: int
     creado_en: datetime
+    tipo_contenido: TipoContenido = TipoContenido.archivo
+    origen_zip_id: UUID | None = None
+    ruta_interna: str | None = None
 
 
 class DocumentoExistente(Exception):
@@ -75,6 +106,11 @@ def nombre_base(nombre: str) -> str:
     return base[: LONGITUD_NOMBRE - len(sufijo)] + sufijo
 
 
+def nombre_con_ruta(ruta: str) -> str:
+    """La ruta recortada por la izquierda a `LONGITUD_RUTA` caracteres: se conservan el final y la extensión."""
+    return ruta[-LONGITUD_RUTA:]
+
+
 def extension(nombre: str) -> str:
     """La extensión en minúsculas y sin punto; vacía si no tiene (un nombre que solo empieza por punto no la tiene)."""
     base = nombre_base(nombre)
@@ -87,16 +123,31 @@ def firma_coincide(formato: str, inicio: bytes) -> bool:
     return firma is not None and firma in inicio[:VENTANA_FIRMA]
 
 
+def firma_de_zip(inicio: bytes) -> bool:
+    """El contenido es un ZIP desde el byte 0."""
+    return inicio.startswith(FIRMAS_ZIP)
+
+
 def causa_de_rechazo(
-    nombre: str, formatos_admitidos: Collection[str], inicio: bytes, tamano: int, limite_bytes: int
+    nombre: str,
+    formatos_admitidos: Collection[str],
+    inicio: bytes,
+    tamano: int,
+    limite_bytes: int,
+    *,
+    admite_zip: bool = False,
 ) -> Causa | None:
-    """La primera causa por la que no se admite el archivo (formato, tamaño y firma, en ese orden), o `None`."""
+    """La primera causa por la que no se admite el archivo (formato, tamaño y firma, en ese orden), o `None`.
+
+    Con `admite_zip`, un `.zip` se admite como contenedor: no está en `formatos_admitidos` y su firma va en el byte 0.
+    """
     formato = extension(nombre)
-    if formato not in {f.lower() for f in formatos_admitidos}:
+    es_zip = admite_zip and formato == EXTENSION_ZIP
+    if not es_zip and formato not in {f.lower() for f in formatos_admitidos}:
         return Causa.formato_no_admitido
     if tamano > limite_bytes:
         return Causa.tamano_excedido
-    if not firma_coincide(formato, inicio):
+    if not (firma_de_zip(inicio) if es_zip else firma_coincide(formato, inicio)):
         return Causa.firma_no_coincide
     return None
 

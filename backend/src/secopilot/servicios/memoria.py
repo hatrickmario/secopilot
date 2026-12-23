@@ -21,7 +21,14 @@ from secopilot.dominio.cumplimiento import (
     ResultadoValoracion,
     valoracion_fallida,
 )
-from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente, exigir_clave_propia
+from secopilot.dominio.documentos import (
+    Causa,
+    Documento,
+    DocumentoEmpresa,
+    DocumentoExistente,
+    RechazadoZip,
+    exigir_clave_propia,
+)
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.licitaciones import (
@@ -67,6 +74,7 @@ from secopilot.dominio.trabajos import (
     hora_utc_sin_zona,
     huella_trabajo,
 )
+from secopilot.dominio.zip import ResultadoExpansion
 
 
 class AlmacenCuentasMemoria:
@@ -295,12 +303,17 @@ class AlmacenTrabajosMemoria:
         # Sin él, el cierre no mira si la licitación está publicada.
         self.licitaciones: LicitacionRepositorioMemoria | None = None
 
-    def _escritura_de_cierre(self, trabajo: Trabajo) -> AbstractContextManager[bool]:
-        """Bloquea la licitación mientras se cierra un trabajo que escribe en sus requisitos; da si está publicada."""
+    def _escritura_de_cierre(
+        self, trabajo: Trabajo, resultado: ResultadoEtapa | None = None
+    ) -> AbstractContextManager[bool]:
+        """Bloquea la licitación mientras se cierra un trabajo que escribe en ella y da si está publicada.
+
+        Escriben en ella los requisitos y los archivos de un ZIP.
+        """
         if (
             self.licitaciones is None
             or trabajo.ambito is not Ambito.licitacion
-            or trabajo.etapa not in ETAPAS_DE_REQUISITOS
+            or not (trabajo.etapa in ETAPAS_DE_REQUISITOS or isinstance(resultado, ResultadoExpansion))
         ):
             return nullcontext(False)
         return self.licitaciones.escritura_de_cierre(trabajo.ambito_id)
@@ -409,7 +422,7 @@ class AlmacenTrabajosMemoria:
             if estado is EstadoTrabajo.pendiente:
                 self._cerrar(trabajo, estado, causa, siguientes, resultado)
                 return Cierre.escrito
-            with self._escritura_de_cierre(trabajo) as publicada:
+            with self._escritura_de_cierre(trabajo, resultado) as publicada:
                 if publicada:
                     self._cerrar(trabajo, EstadoTrabajo.hecho, None, (), None)
                     return Cierre.descartado
@@ -427,12 +440,15 @@ class AlmacenTrabajosMemoria:
         """Lo que escribe `cerrar`, con el cerrojo de la cola tomado."""
         if isinstance(resultado, ResultadoDeDocumento) and estado is EstadoTrabajo.hecho and self._retirado(resultado):
             estado, causa, siguientes, resultado = EstadoTrabajo.fallido, resultado.causa_retirado, (), None
+        if isinstance(resultado, ResultadoExpansion) and estado is EstadoTrabajo.hecho:
+            omitidos = self._escribir_expansion(resultado)
+            siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
         self._trabajos[trabajo.id] = replace(
             trabajo, estado=estado, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=self._ahora()
         )
         for nuevo in siguientes:
             self._insertar(nuevo)
-        if resultado is not None and estado is EstadoTrabajo.hecho:
+        if resultado is not None and not isinstance(resultado, ResultadoExpansion) and estado is EstadoTrabajo.hecho:
             if isinstance(resultado, ResultadoExtraccion):
                 self.requisitos.reemplazar(resultado)
             elif isinstance(resultado, ResultadoValidacion):
@@ -445,6 +461,41 @@ class AlmacenTrabajosMemoria:
                 self.bloques.escribir(resultado)
         if estado is EstadoTrabajo.fallido:
             self._al_fallar(trabajo, causa)
+
+    def _escribir_expansion(self, resultado: ResultadoExpansion) -> set[UUID]:
+        """Como `persistencia.documentos.escribir_expansion`: los ids de los hijos que resultaron duplicados."""
+        omitidos: set[UUID] = set()
+        rechazados = list(resultado.rechazados)
+        for hijo in resultado.hijos:
+            documento = hijo.documento
+            try:
+                if isinstance(documento, Documento):
+                    assert self.documentos is not None  # noqa: S101 - el `Contenedor` lo asigna
+                    self.documentos.crear(documento, owner_id=resultado.owner_id)
+                else:
+                    assert self.documentos_empresa is not None  # noqa: S101
+                    self.documentos_empresa.crear(documento, owner_id=resultado.owner_id)
+            except DocumentoExistente:
+                omitidos.add(documento.id)
+                existente: Documento | DocumentoEmpresa | None
+                if isinstance(documento, Documento):
+                    assert self.documentos is not None  # noqa: S101
+                    existente = self.documentos.obtener_por_huella(
+                        documento.licitacion_id, documento.huella_sha256, owner_id=resultado.owner_id
+                    )
+                else:
+                    assert self.documentos_empresa is not None  # noqa: S101
+                    existente = self.documentos_empresa.obtener_por_huella(
+                        documento.huella_sha256, owner_id=resultado.owner_id
+                    )
+                existente_id = existente.id if existente is not None else None
+                rechazados.append(RechazadoZip(documento.ruta_interna or "", Causa.duplicado, existente_id))
+        destino: DocumentoRepositorioMemoria | DocumentoEmpresaRepositorioMemoria | None = (
+            self.documentos_empresa if resultado.tipo_propietario is TipoPropietario.empresa else self.documentos
+        )
+        assert destino is not None  # noqa: S101
+        destino.guardar_rechazos(resultado.documento_id, rechazados)
+        return omitidos
 
     def _al_fallar(self, trabajo: Trabajo, causa: str | None) -> None:
         """Lo que deja un trabajo que acaba `fallido`, por lo que sea.
@@ -686,6 +737,7 @@ class DocumentoRepositorioMemoria:
     def __init__(self) -> None:
         self._cerrojo = threading.RLock()
         self._documentos: list[tuple[OwnerId, Documento]] = []  # conserva el orden de creación
+        self._rechazos: dict[UUID, list[RechazadoZip]] = {}  # por id del ZIP
 
     def crear(self, documento: Documento, *, owner_id: OwnerId) -> None:
         with self._cerrojo:
@@ -699,6 +751,15 @@ class DocumentoRepositorioMemoria:
     def existe(self, documento_id: UUID, owner_id: OwnerId) -> bool:
         with self._cerrojo:
             return any(dueno == owner_id and x.id == documento_id for dueno, x in self._documentos)
+
+    def guardar_rechazos(self, zip_id: UUID, rechazados: Sequence[RechazadoZip]) -> None:
+        with self._cerrojo:
+            self._rechazos[zip_id] = list(rechazados)
+
+    def rechazados(self, licitacion_id: UUID, *, owner_id: OwnerId) -> dict[UUID, list[RechazadoZip]]:
+        with self._cerrojo:
+            propios = {x.id for x in self.listar(licitacion_id, owner_id=owner_id)}
+            return {i: list(r) for i, r in self._rechazos.items() if i in propios and r}
 
     def nombres(self, owner_id: OwnerId) -> dict[UUID, str]:
         """El nombre de cada documento de licitación de ese propietario, por id."""
@@ -739,6 +800,7 @@ class DocumentoEmpresaRepositorioMemoria:
     def __init__(self) -> None:
         self._cerrojo = threading.RLock()
         self._documentos: list[tuple[OwnerId, DocumentoEmpresa]] = []  # conserva el orden de creación
+        self._rechazos: dict[UUID, list[RechazadoZip]] = {}  # por id del ZIP
 
     def crear(self, documento: DocumentoEmpresa, *, owner_id: OwnerId) -> None:
         with self._cerrojo:
@@ -751,6 +813,15 @@ class DocumentoEmpresaRepositorioMemoria:
 
     def existe(self, documento_id: UUID, owner_id: OwnerId) -> bool:
         return self.obtener(documento_id, owner_id=owner_id) is not None
+
+    def guardar_rechazos(self, zip_id: UUID, rechazados: Sequence[RechazadoZip]) -> None:
+        with self._cerrojo:
+            self._rechazos[zip_id] = list(rechazados)
+
+    def rechazados(self, *, owner_id: OwnerId) -> dict[UUID, list[RechazadoZip]]:
+        with self._cerrojo:
+            propios = {x.id for x in self.listar(owner_id=owner_id)}
+            return {i: list(r) for i, r in self._rechazos.items() if i in propios and r}
 
     def obtener(self, documento_id: UUID, *, owner_id: OwnerId) -> DocumentoEmpresa | None:
         return next((x for x in self.listar(owner_id=owner_id) if x.id == documento_id), None)
