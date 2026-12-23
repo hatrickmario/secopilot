@@ -160,3 +160,184 @@ it("[tabla-requisitos-completa:confirmar-uno-desde-la-tabla] filtrando las pendi
   expect(filas()[0].textContent).toContain("dos contratos");
   expect(api.llamadas.filter((l) => l.metodo === "PATCH").map((l) => l.cuerpo)).toEqual([{ accion: "confirmar" }]);
 });
+
+// --- Revisión de EBI-154 --------------------------------------------------------------------------------------
+
+/** «SINT Requisito NNN» de un texto del fixture largo. */
+const numero = (texto: string | null | undefined) => /SINT Requisito \d{3}/.exec(texto ?? "")?.[0];
+const TODAS_PENDIENTES = largas.elementos.map((r) => ({ ...r, estado_revision: "pendiente_revision" }));
+const PENDIENTES = largas.elementos.filter((r) => r.estado_revision === "pendiente_revision");
+
+/** Dónde está el foco, en una forma que se lea bien al fallar. */
+function foco(): string {
+  const elemento = document.activeElement;
+  if (elemento?.matches('tr[data-fila="propuesta"]')) return `fila ${numero(elemento.textContent)}`;
+  return `${elemento?.tagName} ${elemento?.textContent?.slice(0, 40)}`;
+}
+const ENCABEZADO = "H2 Propuestas de requisitos";
+
+function retenida() {
+  let soltar = () => {};
+  const promesa = new Promise<void>((resolver) => {
+    soltar = resolver;
+  });
+  return { promesa, soltar: () => soltar() };
+}
+
+const confirmarDe = (texto: string) => within(filaDe(texto)).getByRole("button", { name: "Confirmar" });
+
+it("[tabla-requisitos-completa:mas-de-200-propuestas] si otra sesión confirma una entre dos páginas, no omite ni repite ninguna", async () => {
+  const usuario = userEvent.setup();
+  let cambiada = false;
+  const api = abrirDetalle({
+    licitacion: "larga",
+    requisitos: TODAS_PENDIENTES,
+    antesDeServirPagina: ({ estado, desplazamiento }) => {
+      if (cambiada || estado !== "pendiente_revision" || desplazamiento === 0) return;
+      cambiada = true;
+      api.confirmarEnOtraSesion(TODAS_PENDIENTES[0].id);
+    },
+  });
+  await esperarPropuestas(250);
+
+  await usuario.selectOptions(selector(), "Pendiente de revisión");
+
+  const quedan = TODAS_PENDIENTES.slice(1).map((r) => numero(r.texto_literal));
+  await waitFor(
+    () => {
+      expect(cambiada).toBe(true);
+      expect(filas().map((f) => numero(f.textContent))).toEqual(quedan);
+      expect(recuento().textContent?.trim()).toBe("249 de 249");
+    },
+    { timeout: 10_000 },
+  );
+}, 30_000);
+
+// El foco va a la fila, no a su botón «Confirmar»: una tecla mantenida no debe confirmar la siguiente.
+it.each([
+  { caso: "sin filtro, a la siguiente pendiente", filtro: null, confirmada: 1, destino: 2 },
+  { caso: "filtrando las pendientes, a la siguiente pendiente", filtro: "Pendiente de revisión", confirmada: 1, destino: 2 },
+  {
+    caso: "sin filtro y siendo la última pendiente, a la pendiente anterior",
+    filtro: null,
+    confirmada: PENDIENTES.length - 1,
+    destino: PENDIENTES.length - 2,
+  },
+  {
+    caso: "filtrando las pendientes y siendo la última, a la pendiente anterior",
+    filtro: "Pendiente de revisión",
+    confirmada: PENDIENTES.length - 1,
+    destino: PENDIENTES.length - 2,
+  },
+])(
+  "[tabla-requisitos-completa:confirmar-uno-desde-la-tabla] lleva el foco $caso",
+  async ({ filtro, confirmada, destino }) => {
+    const usuario = userEvent.setup();
+    abrirDetalle({ licitacion: "larga" });
+    await esperarPropuestas(250);
+    if (filtro) {
+      await usuario.selectOptions(selector(), filtro);
+      await esperarPropuestas(PENDIENTES.length);
+    }
+
+    await usuario.click(confirmarDe(PENDIENTES[confirmada].texto_literal));
+
+    if (filtro) await esperarPropuestas(PENDIENTES.length - 1);
+    else {
+      await waitFor(() =>
+        expect(within(filaDe(PENDIENTES[confirmada].texto_literal)).getByRole("cell", { name: "Confirmado" })).toBeTruthy(),
+      );
+    }
+    await waitFor(() => expect(foco()).toBe(`fila ${numero(PENDIENTES[destino].texto_literal)}`));
+  },
+  60_000,
+);
+
+it("[tabla-requisitos-completa:confirmar-uno-desde-la-tabla] sin más pendientes, lleva el foco al encabezado", async () => {
+  const usuario = userEvent.setup();
+  const requisitos = largas.elementos.slice(0, 5).map((r, i) => ({
+    ...r,
+    estado_revision: i === 2 ? "pendiente_revision" : "validado_automaticamente",
+  }));
+  abrirDetalle({ licitacion: "larga", requisitos });
+  await esperarPropuestas(5);
+
+  await usuario.click(confirmarDe(requisitos[2].texto_literal));
+
+  await waitFor(() => expect(within(filaDe(requisitos[2].texto_literal)).getByRole("cell", { name: "Confirmado" })).toBeTruthy());
+  await waitFor(() => expect(foco()).toBe(ENCABEZADO));
+});
+
+it("[tabla-requisitos-completa:confirmar-uno-desde-la-tabla] varios clics con el PATCH en vuelo envían uno solo", async () => {
+  const usuario = userEvent.setup();
+  const enVuelo = retenida();
+  const api = abrirDetalle({ licitacion: "procesada", antesDeDecidir: () => enVuelo.promesa });
+  await waitFor(() => expect(filas()).toHaveLength(3));
+  const patches = () => api.llamadas.filter((l) => l.metodo === "PATCH");
+
+  await usuario.click(confirmarDe(VISITA));
+  await usuario.click(confirmarDe(VISITA));
+  await usuario.click(confirmarDe(VISITA));
+  expect(patches()).toHaveLength(1);
+
+  enVuelo.soltar();
+
+  await waitFor(() => expect(within(filaDe(VISITA)).getByRole("cell", { name: "Confirmado" })).toBeTruthy());
+  expect(patches()).toHaveLength(1);
+});
+
+it("[tabla-requisitos-completa:confirmar-uno-desde-la-tabla] si la API lo rechaza, avisa y la fila sigue pendiente", async () => {
+  const usuario = userEvent.setup();
+  const rechazo = () =>
+    new Response(JSON.stringify({ title: "error", status: 500, detail: "SINT no se pudo guardar la decisión" }), {
+      status: 500,
+      headers: { "Content-Type": "application/problem+json" },
+    });
+  const api = abrirDetalle({ licitacion: "procesada", antesDeDecidir: rechazo });
+  await waitFor(() => expect(filas()).toHaveLength(3));
+
+  await usuario.click(confirmarDe(VISITA));
+
+  expect((await screen.findByRole("alert")).textContent?.trim()).toBeTruthy();
+  expect(api.llamadas.filter((l) => l.metodo === "PATCH")).toHaveLength(1);
+  expect(within(filaDe(VISITA)).getByRole("cell", { name: "Pendiente de revisión" })).toBeTruthy();
+  expect(confirmarDe(VISITA)).toBeTruthy();
+});
+
+it("[tabla-requisitos-completa:filtro-por-estado-de-revision] una respuesta vieja que llega tarde no pisa el filtro elegido", async () => {
+  const usuario = userEvent.setup();
+  const descartadas = largas.elementos.filter((r) => r.estado_revision === "descartado");
+  const api = abrirDetalle({ licitacion: "larga", retenerPagina: 2 });
+  await waitFor(() =>
+    expect(api.a("GET", `${RUTA}/requisitos`).map((l) => l.consulta.get("desplazamiento"))).toContain("200"),
+  );
+
+  await usuario.selectOptions(selector(), "Descartado");
+  await esperarPropuestas(descartadas.length);
+  api.soltarPagina();
+  // Deja que la carga abandonada reciba su última página.
+  await new Promise((resolver) => setTimeout(resolver, 200));
+
+  expect(recuento().textContent?.trim()).toBe(`${descartadas.length} de ${descartadas.length}`);
+  expect(filas().map((f) => numero(f.textContent))).toEqual(descartadas.map((r) => numero(r.texto_literal)));
+}, 30_000);
+
+it("[tabla-requisitos-completa:recuento-mientras-carga] al cambiar de filtro no quedan filas ni recuento del anterior", async () => {
+  const usuario = userEvent.setup();
+  const respuesta = retenida();
+  abrirDetalle({
+    licitacion: "larga",
+    antesDeServirPagina: ({ estado }) => (estado === "descartado" ? respuesta.promesa : undefined),
+  });
+  await esperarPropuestas(250);
+
+  await usuario.selectOptions(selector(), "Descartado");
+
+  expect(recuento().textContent?.trim()).toBe("Cargando propuestas…");
+  expect(filas()).toHaveLength(0);
+  expect(screen.queryByText(/^\d+ de \d+$/)).toBeNull();
+
+  respuesta.soltar();
+
+  await esperarPropuestas(largas.elementos.filter((r) => r.estado_revision === "descartado").length);
+}, 30_000);

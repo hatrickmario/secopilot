@@ -34,6 +34,11 @@ export interface OpcionesApi {
   requisitos?: object[];
   /** Número (desde 1) de la página de propuestas que no llega hasta que la prueba llama a `soltarPagina()`. */
   retenerPagina?: number;
+  /** Se llama antes de armar cada página de propuestas: permite cambiar la lista entre páginas o, devolviendo una
+   *  promesa, retener la respuesta. */
+  antesDeServirPagina?: (peticion: { estado: string | null; desplazamiento: number }) => void | Promise<void>;
+  /** Se llama antes de aplicar cada PATCH de un requisito: una promesa lo deja en vuelo; una `Response` lo rechaza. */
+  antesDeDecidir?: () => void | Promise<void> | Response;
 }
 
 const ESTADOS_REVISION = ["validado_automaticamente", "pendiente_revision", "confirmado", "descartado"];
@@ -183,6 +188,7 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
         return problema(422, "validacion", "Petición inválida");
       }
       if (Math.floor(desplazamiento / limite) + 1 === opciones.retenerPagina) await paginaSuelta;
+      await opciones.antesDeServirPagina?.({ estado, desplazamiento });
       const filtrados = estado === null ? requisitos : requisitos.filter((r) => r.estado_revision === estado);
       return json({ elementos: filtrados.slice(desplazamiento, desplazamiento + limite), total: filtrados.length });
     }
@@ -194,6 +200,9 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
     }
     const patch = /^\/requisitos\/([^/]+)$/.exec(resto);
     if (patch && metodo === "PATCH") {
+      const antes = opciones.antesDeDecidir?.();
+      if (antes instanceof Response) return antes;
+      await antes;
       const requisito = requisitos.find((r) => r.id === patch[1]);
       if (!requisito) return problema(404, "no-encontrado", "Sin requisito");
       if (licitacion.estado !== "borrador" || requisito.estado_revision !== "pendiente_revision") {
@@ -247,6 +256,12 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
     llamadas,
     /** Deja llegar la página retenida con `retenerPagina`. */
     soltarPagina: () => soltarPagina(),
+    /** Otra sesión de administración confirma una propuesta: cambia la lista sin que esta interfaz lo pida. */
+    confirmarEnOtraSesion(requisitoId: string) {
+      const requisito = requisitos.find((r) => r.id === requisitoId);
+      if (!requisito) throw new Error(`sin requisito ${requisitoId}`);
+      Object.assign(requisito, { estado_revision: "confirmado", decidido_en: "2026-12-17T16:00:00Z" });
+    },
     /** Llamadas a un método y ruta. */
     a(metodo: string, ruta: string): Llamada[] {
       return llamadas.filter((l) => l.metodo === metodo && l.ruta === ruta);
