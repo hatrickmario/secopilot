@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { alPerderSesion, confirmarPendientes, ErrorApi, leerAvance, listarRequisitos, sesionActual } from "./cliente";
+import {
+  alPerderSesion,
+  confirmarPendientes,
+  confirmarRequisito,
+  ErrorApi,
+  leerAvance,
+  listarRequisitos,
+  sesionActual,
+} from "./cliente";
 
 type Llamada = { url: string; init: RequestInit };
 
@@ -23,10 +31,10 @@ afterEach(() => vi.unstubAllGlobals());
 describe("cliente de la API", () => {
   it("manda la cabecera CSRF solo en lo que no es GET", async () => {
     const llamadas = simular(json({ elementos: [], total: 0 }), json({ confirmados: 2 }));
-    await listarRequisitos("L1", true);
+    await listarRequisitos("L1", "pendiente_revision");
     await expect(confirmarPendientes("L1")).resolves.toEqual({ confirmados: 2 });
 
-    expect(llamadas[0].url).toBe("/api/v1/licitaciones/L1/requisitos?limite=200&estado_revision=pendiente_revision");
+    expect(llamadas[0].url).toBe("/api/v1/licitaciones/L1/requisitos?limite=200&desplazamiento=0&estado_revision=pendiente_revision");
     expect(new Headers(llamadas[0].init.headers).has("X-Requested-With")).toBe(false);
     expect(llamadas[1].init.method).toBe("POST");
     expect(new Headers(llamadas[1].init.headers).get("X-Requested-With")).toBe("secopilot-web");
@@ -48,9 +56,32 @@ describe("cliente de la API", () => {
     simular(new Response("{}", { status: 401 }), new Response("no es json", { status: 401 }));
     await expect(sesionActual()).resolves.toBeNull();
     expect(aviso).not.toHaveBeenCalled();
-    await expect(listarRequisitos("L1", false)).rejects.toBeInstanceOf(ErrorApi);
+    await expect(listarRequisitos("L1")).rejects.toBeInstanceOf(ErrorApi);
     expect(aviso).toHaveBeenCalledTimes(1);
     quitar();
+  });
+
+  it("corta la carga de propuestas cuando una página llega vacía", async () => {
+    const llamadas = simular(json({ elementos: [{ id: "a" }], total: 3 }), json({ elementos: [], total: 3 }));
+    await expect(listarRequisitos("L1")).resolves.toEqual({ elementos: [{ id: "a" }], total: 3 });
+    expect(llamadas.map((l) => new URL(l.url, "http://x").searchParams.get("desplazamiento"))).toEqual(["0", "1"]);
+  });
+
+  it("devuelve el total de la última página si cambia a media carga", async () => {
+    const llamadas = simular(
+      json({ elementos: [{ id: "a" }], total: 3 }),
+      json({ elementos: [{ id: "b" }], total: 2 }),
+    );
+    await expect(listarRequisitos("L1")).resolves.toEqual({ elementos: [{ id: "a" }, { id: "b" }], total: 2 });
+    expect(llamadas).toHaveLength(2);
+  });
+
+  it("confirma un requisito con un PATCH", async () => {
+    const llamadas = simular(json({ id: "R 1" }));
+    await confirmarRequisito("L1", "R 1");
+    expect(llamadas[0].url).toBe("/api/v1/licitaciones/L1/requisitos/R%201");
+    expect(llamadas[0].init.method).toBe("PATCH");
+    expect(llamadas[0].init.body).toBe('{"accion":"confirmar"}');
   });
 
   it("reutiliza el último avance cuando la API responde 304", async () => {

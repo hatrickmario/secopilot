@@ -240,11 +240,26 @@ async function leerAvanceDe(clave: string): Promise<Avance> {
   return avance;
 }
 
-export function listarRequisitos(id: string, soloPendientes: boolean): Promise<Lista<Requisito>> {
-  const consulta = new URLSearchParams({ limite: "200" });
-  if (soloPendientes) consulta.set("estado_revision", "pendiente_revision");
-  return json<Lista<Requisito>>(`${ruta(id)}/requisitos?${consulta}`);
+/**
+ * Todas las propuestas de la licitación (o las de un estado), pidiendo páginas de 200 hasta reunir `total`. Una página
+ * vacía corta la carga: si el total cambia a mitad, no se pide sin fin.
+ */
+export async function listarRequisitos(id: string, estado?: EstadoRevision): Promise<Lista<Requisito>> {
+  const elementos: Requisito[] = [];
+  for (;;) {
+    const consulta = new URLSearchParams({ limite: "200", desplazamiento: String(elementos.length) });
+    if (estado) consulta.set("estado_revision", estado);
+    const pagina = await json<Lista<Requisito>>(`${ruta(id)}/requisitos?${consulta}`);
+    elementos.push(...pagina.elementos);
+    if (pagina.elementos.length === 0 || elementos.length >= pagina.total) return { elementos, total: pagina.total };
+  }
 }
+
+export const confirmarRequisito = (id: string, requisitoId: string) =>
+  json<Requisito>(
+    `${ruta(id)}/requisitos/${encodeURIComponent(requisitoId)}`,
+    conCuerpo("PATCH", { accion: "confirmar" }),
+  );
 
 export const descartarRequisito = (id: string, requisitoId: string, motivo: string) =>
   json<Requisito>(

@@ -34,6 +34,8 @@ const ETIQUETAS: Record<string, string> = {
   pendiente_revision: "Pendiente de revisión",
   confirmado: "Confirmado",
   descartado: "Descartado",
+  // Selector «Estado de revisión»: sin filtrar
+  todos: "Todos",
   // Cumplimiento de un requisito en una postulación (PRD §5.2)
   cumple: "Cumple",
   no_cumple: "No cumple",
