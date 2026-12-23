@@ -16,6 +16,7 @@ from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, Nue
 from secopilot.servicios.borrador import escribir_en_borrador
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.licitaciones import LicitacionPublicada
+from secopilot.servicios.requisitos import confirmar_pendientes
 from secopilot.trabajos import cola
 from tests.unitarias.publicar import publicar_en_almacen
 from tests.unitarias.test_almacen_trabajos_memoria import Reloj
@@ -106,6 +107,80 @@ def test_escribir_antes_deshace_si_anotar_falla(monkeypatch: pytest.MonkeyPatch)
     assert deshechas == [7]
 
 
+def test_anotar_antes_no_escribe_si_la_anotacion_no_llega(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Publicada entre `exigir_borrador` y la anotación."""
+    contenedor = Contenedor.en_memoria()
+    licitacion_id = _con_borrador(contenedor)
+    monkeypatch.setattr(contenedor.licitaciones, "anotar_cambio", lambda *_, **__: False)
+    escritas: list[int] = []
+
+    with pytest.raises(LicitacionPublicada):
+        escribir_en_borrador(
+            contenedor,
+            licitacion_id,
+            owner_id=OWNER_ADMINISTRACION,
+            orden="anotar_antes",
+            escribir=lambda: escritas.append(1),
+            deshacer=lambda _: None,
+        )
+
+    assert escritas == []
+
+
+@pytest.mark.parametrize("publicada", [False, True])
+def test_escribir_antes_no_anota_si_no_se_escribio_nada(publicada: bool) -> None:
+    """Sin escritura no hay cambio que anotar, pero una publicada sigue respondiendo que lo está."""
+    contenedor = Contenedor.en_memoria()
+    licitacion_id = _con_borrador(contenedor)
+    deshechas: list[int] = []
+
+    def escribir() -> int:
+        if publicada:
+            assert publicar_en_almacen(contenedor, licitacion_id, AHORA)
+        return 7
+
+    def llamar() -> int:
+        return escribir_en_borrador(
+            contenedor,
+            licitacion_id,
+            owner_id=OWNER_ADMINISTRACION,
+            orden="escribir_antes",
+            escribir=escribir,
+            deshacer=deshechas.append,
+            escribio=lambda _: False,
+        )
+
+    if publicada:
+        with pytest.raises(LicitacionPublicada):
+            llamar()
+    else:
+        assert llamar() == 7
+    assert (deshechas, _version(contenedor, licitacion_id)) == ([], 0)
+
+
+def test_confirmar_sin_pendientes_no_anota_un_cambio() -> None:
+    contenedor = Contenedor.en_memoria()
+    licitacion_id = _con_borrador(contenedor)
+
+    assert confirmar_pendientes(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION, cuenta_id=uuid4()) == 0
+
+    assert _version(contenedor, licitacion_id) == 0
+
+
+def test_confirmar_sin_pendientes_sobre_una_publicada_mientras_tanto(monkeypatch: pytest.MonkeyPatch) -> None:
+    contenedor = Contenedor.en_memoria()
+    licitacion_id = _con_borrador(contenedor)
+
+    def publicar_y_no_devolver_nada(*_: object, **__: object) -> list[object]:
+        assert publicar_en_almacen(contenedor, licitacion_id, AHORA)
+        return []
+
+    monkeypatch.setattr(contenedor.requisitos, "pendientes", publicar_y_no_devolver_nada)
+
+    with pytest.raises(LicitacionPublicada):
+        confirmar_pendientes(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION, cuenta_id=uuid4())
+
+
 def test_publicar_distingue_los_cambios_de_lo_ya_publicado() -> None:
     contenedor = Contenedor.en_memoria()
     licitacion_id = _con_borrador(contenedor)
@@ -136,7 +211,7 @@ def test_no_se_guarda_una_decision_en_una_publicada() -> None:
     with pytest.raises(LicitacionPublicada):
         contenedor.requisitos.decidir([_decision(licitacion_id, "a" * 64)], owner_id=OWNER_ADMINISTRACION)
 
-    contenedor.requisitos.borrar_decisiones(licitacion_id, ["a" * 64], owner_id=OWNER_ADMINISTRACION)
+    assert contenedor.requisitos._decisiones == {}  # type: ignore[attr-defined]
 
 
 def test_borrar_decisiones_permite_volver_a_decidir() -> None:

@@ -152,6 +152,9 @@ def confirmar_pendientes(contenedor: Contenedor, licitacion_id: UUID, *, owner_i
     """Confirma todos los pendientes y devuelve cuántos. `TransicionNoValida` si otra petición decidió alguno a la vez."""
     exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
     pendientes = contenedor.requisitos.pendientes(licitacion_id, owner_id=owner_id)
+    if not pendientes:  # nada que escribir ni que anotar; se publicó mientras tanto: se dice
+        exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
+        return 0
     decisiones = [_decision(contenedor, licitacion_id, r, cuenta_id, None) for r in pendientes]
     try:
         _decidir(contenedor, licitacion_id, decisiones, owner_id=owner_id)

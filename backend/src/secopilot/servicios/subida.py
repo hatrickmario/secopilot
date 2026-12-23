@@ -27,7 +27,7 @@ from secopilot.dominio.documentos import (
 )
 from secopilot.dominio.licitaciones import en_utc
 from secopilot.dominio.trabajos import Ambito, EstadoDocumento, Etapa, NuevoTrabajo, TipoPropietario
-from secopilot.servicios.borrador import escribir_en_borrador
+from secopilot.servicios.borrador import anotar_cambio, escribir_en_borrador
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, DocumentoConEstado, RechazoArchivo, ResultadoAdjuntar
 from secopilot.servicios.ejecuciones import abrir_ejecucion
@@ -68,7 +68,12 @@ class DestinoLicitacion:
             orden="escribir_antes",
             escribir=escribir,
             deshacer=deshacer,
+            escribio=lambda resultado: isinstance(resultado, DocumentoGuardado),  # un rechazo no cambia nada
         )
+
+    def anotar(self, contenedor: Contenedor, owner_id: OwnerId) -> None:
+        """Anota un cambio antes de encolar; `LicitacionPublicada` si ya no es un borrador."""
+        anotar_cambio(contenedor, self.licitacion_id, owner_id=owner_id)
 
     def crear(self, contenedor: Contenedor, documento: Documento | DocumentoEmpresa, owner_id: OwnerId) -> None:
         assert isinstance(documento, Documento)  # noqa: S101 - lo construye este destino
@@ -118,6 +123,9 @@ class DestinoRepositorio:
     ) -> T:
         """El repositorio de una empresa no se publica: se escribe sin más."""
         return escribir()
+
+    def anotar(self, contenedor: Contenedor, owner_id: OwnerId) -> None:
+        """Sin publicación, no hay cambios que anotar."""
 
     def crear(self, contenedor: Contenedor, documento: Documento | DocumentoEmpresa, owner_id: OwnerId) -> None:
         assert isinstance(documento, DocumentoEmpresa)  # noqa: S101 - lo construye este destino
@@ -278,7 +286,8 @@ def _reparar_duplicado(
 ) -> Documento | DocumentoEmpresa | None:
     """El documento del destino con esa huella, o `None`; si no tiene trabajo `lectura`, lo encola sin compensar.
 
-    Cubre el documento que un fallo anterior dejó sin trabajo (`encolar` es idempotente por huella de trabajo).
+    Cubre el documento que un fallo anterior dejó sin trabajo (`encolar` es idempotente por huella de trabajo). Ese
+    encolado cambia el destino: se anota antes, para que no llegue a una licitación publicada (EBI-141).
     """
     existente = destino.buscar(contenedor, huella, owner_id)
     if existente is None:
@@ -288,6 +297,7 @@ def _reparar_duplicado(
         nuevo.ambito, nuevo.ambito_id, tipo_propietario=nuevo.tipo_propietario, owner_id=owner_id
     )
     if not any(t.etapa is Etapa.lectura and t.unidad_id == existente.id for t in trabajos):
+        destino.anotar(contenedor, owner_id)
         _encolar(contenedor, destino, existente.id, owner_id)
     return existente
 
