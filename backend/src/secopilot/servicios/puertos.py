@@ -17,7 +17,7 @@ from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecuci
 from secopilot.dominio.licitaciones import EstadoLicitacion, Licitacion
 from secopilot.dominio.postulaciones import Postulacion, Vinculo
 from secopilot.dominio.publicacion import ResultadoPublicar
-from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito, ResumenExtraccion
+from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito, RequisitoConDocumento, ResumenExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
 
@@ -405,8 +405,12 @@ class RepositorioRequisitos(Protocol):
         estados: Collection[EstadoRevision] | None = None,
         limite: int | None,
         desplazamiento: int = 0,
-    ) -> tuple[list[Requisito], int]:
-        """Los de la licitación (de ese documento o en esos estados, si se pide) por documento y orden, y el total sin paginar."""
+    ) -> tuple[list[RequisitoConDocumento], int]:
+        """Los de la licitación (de ese documento o en esos estados, si se pide) por documento y orden, y el total sin paginar.
+
+        Cada uno trae el nombre de su documento. Elementos y total salen de la misma lectura: un requisito sin documento
+        no está en ninguno de los dos.
+        """
         ...
 
     def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None: ...

@@ -5,7 +5,9 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import create_engine
 from sqlalchemy.dialects.mysql.mariadb import MariaDBDialect
+from sqlalchemy.orm import sessionmaker
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
 from secopilot.dominio.licitaciones import LicitacionPublicada
@@ -18,6 +20,8 @@ from secopilot.dominio.requisitos import (
     TipoRequisito,
 )
 from secopilot.dominio.trabajos import TipoPropietario
+from secopilot.persistencia.base import Base
+from secopilot.persistencia.documentos import DocumentoFila
 from secopilot.persistencia.requisitos import (
     RequisitoFila,
     RequisitoRepositorio,
@@ -129,3 +133,41 @@ def test_decidir_bloquea_solo_la_licitacion_del_propietario() -> None:
     assert "licitaciones.owner_id = " in sql
     assert OWNER_ADMINISTRACION in compilada.params.values()
     assert sesion.anadidas == []
+
+
+@pytest.mark.scenario("pruebas-pendientes-s1:requisito-sin-documento")
+def test_listar_cuenta_y_pagina_solo_los_requisitos_con_documento_y_trae_su_nombre() -> None:
+    """Sobre SQLite, que no aplica las claves foráneas y deja montar el requisito huérfano."""
+    motor = create_engine("sqlite://")
+    Base.metadata.create_all(
+        motor, tables=[Base.metadata.tables[t] for t in ("documentos", "requisitos", "decisiones_requisito")]
+    )
+    fabrica = sessionmaker(motor)
+    resultado = _resultado(3)
+    huerfano = _resultado(1)
+    with fabrica.begin() as sesion:
+        sesion.add(
+            DocumentoFila(
+                id=resultado.documento_id,
+                tipo_propietario=TipoPropietario.administracion.value,
+                owner_id=OWNER_ADMINISTRACION,
+                licitacion_id=resultado.ambito_id,
+                nombre="SINT-a.pdf",
+                huella_sha256="a" * 64,
+                tamano_bytes=1,
+                creado_en=datetime(2026, 12, 19, tzinfo=UTC).replace(tzinfo=None),
+            )
+        )
+        sesion.add_all([RequisitoFila(**v) for v in valores_de_requisitos(resultado)])
+        (valores,) = valores_de_requisitos(huerfano)
+        sesion.add(RequisitoFila(**valores | {"ambito_id": resultado.ambito_id}))
+    repositorio = RequisitoRepositorio(fabrica)
+
+    def listar(**filtro: Any) -> tuple[list[tuple[str, str]], int]:
+        filas, total = repositorio.listar(resultado.ambito_id, owner_id=OWNER_ADMINISTRACION, **filtro)
+        return [(x.requisito.texto_literal, x.documento_nombre) for x in filas], total
+
+    assert listar(limite=2) == ([("SINT 0", "SINT-a.pdf"), ("SINT 1", "SINT-a.pdf")], 3)
+    assert listar(limite=2, desplazamiento=2) == ([("SINT 2", "SINT-a.pdf")], 3)
+    assert listar(limite=2, desplazamiento=9) == ([], 3)
+    assert listar(limite=None, documento_id=huerfano.documento_id) == ([], 0)

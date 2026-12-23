@@ -63,6 +63,7 @@ def _verificar(
                     {
                         "secopilot.documento.id": str(documento_id),
                         "secopilot.pagina": pagina,
+                        "secopilot.pagina_propuesta": propuesta.pagina,
                         "secopilot.causa": resultado.value,
                     },
                 )

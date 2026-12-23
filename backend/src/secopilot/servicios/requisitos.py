@@ -1,6 +1,6 @@
 """Consulta y revisión de los requisitos de una licitación (FR-07 a FR-09, FR-20). Los escribe la etapa `extraccion`."""
 
-from dataclasses import dataclass
+from dataclasses import replace
 from uuid import UUID
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
@@ -11,6 +11,7 @@ from secopilot.dominio.requisitos import (
     DecisionExistente,
     EstadoRevision,
     Requisito,
+    RequisitoConDocumento,
     esta_pendiente,
     para_empresa,
 )
@@ -25,14 +26,6 @@ class RequisitoInexistente(Exception):
 
 class TransicionNoValida(Exception):
     """El requisito no está pendiente de revisión: ya se validó o ya tiene una decisión."""
-
-
-@dataclass(frozen=True)
-class RequisitoConDocumento:
-    """Un requisito con el nombre de su documento."""
-
-    requisito: Requisito
-    documento_nombre: str
 
 
 def _con_documento(
@@ -87,8 +80,8 @@ def listar_requisitos(
         desplazamiento=desplazamiento,
     )
     if perfil is Perfil.EMPRESA:
-        requisitos = [para_empresa(r) for r in requisitos]
-    return _con_documento(contenedor, licitacion_id, requisitos), total
+        requisitos = [replace(x, requisito=para_empresa(x.requisito)) for x in requisitos]
+    return requisitos, total
 
 
 def _decision(

@@ -34,6 +34,7 @@ from secopilot.dominio.requisitos import (
     DecisionExistente,
     EstadoRevision,
     Requisito,
+    RequisitoConDocumento,
     ResultadoExtraccion,
     ResumenExtraccion,
     TipoRequisito,
@@ -42,6 +43,7 @@ from secopilot.dominio.requisitos import (
 from secopilot.dominio.trabajos import TipoPropietario
 from secopilot.persistencia.base import HORA, Base
 from secopilot.persistencia.bloques import TEXTO_LARGO
+from secopilot.persistencia.documentos import DocumentoFila
 from secopilot.persistencia.licitaciones import bloquear_licitacion
 
 
@@ -146,6 +148,7 @@ def a_fila_decision(decision: Decision, owner_id: OwnerId) -> DecisionFila:
 # Un requisito con su decisión, si la hay, y el estado que resulta: manda la decisión.
 _DECIDIDO = (DecisionFila.licitacion_id == RequisitoFila.ambito_id) & (DecisionFila.huella == RequisitoFila.huella)
 _ESTADO = func.coalesce(DecisionFila.estado, RequisitoFila.estado_revision)
+_DOCUMENTO = (DocumentoFila.id == RequisitoFila.documento_id) & (DocumentoFila.owner_id == RequisitoFila.owner_id)
 
 
 def a_requisito(fila: RequisitoFila) -> Requisito:
@@ -248,8 +251,12 @@ class RequisitoRepositorio:
         estados: Collection[EstadoRevision] | None = None,
         limite: int | None,
         desplazamiento: int = 0,
-    ) -> tuple[list[Requisito], int]:
-        """Los requisitos de la licitación (de un documento o en esos estados, si se pide) y cuántos hay con ese filtro."""
+    ) -> tuple[list[RequisitoConDocumento], int]:
+        """Los requisitos de la licitación (de un documento o en esos estados, si se pide) y cuántos hay con ese filtro.
+
+        Los elementos, el nombre de su documento y el total salen de una sola consulta; el total es una ventana sobre
+        las filas que cumplen el filtro, antes de paginar.
+        """
         condiciones: list[ColumnElement[bool]] = [
             RequisitoFila.ambito_id == ambito_id,
             RequisitoFila.owner_id == owner_id,
@@ -259,7 +266,8 @@ class RequisitoRepositorio:
         if estados is not None:
             condiciones.append(_ESTADO.in_([e.value for e in estados]))
         consulta = (
-            select(RequisitoFila, DecisionFila)
+            select(RequisitoFila, DecisionFila, DocumentoFila.nombre, func.count().over())
+            .join(DocumentoFila, _DOCUMENTO)
             .outerjoin(DecisionFila, _DECIDIDO)
             .where(*condiciones)
             .order_by(RequisitoFila.documento_id, RequisitoFila.orden)
@@ -268,10 +276,18 @@ class RequisitoRepositorio:
         )
         with self._fabrica() as sesion:
             filas = sesion.execute(consulta).all()
-            total = sesion.execute(
-                select(func.count()).select_from(RequisitoFila).outerjoin(DecisionFila, _DECIDIDO).where(*condiciones)
-            ).scalar_one()
-            return [_con_decision(*fila) for fila in filas], int(total)
+            if filas:
+                total = filas[0][3]
+            else:  # una página sin filas no trae la ventana: se cuenta aparte, con la misma unión
+                total = sesion.execute(
+                    select(func.count())
+                    .select_from(RequisitoFila)
+                    .join(DocumentoFila, _DOCUMENTO)
+                    .outerjoin(DecisionFila, _DECIDIDO)
+                    .where(*condiciones)
+                ).scalar_one()
+            elementos = [RequisitoConDocumento(_con_decision(r, d), nombre) for r, d, nombre, _ in filas]
+            return elementos, int(total)
 
     def pendientes(self, ambito_id: UUID, *, owner_id: OwnerId) -> list[Requisito]:
         """Los que no tienen decisión y la validación no dio por buenos (o todavía no los vio)."""

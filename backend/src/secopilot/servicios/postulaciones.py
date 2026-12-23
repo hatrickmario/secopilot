@@ -104,7 +104,8 @@ def _con_requisitos(contenedor: Contenedor, postulacion: Postulacion, owner_id: 
     for vinculo in contenedor.postulaciones.vinculos(postulacion.id, owner_id=owner_id):
         evidencias.setdefault(vinculo.requisito_id, []).append(vinculo.documento_id)
     return PostulacionConRequisitos(
-        postulacion, [RequisitoConEvidencias(r, evidencias.get(r.id, [])) for r in requisitos]
+        postulacion,
+        [RequisitoConEvidencias(x.requisito, evidencias.get(x.requisito.id, [])) for x in requisitos],
     )
 
 
