@@ -24,6 +24,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
 
+from secopilot.config import Config
 from tests.rutas import BACKEND
 
 HOST = "127.0.0.1"
@@ -39,10 +40,11 @@ ESPERA_ARRANQUE_S = 60
 
 @dataclass(frozen=True)
 class Aplicacion:
-    """La API en marcha y las claves de las cuentas de desarrollo."""
+    """La API en marcha, las claves de las cuentas de desarrollo y su configuración (para sembrar en su misma base)."""
 
     url: str
     claves: dict[str, str]
+    config: Config
 
 
 def _puerto_libre() -> int:
@@ -84,6 +86,12 @@ def _entorno(base: URL) -> dict[str, str]:
     }
 
 
+def _config(entorno: dict[str, str]) -> Config:
+    """La `Config` de la API y del worker de la prueba, sin `.env`: las `SECOPILOT_*` de `entorno`, sin el prefijo."""
+    campos = {k.removeprefix("SECOPILOT_").lower(): v for k, v in entorno.items() if k.startswith("SECOPILOT_")}
+    return Config(_env_file=None, **campos)  # type: ignore[arg-type]
+
+
 def _esperar_salud(url: str, api: subprocess.Popen[bytes]) -> None:
     limite = time.monotonic() + ESPERA_ARRANQUE_S
     while time.monotonic() < limite:
@@ -114,9 +122,8 @@ def aplicacion() -> Iterator[Aplicacion]:
         _esperar_salud(url, api)
         if worker.poll() is not None:
             pytest.fail(f"el worker terminó al arrancar (código {worker.returncode})")
-        yield Aplicacion(
-            url=url, claves={"admin": CLAVES["SECOPILOT_CLAVE_ADMIN"], "SINT-A": CLAVES["SECOPILOT_CLAVE_SINT_A"]}
-        )
+        claves = {"admin": CLAVES["SECOPILOT_CLAVE_ADMIN"], "SINT-A": CLAVES["SECOPILOT_CLAVE_SINT_A"]}
+        yield Aplicacion(url=url, claves=claves, config=_config(entorno))
     finally:
         for proceso in (worker, api):
             proceso.terminate()

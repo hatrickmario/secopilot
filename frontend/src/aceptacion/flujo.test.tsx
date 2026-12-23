@@ -100,12 +100,15 @@ it("[interfaz-administracion:tabla-de-propuestas] muestra tipo, categoría, pág
   expect(visita.textContent).toContain("Pendiente de revisión");
   expect(within(visita).getByRole("cell", { name: "3" })).toBeTruthy();
 
-  await usuario.click(screen.getByRole("checkbox", { name: "Solo pendientes" }));
-  await waitFor(() => expect(filasDeDatos(tabla)).toHaveLength(2));
-  for (const fila of filasDeDatos(tabla)) expect(fila.textContent).toContain("Pendiente de revisión");
+  // La tabla se vuelve a buscar tras cada filtro: la interfaz puede desmontarla mientras carga.
+  const actual = () => screen.getByRole("table", { name: "Propuestas de requisitos" });
+  const selector = () => screen.getByRole("combobox", { name: "Estado de revisión" });
+  await usuario.selectOptions(selector(), "Pendiente de revisión");
+  await waitFor(() => expect(filasDeDatos(actual())).toHaveLength(2));
+  for (const fila of filasDeDatos(actual())) expect(fila.textContent).toContain("Pendiente de revisión");
 
-  await usuario.click(screen.getByRole("checkbox", { name: "Solo pendientes" }));
-  await waitFor(() => expect(filasDeDatos(tabla)).toHaveLength(3));
+  await usuario.selectOptions(selector(), "Todos");
+  await waitFor(() => expect(filasDeDatos(actual())).toHaveLength(3));
 });
 
 it("[interfaz-administracion:resolver-y-publicar] descarta uno con motivo, confirma en bloque y publica", async () => {
