@@ -265,6 +265,12 @@ function TablaPropuestas({
 
   if (requisitos === null) return <p>Cargando propuestas…</p>;
 
+  // Si una recarga deja la propuesta fuera de la lista o ya no pendiente, el descarte se abandona. Se ajusta durante
+  // el render para que el formulario no llegue a pintarse ni reaparezca (con su foco) cuando la propuesta vuelva.
+  if (descartando && !requisitos.some((r) => r.id === descartando.id && r.estado_revision === "pendiente_revision")) {
+    setDescartando(null);
+  }
+
   function abrirDescarte(requisito: Requisito, boton: HTMLButtonElement) {
     botonDeOrigen.current = boton;
     if (requisito.id !== descartando?.id) setMotivo("");
