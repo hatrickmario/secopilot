@@ -44,11 +44,16 @@ Integración (G2, del dev): decimales, hora y desfase en MariaDB (ida y vuelta e
 ## Desviaciones
 
 - `## Public interface` sin cambios.
-- Decisions y respuesta 4 de la lectura en frío: la corrección usa `escribir_en_borrador(orden="anotar_antes")`, no
-  `"escribir_antes"`, y el repositorio exige el borrador en la transacción de la escritura (como `requisitos.decidir`).
-  No hay nada que deshacer. Con `"escribir_antes"`, una publicación entre la escritura y la anotación obligaba al
-  `deshacer` a cambiar una licitación ya publicada (o a dejar publicado un valor tras responder 409), y restaurar el
-  valor anterior podía pisar otra corrección concurrente.
+- Decisions y respuesta 4 de la lectura en frío: la corrección no usa `escribir_en_borrador`. El repositorio exige el
+  borrador, escribe y sube `version_cambios` en la misma transacción, así que no hay nada que anotar aparte ni que
+  deshacer. Anotando antes de escribir, una publicación que leyera la versión entre ambas cosas publicaba la
+  corrección sin `cambios_concurrentes` (ADR-008 §3.5).
+- Decisions y respuesta 1: un número JSON en `presupuesto_oficial` se lee como `Decimal`, sin pasar por `float`
+  (`api/json_exacto.py`, solo en las rutas de licitaciones), que guardaba `12345678901234567.89` como
+  `12345678901234568`. Así un número y su cadena valen lo mismo, y lo que no es exacto con 2 decimales da 422, sin
+  necesidad de un tope de cifras significativas. El OpenAPI no cambia.
+- `fecha_cierre` solo admite texto ISO 8601 con zona: un número o una cadena numérica dan 422, no se leen como tiempo
+  Unix.
 - Fuera del Contact set: `docs/adr/ADR-008` §3.5 (nota de la ruta).
 - Además de 422 por lo que dice `design.md`, se rechazan las fechas que no se pueden devolver iguales (año anterior a
   1000 en UTC o desfase con segundos) y los presupuestos de 10^22 o más.

@@ -162,7 +162,9 @@ class RepositorioLicitaciones(Protocol):
         ...
 
     def corregir_ficha(self, licitacion_id: UUID, cambios: CorreccionUsuario, *, owner_id: OwnerId) -> None:
-        """Escribe solo los valores del usuario que trae `cambios`, exigiendo el borrador en la misma operación.
+        """Escribe los valores del usuario que trae `cambios` y sube `version_cambios`, exigiendo el borrador.
+
+        Todo en una sola operación.
 
         `LicitacionPublicada` (sin tocar nada) si no es un borrador de ese propietario.
         """

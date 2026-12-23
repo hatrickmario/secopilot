@@ -4,8 +4,8 @@ from uuid import UUID
 
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.licitaciones import CorreccionUsuario, Licitacion
-from secopilot.servicios.borrador import escribir_en_borrador
 from secopilot.servicios.contenedor import Contenedor
+from secopilot.servicios.licitaciones import exigir_borrador
 
 
 def corregir_ficha(
@@ -13,17 +13,11 @@ def corregir_ficha(
 ) -> Licitacion:
     """Guarda los valores del usuario (ya validados) y devuelve la licitación.
 
-    Se anota el cambio antes de escribir y la escritura exige el borrador en su propia transacción: así no hay nada
-    que deshacer, y una licitación publicada nunca cambia. `LicitacionInexistente` o `LicitacionPublicada`.
+    El repositorio exige el borrador, escribe y sube `version_cambios` en una sola operación: una publicación no
+    puede ver la corrección sin su cambio anotado. `LicitacionInexistente` o `LicitacionPublicada`.
     """
-    escribir_en_borrador(
-        contenedor,
-        licitacion_id,
-        owner_id=owner_id,
-        orden="anotar_antes",
-        escribir=lambda: contenedor.licitaciones.corregir_ficha(licitacion_id, cambios, owner_id=owner_id),
-        deshacer=lambda _: None,
-    )
+    exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
+    contenedor.licitaciones.corregir_ficha(licitacion_id, cambios, owner_id=owner_id)
     corregida = contenedor.licitaciones.obtener(licitacion_id, owner_id=owner_id)
     assert corregida is not None  # noqa: S101 - se acaba de escribir en ella
     return corregida

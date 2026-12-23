@@ -20,6 +20,7 @@ from secopilot.api.errores import (
     licitacion_publicada,
     publicacion_no_permitida,
 )
+from secopilot.api.json_exacto import RutaJsonExacto
 from secopilot.contrato.ejecuciones import Ejecucion
 from secopilot.contrato.licitaciones import (
     CorreccionFicha,
@@ -44,7 +45,7 @@ from secopilot.servicios.licitaciones import (
 from secopilot.servicios.publicacion import PublicacionNoPermitida, publicar_licitacion
 from secopilot.servicios.sesiones import SesionActual
 
-router = APIRouter()
+router = APIRouter(route_class=RutaJsonExacto)  # el presupuesto no puede pasar por `float`
 
 
 def _declarar(perfil: str, extra: dict[int | str, dict[str, Any]]) -> dict[str, Any]:

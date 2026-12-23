@@ -17,7 +17,8 @@ from uuid import UUID
 ZONA_BOGOTA = timezone(timedelta(hours=-5), "America/Bogota")
 
 NO_DEFINIDO = "no definido"
-PRESUPUESTO_MAXIMO = Decimal(10) ** 22  # `Numeric(24, 2)`: 22 cifras enteras
+CIFRAS_ENTERAS_DEL_PRESUPUESTO = 22  # `Numeric(24, 2)`
+PRESUPUESTO_MAXIMO = Decimal(10) ** CIFRAS_ENTERAS_DEL_PRESUPUESTO
 _CODIGO_VALIDO = re.compile(r"[A-Za-z0-9][A-Za-z0-9.\-]{0,63}")
 
 
@@ -99,17 +100,26 @@ def validar_fecha_usuario(fecha: datetime) -> datetime:
 
 
 def validar_presupuesto_usuario(valor: Decimal) -> Decimal:
-    """El presupuesto normalizado, si es mayor que 0, tiene hasta 2 decimales y cabe; `ValueError` si no.
+    """El presupuesto sin ceros sobrantes, si es mayor que 0, tiene hasta 2 decimales y cabe; `ValueError` si no.
 
-    No se redondea: más decimales de los que guarda la columna es un error.
+    No se redondea: se mira el valor original cifra a cifra, sin la aritmética del contexto, que a partir de 28
+    cifras redondearía más decimales de los que guarda la columna hasta un valor admisible.
     """
-    if not valor.is_finite() or not 0 < valor < PRESUPUESTO_MAXIMO:
-        raise ValueError("el presupuesto debe ser mayor que 0 y menor que 10^22")
-    normalizado = normalizar_decimal(valor)
-    exponente = normalizado.as_tuple().exponent
-    if isinstance(exponente, int) and exponente < -2:
+    if not valor.is_finite():
+        raise ValueError("el presupuesto debe ser un número finito")
+    signo, cifras, exponente = valor.as_tuple()
+    assert isinstance(exponente, int)  # noqa: S101 - es finito
+    texto = "".join(map(str, cifras))
+    significativas = texto.rstrip("0")
+    exponente += len(texto) - len(significativas)
+    if signo or not significativas:
+        raise ValueError("el presupuesto debe ser mayor que 0")
+    if exponente < -2:
         raise ValueError("el presupuesto admite como mucho 2 decimales")
-    return normalizado
+    if len(significativas) + exponente > CIFRAS_ENTERAS_DEL_PRESUPUESTO:
+        raise ValueError("el presupuesto debe ser menor que 10^22")
+    ceros = max(exponente, 0)  # un entero se escribe sin notación científica
+    return Decimal((0, tuple(map(int, significativas)) + (0,) * ceros, exponente - ceros))
 
 
 class LicitacionExistente(Exception):

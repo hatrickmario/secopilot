@@ -558,6 +558,7 @@ class LicitacionRepositorioMemoria:
                 presupuesto_usuario=cambios.get("presupuesto_oficial", borrador.presupuesto_usuario),
             )
             self._licitaciones[licitacion_id] = (owner_id, corregida)
+            self._subir_version(licitacion_id)
 
     def publicar(
         self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime, version_cambios: int

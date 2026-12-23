@@ -17,6 +17,7 @@ from secopilot.dominio.licitaciones import (
     LicitacionExistente,
     LicitacionPublicada,
 )
+from secopilot.dominio.publicacion import ResultadoPublicar
 from secopilot.persistencia.licitaciones import CatalogoPublicado, LicitacionRepositorio
 
 EMPRESA = OwnerId(uuid4())
@@ -151,6 +152,37 @@ def test_la_correccion_vuelve_exacta_con_su_desfase(
     sin_fecha = repositorio.obtener(licitacion.id, owner_id=OWNER_ADMINISTRACION)
     assert sin_fecha is not None
     assert (sin_fecha.fecha_cierre_usuario, str(sin_fecha.presupuesto_usuario)) == (None, presupuesto)
+
+
+def test_un_presupuesto_entero_vuelve_con_la_misma_cadena_que_en_memoria(fabrica: sessionmaker[Session]) -> None:
+    repositorio = LicitacionRepositorio(fabrica)
+    licitacion = _licitacion("SINT-G2-011")
+    repositorio.crear(licitacion, owner_id=OWNER_ADMINISTRACION)
+
+    repositorio.corregir_ficha(licitacion.id, {"presupuesto_oficial": Decimal(5)}, owner_id=OWNER_ADMINISTRACION)
+
+    leida = repositorio.obtener(licitacion.id, owner_id=OWNER_ADMINISTRACION)
+    assert leida is not None
+    assert str(leida.presupuesto_usuario) == "5"
+
+
+def test_una_correccion_tras_leer_la_version_impide_publicar(fabrica: sessionmaker[Session]) -> None:
+    repositorio = LicitacionRepositorio(fabrica)
+    licitacion = _licitacion("SINT-G2-012")
+    repositorio.crear(licitacion, owner_id=OWNER_ADMINISTRACION)
+
+    repositorio.corregir_ficha(licitacion.id, {"presupuesto_oficial": Decimal(5)}, owner_id=OWNER_ADMINISTRACION)
+    resultado = repositorio.publicar(
+        licitacion.id,
+        owner_id=OWNER_ADMINISTRACION,
+        publicada_en=datetime(2026, 12, 23, tzinfo=UTC),
+        version_cambios=licitacion.version_cambios,
+    )
+
+    assert resultado is ResultadoPublicar.cambios_concurrentes
+    leida = repositorio.obtener(licitacion.id, owner_id=OWNER_ADMINISTRACION)
+    assert leida is not None
+    assert (leida.estado, leida.version_cambios) == (EstadoLicitacion.borrador, licitacion.version_cambios + 1)
 
 
 def test_una_publicada_o_ajena_no_recibe_correcciones(fabrica: sessionmaker[Session]) -> None:

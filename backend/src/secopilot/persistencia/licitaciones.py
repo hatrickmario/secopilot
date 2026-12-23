@@ -209,8 +209,7 @@ class LicitacionRepositorio:
     def corregir_ficha(self, licitacion_id: UUID, cambios: CorreccionUsuario, *, owner_id: OwnerId) -> None:
         """Escribe solo los valores del usuario que trae `cambios`; `LicitacionPublicada` si no es un borrador.
 
-        La licitación queda bloqueada hasta el commit: una publicación terminada entre la anotación del cambio y esta
-        escritura no recibe la corrección.
+        La licitación queda bloqueada hasta el commit, que incluye el cambio anotado en `version_cambios`.
         """
         with self._fabrica.begin() as sesion:
             if bloquear_licitacion(sesion, licitacion_id, owner_id=owner_id) is not EstadoLicitacion.borrador:
@@ -220,6 +219,7 @@ class LicitacionRepositorio:
                 .where(LicitacionFila.id == licitacion_id, LicitacionFila.owner_id == owner_id)
                 .values(**_columnas_de_correccion(cambios))
             )
+            subir_version_cambios(sesion, licitacion_id)
 
     def publicar(
         self, licitacion_id: UUID, *, owner_id: OwnerId, publicada_en: datetime, version_cambios: int

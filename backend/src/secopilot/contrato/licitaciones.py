@@ -60,6 +60,16 @@ class CorreccionFicha(BaseModel):
         default=None, description="Cadena decimal con punto, mayor que 0 y con 2 decimales como mucho."
     )
 
+    @field_validator("fecha_cierre", mode="before")
+    @classmethod
+    def _texto_iso(cls, valor: object) -> datetime | None:
+        """Solo texto ISO 8601: Pydantic leería además un número, o una cadena numérica, como tiempo Unix."""
+        if valor is None:
+            return None
+        if not isinstance(valor, str):
+            raise ValueError("la fecha debe ser texto ISO 8601 con zona horaria")
+        return datetime.fromisoformat(valor)
+
     @field_validator("fecha_cierre")
     @classmethod
     def _fecha(cls, valor: datetime | None) -> datetime | None:
