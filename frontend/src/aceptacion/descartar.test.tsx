@@ -124,7 +124,8 @@ it("[formulario-descartar:confirmar-el-descarte-desde-la-fila] envía el motivo,
 });
 
 // Regresiones de Gate 2: una recarga que deja la propuesta sin estado pendiente cierra el formulario para siempre.
-const soloPendientes = () => screen.getByRole("checkbox", { name: "Solo pendientes" });
+const selectorEstado = () => screen.getByRole("combobox", { name: "Estado de revisión" });
+const tablaActual = () => screen.getByRole("table", { name: "Propuestas de requisitos" });
 const formularioAbierto = () => screen.queryByRole("form", { name: "Descartar requisito" });
 
 async function abrirDescarteYConfirmarPendientes(usuario: ReturnType<typeof userEvent.setup>, tabla: HTMLElement) {
@@ -145,25 +146,25 @@ it("[formulario-descartar:confirmar-el-descarte-desde-la-fila] «Confirmar pendi
   expect(api.llamadas.filter((l) => l.metodo === "PATCH")).toHaveLength(0);
 });
 
-it("[formulario-descartar:confirmar-el-descarte-desde-la-fila] con «Solo pendientes», el formulario de una propuesta que sale de la lista no reaparece", async () => {
+it("[formulario-descartar:confirmar-el-descarte-desde-la-fila] filtrando las pendientes, el formulario de una propuesta que sale de la lista no reaparece", async () => {
   const usuario = userEvent.setup();
-  const { api, tabla } = await tablaCon("procesada", VISITA);
-  await usuario.click(soloPendientes());
-  await waitFor(() => expect(tabla.querySelectorAll('tr[data-fila="propuesta"]')).toHaveLength(2));
+  const { api } = await tablaCon("procesada", VISITA);
+  await usuario.selectOptions(selectorEstado(), "Pendiente de revisión");
+  await waitFor(() => expect(tablaActual().querySelectorAll('tr[data-fila="propuesta"]')).toHaveLength(2));
 
-  await abrirDescarteYConfirmarPendientes(usuario, tabla);
+  await abrirDescarteYConfirmarPendientes(usuario, tablaActual());
 
   await waitFor(() => expect(screen.queryByText(VISITA)).toBeNull());
   expect(formularioAbierto()).toBeNull();
 
-  await usuario.click(soloPendientes());
+  await usuario.selectOptions(selectorEstado(), "Todos");
 
   const recargada = await screen.findByRole("table", { name: "Propuestas de requisitos" });
   await within(recargada).findAllByText(VISITA);
   expect(filaDe(recargada, VISITA).textContent).toContain("Confirmado");
   expect(formularioAbierto()).toBeNull();
   expect(screen.queryByLabelText("Motivo del descarte")).toBeNull();
-  expect(document.activeElement).toBe(soloPendientes());
+  expect(document.activeElement).toBe(selectorEstado());
   expect(api.llamadas.filter((l) => l.metodo === "PATCH")).toHaveLength(0);
 });
 
