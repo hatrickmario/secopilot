@@ -7,6 +7,7 @@ import documentoFijo from "./fixtures/documento.json";
 import fichas from "./fixtures/fichas.json";
 import licitacionFija from "./fixtures/licitacion.json";
 import licitacionesFijas from "./fixtures/licitaciones.json";
+import requisitosLargos from "./fixtures/requisitos-250.json";
 import requisitosFijos from "./fixtures/requisitos.json";
 
 export const CLAVE_ADMIN = "SINT-clave-admin";
@@ -26,8 +27,9 @@ export interface Llamada {
 export interface OpcionesApi {
   /** Sesión de administración abierta al empezar. */
   conSesion?: boolean;
-  /** `nueva`: no hay licitación; `procesada`: borrador con el pliego procesado y sus propuestas. */
-  licitacion?: "nueva" | "procesada";
+  /** `nueva`: no hay licitación; `procesada`: borrador con el pliego procesado y sus propuestas;
+   *  `larga`: como `procesada`, con 250 propuestas (formulario-descartar; ignora `limite`). */
+  licitacion?: "nueva" | "procesada" | "larga";
 }
 
 const copia = <T>(valor: T): T => JSON.parse(JSON.stringify(valor)) as T;
@@ -57,10 +59,12 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
   let requisitos: Json[] = [];
   let avanceIndice = -1; // -1: sin documentos ni trabajos
 
-  if (opciones.licitacion === "procesada") {
+  if (opciones.licitacion === "procesada" || opciones.licitacion === "larga") {
+    const larga = opciones.licitacion === "larga";
     licitacion = copia(licitacionFija);
-    documentos = [{ ...copia(documentoFijo), estado: "procesado", paginas: 3, paginas_sin_extraer: [] }];
-    requisitos = copia(requisitosFijos.elementos) as Json[];
+    const paginas = larga ? 25 : 3;
+    documentos = [{ ...copia(documentoFijo), estado: "procesado", paginas, paginas_sin_extraer: [] }];
+    requisitos = copia(larga ? requisitosLargos.elementos : requisitosFijos.elementos) as Json[];
     avanceIndice = avances.length - 1;
   }
 

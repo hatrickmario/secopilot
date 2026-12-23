@@ -1,10 +1,11 @@
 ## 1. Tareas
 
-- [ ] 1.1 `TablaPropuestas`: el formulario de descarte en una fila tras la propuesta, con un solo formulario abierto
-- [ ] 1.2 Foco en «Motivo del descarte» al abrir y en el botón «Descartar» de la fila al cancelar
-- [ ] 1.3 (tester, commit de rojo) Fixture `frontend/src/aceptacion/fixtures/requisitos-250.json` con el reparto de `design.md` y opción `licitacion: "larga"` de `crearApiFalsa`
+- [x] 1.1 `TablaPropuestas`: el formulario de descarte en una fila tras la propuesta, con un solo formulario abierto
+- [x] 1.2 Foco en «Motivo del descarte» al abrir y en el botón «Descartar» de la fila al cancelar
+- [x] 1.3 (tester, commit de rojo) Fixture `frontend/src/aceptacion/fixtures/requisitos-250.json` con el reparto de `design.md` y opción `licitacion: "larga"` de `crearApiFalsa`
 - [ ] 1.4 `make frontend-test` y `make e2e-navegador` (este, un ingeniero) en verde
-- [ ] 1.5 `data-fila="propuesta"` y `data-fila="formulario"` en las filas; foco al encabezado de la tabla tras confirmar el descarte
+  - `frontend-test`: en verde (30 pruebas, `tsc --noEmit` y `vite build`). `e2e-navegador`: pendiente, lo lanza un ingeniero
+- [x] 1.5 `data-fila="propuesta"` y `data-fila="formulario"` en las filas; foco al encabezado de la tabla tras confirmar el descarte
 
 ## 2. Lista de pruebas
 
@@ -31,4 +32,4 @@ none
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+Ninguna. El foco tras confirmar va al título `<h2>` «Propuestas de requisitos», una de las dos opciones de `design.md`.
