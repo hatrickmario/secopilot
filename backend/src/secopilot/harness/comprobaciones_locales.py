@@ -12,6 +12,7 @@ API solo por HTTP y solo importa `contrato` (ADR-008 §3.15).
 
 import argparse
 import hashlib
+import html
 import os
 import re
 import statistics
@@ -53,6 +54,9 @@ PLIEGO_Y_OTRO = re.compile(r"El pliego de (\S+) y, desde S2-04, `([^`]+)`")
 PAGINAS_ESPERADAS = re.compile(r"(\d+) páginas leídas, (\d+) marcadas")
 # La licitación de S1-11b es la del pliego que extrae S1-06 (decisión de MJ en el PR #76).
 FILA_DEL_PLIEGO = "S1-06-extraccion"
+# Las comprobaciones del spike S0-05, con su texto ya versionado: la rutina de OCR solo informa de sus números.
+COMPROBACIONES_OCR = Path(__file__).resolve().parents[4] / "docs" / "spikes" / "ocr-comprobaciones.md"
+VENTANA_ASOCIACION = 300  # caracteres entre las dos partes de una comprobación, como en el spike
 
 Estado = Literal["ok", "falla", "sin rutina"]
 
@@ -723,6 +727,85 @@ def rutina_formatos(contexto: Contexto, fila: Fila) -> str:
     return informe_por_documento
 
 
+def _normalizar_ocr(texto: str) -> str:
+    """Como el spike: sin etiquetas HTML ni `|` ni `*`, con los espacios juntos y sin mayúsculas."""
+    texto = html.unescape(re.sub(r"</?[a-zA-Z][^<>]*>", " ", texto)).replace("*", " ").replace("|", " ")
+    return " ".join(unicodedata.normalize("NFC", texto).split()).casefold()
+
+
+def _comprobaciones_de(archivo: str) -> list[tuple[int, int, str, str]]:
+    """(número, página, texto, ancla) de las comprobaciones de S0-05 sobre ese archivo."""
+    encontradas = []
+    for linea in COMPROBACIONES_OCR.read_text(encoding="utf-8").splitlines():
+        celdas = [c.strip() for c in linea.strip().strip("|").split("|")]
+        if len(celdas) == 6 and celdas[0].isdigit() and celdas[1] == archivo:
+            ancla = celdas[5].strip("`").strip("—")
+            encontradas.append((int(celdas[0]), int(celdas[2]), celdas[4].strip("`"), ancla))
+    return encontradas
+
+
+def _acierta(texto_pagina: str, buscado: str, ancla: str) -> bool:
+    texto, objetivo = _normalizar_ocr(texto_pagina), _normalizar_ocr(buscado)
+    if not ancla:
+        return objetivo in texto
+    anclas = [m.start() for m in re.finditer(re.escape(_normalizar_ocr(ancla)), texto)]
+    return any(
+        abs(a - m.start()) <= VENTANA_ASOCIACION for m in re.finditer(re.escape(objetivo), texto) for a in anclas
+    )
+
+
+def _resumen_aciertos(archivo: str, bloques: Sequence[Bloque]) -> str:
+    comprobaciones = _comprobaciones_de(archivo)
+    fallan = [
+        str(numero)
+        for numero, pagina, texto, ancla in comprobaciones
+        if not _acierta(" ".join(b.texto for b in bloques if b.pagina == pagina), texto, ancla)
+    ]
+    aciertos = len(comprobaciones) - len(fallan)
+    return f"comprobaciones de S0-05: {aciertos} de {len(comprobaciones)}; fallan: {', '.join(fallan) or 'ninguna'}"
+
+
+def _ruta_de_ocr(celda: str) -> str:
+    """La ruta de una celda «`ruta`, con el motor real…», o la celda entera si ya es solo la ruta."""
+    hallada = re.match(r"`?([^`]+)", celda)
+    return hallada[1] if hallada else celda
+
+
+def rutina_ocr(contexto: Contexto, fila: Fila) -> str:
+    """S2-04-ocr: adjunta el archivo y, leído, informa de la calidad por página, los tiempos y los aciertos de S0-05.
+
+    Necesita un worker con el motor de OCR real (`make ocr`). Los tiempos y las páginas en paralelo son de toda la
+    ejecución y no cuentan las páginas servidas desde la caché. Las comprobaciones de celda e identificador llegan con
+    EBI-135.
+    """
+    relativo = _ruta_de_ocr(fila.archivo)
+    adjunto = _adjuntar(contexto, replace(fila, archivo=relativo))
+    cliente = contexto.cliente("admin")
+    documento = _esperar_leido(contexto, cliente, adjunto)
+    if not documento.paginas_requieren_ocr:
+        raise ComprobacionFallida("el archivo no tiene páginas sin texto")
+    if documento.paginas_ocr is None or documento.calidades is None:
+        raise ComprobacionFallida(
+            "el documento se leyó sin motor de OCR: hace falta una base de datos nueva y el worker con `make ocr`"
+        )
+    ejecucion = _ultima_ejecucion(cliente, adjunto.ruta_licitacion)
+    segundos = ejecucion.ocr_segundos_por_pagina
+    tiempos = (
+        "sin tiempos (todo salió de la caché)"
+        if segundos is None
+        else f"{segundos:.1f} s por página de OCR; {ejecucion.ocr_paginas_en_paralelo} en paralelo"
+    )
+    calidades = ", ".join(
+        f"p. {c.pagina}: {'sin calidad' if c.calidad is None else f'{c.calidad:.3f}'}" for c in documento.calidades
+    )
+    bloques = _todos_los_bloques(cliente, f"{adjunto.ruta_licitacion}/documentos/{adjunto.documento.id}")
+    return (
+        f"{documento.paginas} páginas; OCR en {documento.paginas_ocr.hechas} de {documento.paginas_ocr.total}; "
+        f"calidad por página: {calidades}; {tiempos}; {_resumen_aciertos(Path(relativo).name, bloques)}; "
+        f"{adjunto.previo}"
+    )
+
+
 # Del `Id` de la fila a su rutina. Cada historia añade la suya; una fila sin rutina se salta.
 RUTINAS: dict[str, Rutina] = {
     "S1-04-sha": rutina_sha,
@@ -732,6 +815,7 @@ RUTINAS: dict[str, Rutina] = {
     "S2-02-zip": rutina_zip,
     "S2-03-formatos": rutina_formatos,
     "S2-04c-calidad": rutina_calidad,
+    "S2-04-ocr": rutina_ocr,
 }
 
 

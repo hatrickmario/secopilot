@@ -13,7 +13,7 @@
 - [ ] 1.7 `tests/e2e/worker_determinista.py` con `SECOPILOT_MOTOR_OCR=determinista`
 - [ ] 1.8 Proyecto `ocr/`: `pyproject.toml`, `uv.lock` (`uv lock` con las versiones del spike) y `servidor_ocr.py` con
   `POST /ocr` y `GET /salud`, a partir de `spikes/ocr/medir_ocr.py`; README con cómo arrancar llama-server
-- [ ] 1.9 Rutina `S2-04-ocr` en `harness/comprobaciones_locales.py`: lee `FIJACION DE INDICADORES.pdf` de
+- [x] 1.9 Rutina `S2-04-ocr` en `harness/comprobaciones_locales.py`: lee `FIJACION DE INDICADORES.pdf` de
   CO1.NTC.10633812 con el motor real y da los segundos por página, las páginas en paralelo y la calidad por página
   (las comprobaciones de celda e identificador son de EBI-135)
 - [ ] 1.10 PR con `## Evaluación local`: fila `S2-04-ocr` en el Mac de referencia y `S1-06-extraccion` sin regresión
