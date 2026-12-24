@@ -17,7 +17,8 @@ class Requisito(BaseModel):
     documento_id: UUID
     documento_nombre: str
     texto_literal: str = Field(description="Copia del texto del documento; aparece en la página citada.")
-    pagina: int = Field(description="Número de página, desde 1.")
+    pagina: int = Field(description="Unidad de extracción, desde 1; en un PDF, la página.")
+    localizador: str = Field(description="El localizador del bloque donde empieza el texto literal.")
     bloque_id: UUID = Field(description="El bloque donde empieza el texto literal.")
     tipo: TipoRequisito
     categoria: CategoriaRequisito
@@ -50,6 +51,7 @@ class Requisito(BaseModel):
             documento_nombre=documento_nombre,
             texto_literal=requisito.texto_literal,
             pagina=requisito.pagina,
+            localizador=requisito.localizador,
             bloque_id=requisito.bloque_id,
             tipo=requisito.tipo,
             categoria=requisito.categoria,

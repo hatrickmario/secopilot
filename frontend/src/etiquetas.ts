@@ -50,8 +50,8 @@ const ETIQUETAS: Record<string, string> = {
   publicada: "Publicada",
   // Rechazo de un archivo
   duplicado: "ya estaba adjuntado",
-  formato_no_admitido: "no es un PDF",
-  firma_no_coincide: "su contenido no es un PDF",
+  formato_no_admitido: "formato no admitido",
+  firma_no_coincide: "su contenido no corresponde a su formato",
   tamano_excedido: "supera el tamaño máximo",
   // Lo que falta para publicar
   sin_documentos_vigentes: "no hay documentos adjuntados",

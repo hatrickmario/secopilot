@@ -96,7 +96,8 @@ def test_reproductor_sin_segunda_respuesta(tmp_path: Path) -> None:
 def test_umbrales_del_repositorio() -> None:
     umbrales = cargar_umbrales()
     assert isinstance(umbrales, Umbrales)
-    assert umbrales.formatos_admitidos == ["pdf"]
+    assert umbrales.formatos_admitidos == ["pdf", "docx", "xlsx", "html"]
+    assert umbrales.formatos_admitidos_repositorio == ["pdf", "docx", "xlsx"]
     assert umbrales.modelo_timeout_s == 120
 
 

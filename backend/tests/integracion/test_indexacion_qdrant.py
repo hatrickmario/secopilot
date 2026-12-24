@@ -62,7 +62,7 @@ def coleccion(cliente: QdrantClient) -> Iterator[str]:
 
 def _fragmentos(owner_id: OwnerId, documento_id: UUID, *lineas: str) -> list:  # type: ignore[type-arg]
     bloques = [
-        Bloque(uuid4(), documento_id, 1, i, TipoBloque.fila_tabla, linea, (0.0, 0.0, 1.0, 1.0))
+        Bloque(uuid4(), documento_id, 1, i, TipoBloque.fila_tabla, linea, (0.0, 0.0, 1.0, 1.0), "p. 1")
         for i, linea in enumerate(lineas)
     ]
     return trocear(bloques, tipo_propietario=TipoPropietario.empresa, owner_id=owner_id)

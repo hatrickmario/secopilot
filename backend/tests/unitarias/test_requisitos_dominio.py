@@ -23,7 +23,7 @@ DOCUMENTO = UUID("00000000-0000-4000-8000-0000000000d1")
 
 
 def _bloques(*textos: str) -> list[Bloque]:
-    return [Bloque(uuid4(), DOCUMENTO, 1, i, TipoBloque.texto, t, (0, 0, 1, 1)) for i, t in enumerate(textos)]
+    return [Bloque(uuid4(), DOCUMENTO, 1, i, TipoBloque.texto, t, (0, 0, 1, 1), "p. 1") for i, t in enumerate(textos)]
 
 
 def _verificar(bloques: list[Bloque], **cambios: Any) -> Requisito | CausaDescarte:

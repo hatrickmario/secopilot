@@ -20,7 +20,16 @@ DOCUMENTO = UUID("00000000-0000-4000-8000-0000000000d1")
 
 
 def _bloque(pagina: int, orden: int, documento: UUID = DOCUMENTO) -> Bloque:
-    return Bloque(uuid4(), documento, pagina, orden, TipoBloque.texto, f"SINT p{pagina} o{orden}", (1.0, 2.0, 3.0, 4.0))
+    return Bloque(
+        uuid4(),
+        documento,
+        pagina,
+        orden,
+        TipoBloque.texto,
+        f"SINT p{pagina} o{orden}",
+        (1.0, 2.0, 3.0, 4.0),
+        f"p. {pagina}",
+    )
 
 
 def _resultado(*bloques: Bloque, ocr: tuple[int, ...] = (), paginas: int = 3) -> ResultadoLectura:

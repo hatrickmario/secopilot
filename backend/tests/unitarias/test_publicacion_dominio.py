@@ -77,6 +77,7 @@ def _requisito(estado: EstadoRevision | None) -> Requisito:
         categoria=CategoriaRequisito.juridica,
         huella="a" * 64,
         fragmento_citado="SINT",
+        localizador="p. 1",
         estado_revision=estado,
         motivo_revision="SINT duda",
     )

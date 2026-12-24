@@ -73,10 +73,19 @@ class BloqueFila(Base):
     orden: Mapped[int] = mapped_column(Integer)
     tipo: Mapped[str] = mapped_column(String(20))
     texto: Mapped[str] = mapped_column(TEXTO_LARGO)
-    caja_x0: Mapped[float] = mapped_column(Double)
-    caja_top: Mapped[float] = mapped_column(Double)
-    caja_x1: Mapped[float] = mapped_column(Double)
-    caja_bottom: Mapped[float] = mapped_column(Double)
+    caja_x0: Mapped[float | None] = mapped_column(Double)
+    caja_top: Mapped[float | None] = mapped_column(Double)
+    caja_x1: Mapped[float | None] = mapped_column(Double)
+    caja_bottom: Mapped[float | None] = mapped_column(Double)
+    # El valor por defecto solo lo usa una fila insertada sin él (todas las de antes son de PDF): `a_bloque` lo deriva.
+    localizador: Mapped[str] = mapped_column(String(255), server_default="")
+    seccion: Mapped[str | None] = mapped_column(TEXTO_LARGO)
+
+
+def _a_caja(fila: BloqueFila) -> tuple[float, float, float, float] | None:
+    if fila.caja_x0 is None or fila.caja_top is None or fila.caja_x1 is None or fila.caja_bottom is None:
+        return None
+    return fila.caja_x0, fila.caja_top, fila.caja_x1, fila.caja_bottom
 
 
 def a_bloque(fila: BloqueFila) -> Bloque:
@@ -87,7 +96,9 @@ def a_bloque(fila: BloqueFila) -> Bloque:
         orden=fila.orden,
         tipo=TipoBloque(fila.tipo),
         texto=fila.texto,
-        caja=(fila.caja_x0, fila.caja_top, fila.caja_x1, fila.caja_bottom),
+        caja=_a_caja(fila),
+        localizador=fila.localizador or f"p. {fila.pagina}",
+        seccion=fila.seccion,
     )
 
 
@@ -109,10 +120,12 @@ def valores_de_bloques(resultado: ResultadoLectura) -> list[dict[str, object]]:
             "orden": b.orden,
             "tipo": b.tipo.value,
             "texto": b.texto,
-            "caja_x0": b.caja[0],
-            "caja_top": b.caja[1],
-            "caja_x1": b.caja[2],
-            "caja_bottom": b.caja[3],
+            "caja_x0": b.caja[0] if b.caja is not None else None,
+            "caja_top": b.caja[1] if b.caja is not None else None,
+            "caja_x1": b.caja[2] if b.caja is not None else None,
+            "caja_bottom": b.caja[3] if b.caja is not None else None,
+            "localizador": b.localizador,
+            "seccion": b.seccion,
         }
         for b in resultado.bloques
     ]

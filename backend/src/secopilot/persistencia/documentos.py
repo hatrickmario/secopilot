@@ -31,6 +31,7 @@ from secopilot.dominio.documentos import (
     Documento,
     DocumentoEmpresa,
     DocumentoExistente,
+    Formato,
     RechazadoZip,
     TipoContenido,
 )
@@ -77,6 +78,7 @@ class DocumentoFila(Base):
     tipo_contenido: Mapped[str] = mapped_column(String(10), server_default=TipoContenido.archivo.value)
     origen_zip_id: Mapped[UUID | None] = mapped_column(Uuid(native_uuid=True))
     ruta_interna: Mapped[str | None] = mapped_column(String(LONGITUD_RUTA))
+    formato: Mapped[str] = mapped_column(String(10), server_default=Formato.pdf.value)
 
 
 class RechazoZipFila(Base):
@@ -111,6 +113,7 @@ def a_documento(fila: DocumentoFila) -> Documento:
         tipo_contenido=TipoContenido(fila.tipo_contenido),
         origen_zip_id=fila.origen_zip_id,
         ruta_interna=fila.ruta_interna,
+        formato=Formato(fila.formato),
     )
 
 
@@ -128,6 +131,7 @@ def a_fila(documento: Documento, owner_id: OwnerId) -> DocumentoFila:
         tipo_contenido=documento.tipo_contenido.value,
         origen_zip_id=documento.origen_zip_id,
         ruta_interna=documento.ruta_interna,
+        formato=documento.formato.value,
     )
 
 
@@ -286,6 +290,7 @@ def a_documento_empresa(fila: DocumentoFila) -> DocumentoEmpresa:
         tipo_contenido=TipoContenido(fila.tipo_contenido),
         origen_zip_id=fila.origen_zip_id,
         ruta_interna=fila.ruta_interna,
+        formato=Formato(fila.formato),
     )
 
 
@@ -302,6 +307,7 @@ def a_fila_empresa(documento: DocumentoEmpresa, owner_id: OwnerId) -> DocumentoF
         tipo_contenido=documento.tipo_contenido.value,
         origen_zip_id=documento.origen_zip_id,
         ruta_interna=documento.ruta_interna,
+        formato=documento.formato.value,
     )
 
 

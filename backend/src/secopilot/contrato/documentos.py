@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from secopilot.dominio.bloques import Bloque as BloqueDominio
 from secopilot.dominio.bloques import ResumenLectura, TipoBloque
 from secopilot.dominio.calidad import calidad_documento, paginas_deficientes
-from secopilot.dominio.documentos import Causa, DocumentoEmpresa, TipoContenido
+from secopilot.dominio.documentos import Causa, DocumentoEmpresa, Formato, TipoContenido
 from secopilot.dominio.documentos import Documento as DocumentoDominio
 from secopilot.dominio.documentos import RechazadoZip as RechazadoZipDominio
 from secopilot.dominio.trabajos import EstadoDocumento
@@ -44,7 +44,11 @@ class Documento(BaseModel):
     huella_sha256: str
     tamano_bytes: int
     estado: EstadoDocumento
-    paginas: int | None = Field(default=None, description="Páginas del PDF; `null` mientras no se ha leído.")
+    paginas: int | None = Field(
+        default=None,
+        description="Unidades de extracción: las páginas de un PDF y, en los demás formatos, tramos consecutivos del "
+        "documento. `null` mientras no se ha leído.",
+    )
     paginas_requieren_ocr: list[int] | None = Field(
         default=None,
         description="Números de página (desde 1) sin texto, que necesitan OCR; `null` sin leer. Sus únicos bloques "
@@ -68,7 +72,9 @@ class Documento(BaseModel):
     )
     causa_fallo: str | None = Field(
         default=None,
-        description="Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado` o `lectura:zip_ilegible` con estado `error_lectura`; "
+        description="Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado`, "
+        "`lectura:docx_ilegible`, `lectura:xlsx_ilegible`, `lectura:html_ilegible` o `lectura:zip_ilegible` con estado "
+        "`error_lectura`; "
         "`modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con "
         "`indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
     )
@@ -82,6 +88,7 @@ class Documento(BaseModel):
         description="Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos "
         "hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
     )
+    formato: Formato = Field(description="El formato del documento; `zip` en el contenedor.")
     tipo_contenido: TipoContenido = Field(
         default=TipoContenido.archivo,
         description="`zip` es solo un contenedor: sin bloques ni requisitos; cuentan los documentos que salen de él.",
@@ -130,6 +137,7 @@ class Documento(BaseModel):
             causa_fallo=causa_fallo,
             requisitos_descartados=requisitos_descartados,
             paginas_sin_extraer=list(paginas_sin_extraer) if paginas_sin_extraer is not None else None,
+            formato=documento.formato,
             tipo_contenido=documento.tipo_contenido,
             origen_zip_id=documento.origen_zip_id,
             ruta_interna=documento.ruta_interna,
@@ -161,21 +169,26 @@ class ListaDocumentos(BaseModel):
 
 
 class Bloque(BaseModel):
-    """Un fragmento de una página con su localizador: una línea de texto, una fila de tabla o una marca de agua."""
+    """Un fragmento de un documento con su localizador (FR-05)."""
 
     id: UUID
     documento_id: UUID
-    pagina: int = Field(description="Número de página, desde 1.")
+    pagina: int = Field(description="Unidad de extracción, desde 1; en un PDF, la página.")
     orden: int = Field(
-        description="Posición en la página, desde 0: de arriba abajo y de izquierda a derecha, y después las marcas de agua."
+        description="Posición en la unidad, desde 0: de arriba abajo y de izquierda a derecha, y después las marcas de agua."
     )
     tipo: TipoBloque
     texto: str = Field(description="Las celdas de una fila de tabla van unidas con ` | `.")
-    caja: list[float] = Field(
+    caja: list[float] | None = Field(
         min_length=4,
         max_length=4,
-        description="`[x0, top, x1, bottom]` en puntos PDF, con el origen arriba a la izquierda.",
+        description="`[x0, top, x1, bottom]` en puntos PDF, con el origen arriba a la izquierda; `null` si no es PDF.",
     )
+    localizador: str = Field(
+        description="Dónde está: `p. 12`, `párrafo 12`, `tabla 2, fila 3`, `nota 4`, `Hoja1!B3`, `pregunta 3.2`, o el "
+        "encabezado de su sección (`inicio` antes del primero)."
+    )
+    seccion: str | None = Field(description="El encabezado de la sección de una `pregunta`; `null` en lo demás.")
 
     @classmethod
     def desde_dominio(cls, bloque: BloqueDominio) -> "Bloque":
@@ -186,7 +199,9 @@ class Bloque(BaseModel):
             orden=bloque.orden,
             tipo=bloque.tipo,
             texto=bloque.texto,
-            caja=list(bloque.caja),
+            caja=list(bloque.caja) if bloque.caja is not None else None,
+            localizador=bloque.localizador,
+            seccion=bloque.seccion,
         )
 
 

@@ -29,6 +29,7 @@ REQUISITO = Requisito(
     next(iter(CategoriaRequisito)),
     "a" * 64,
     "SINT fragmento",
+    "p. 2",
 )
 CITA = Cita(uuid4(), 3, "SINT ñandú")
 COMPLETA = Valoracion(

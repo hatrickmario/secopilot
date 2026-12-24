@@ -12,16 +12,29 @@ CAUSA_DOCUMENTO_RETIRADO = "lectura:documento_retirado"
 
 
 class TipoBloque(StrEnum):
-    """Una línea de texto, una fila de tabla o el texto en diagonal de una marca de agua (valores del contrato)."""
+    """Qué es el bloque (valores del contrato).
+
+    PDF: línea de texto, fila de tabla o el texto en diagonal de una marca de agua. Los demás formatos (S2-03) añaden
+    nota al pie, celda, fórmula sin valor calculado, pregunta del cuestionario y encabezado.
+    """
 
     texto = "texto"
     fila_tabla = "fila_tabla"
     marca_agua = "marca_agua"
+    nota = "nota"
+    celda = "celda"
+    formula_sin_valor = "formula_sin_valor"
+    pregunta = "pregunta"
+    encabezado = "encabezado"
 
 
 @dataclass(frozen=True)
 class Bloque:
-    """Un fragmento de una página. `caja` es `(x0, top, x1, bottom)` en puntos, con el origen arriba a la izquierda."""
+    """Un fragmento de una unidad de extracción (`pagina`; en un PDF, la página).
+
+    `caja` es `(x0, top, x1, bottom)` en puntos, con el origen arriba a la izquierda, y solo la tiene un PDF.
+    `localizador` dice dónde está en su formato (FR-05); `seccion`, el encabezado de una pregunta del cuestionario.
+    """
 
     id: UUID
     documento_id: UUID
@@ -29,7 +42,9 @@ class Bloque:
     orden: int
     tipo: TipoBloque
     texto: str
-    caja: tuple[float, float, float, float]
+    caja: tuple[float, float, float, float] | None
+    localizador: str
+    seccion: str | None = None
 
 
 @dataclass(frozen=True)

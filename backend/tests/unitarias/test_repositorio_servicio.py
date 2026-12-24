@@ -73,7 +73,7 @@ def test_los_rechazos_de_adjuntar_pdf_valen_tambien_en_el_repositorio() -> None:
     resultado = cargar(
         contenedor,
         [
-            _archivo(b"%PDF-1.7 x", "SINT-a.docx"),
+            _archivo(b"%PDF-1.7 x", "SINT-a.odt"),
             _archivo(b"no soy un pdf", "SINT-b.pdf"),
             _archivo(grande, "SINT-c.pdf"),
         ],
@@ -82,7 +82,7 @@ def test_los_rechazos_de_adjuntar_pdf_valen_tambien_en_el_repositorio() -> None:
 
     assert resultado.guardados == []
     assert [(r.nombre, r.causa.value) for r in resultado.rechazados] == [
-        ("SINT-a.docx", "formato_no_admitido"),
+        ("SINT-a.odt", "formato_no_admitido"),
         ("SINT-b.pdf", "firma_no_coincide"),
         ("SINT-c.pdf", "tamano_excedido"),
     ]

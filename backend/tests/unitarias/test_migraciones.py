@@ -395,3 +395,18 @@ def test_la_calidad_de_lectura_anade_columnas_que_no_piden_nada_a_las_filas_que_
     assert re.search(r"ALTER TABLE requisitos ADD COLUMN lectura_deficiente BOOL NOT NULL DEFAULT false", subir)
     assert "ALTER TABLE lecturas DROP COLUMN calidades" in bajar
     assert "ALTER TABLE requisitos DROP COLUMN lectura_deficiente" in bajar
+
+
+def test_leer_otros_formatos_rellena_lo_que_habia_y_baja_borrando_antes_los_datos() -> None:
+    subir = _ddl("0018:0019")
+    bajar = _ddl("0019:0018", bajar=True)
+
+    assert re.search(r"ADD COLUMN formato VARCHAR\(10\) NOT NULL DEFAULT 'pdf'", subir)
+    assert re.search(r"ADD COLUMN localizador VARCHAR\(255\) NOT NULL DEFAULT ''", subir)
+    assert re.search(r"MODIFY caja_x0 DOUBLE NULL", subir)
+    assert "UPDATE bloques SET localizador = concat('p. ', pagina)" in subir
+    assert "UPDATE requisitos SET localizador = concat('p. ', pagina)" in subir
+    assert "UPDATE documentos SET formato = 'zip' WHERE tipo_contenido = 'zip'" in subir
+    for borrado in ("vinculos_fijados", "vinculos", "trabajos"):
+        assert bajar.index(f"DELETE FROM {borrado} WHERE") < bajar.index("DELETE FROM documentos")  # noqa: S608
+    assert bajar.index("DELETE FROM documentos") < bajar.index("MODIFY caja_x0 DOUBLE NOT NULL")

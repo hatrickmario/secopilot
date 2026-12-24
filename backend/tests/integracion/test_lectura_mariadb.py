@@ -83,7 +83,9 @@ def _adjuntar(contenedor: Contenedor, licitacion_id: UUID, *archivos: tuple[str,
 
 
 def _bloque(documento_id: UUID, pagina: int, orden: int, texto: str = "SINT línea ñandú") -> Bloque:
-    return Bloque(uuid4(), documento_id, pagina, orden, TipoBloque.texto, texto, (72.0, 90.5, 300.25, 102.125))
+    return Bloque(
+        uuid4(), documento_id, pagina, orden, TipoBloque.texto, texto, (72.0, 90.5, 300.25, 102.125), f"p. {pagina}"
+    )
 
 
 def _resultado(licitacion_id: UUID, documento_id: UUID, *bloques: Bloque) -> ResultadoLectura:

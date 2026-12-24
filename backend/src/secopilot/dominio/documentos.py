@@ -19,7 +19,20 @@ LONGITUD_RUTA = 1000
 EXTENSION_ZIP = "zip"
 # Un ZIP empieza por una entrada local o, si está vacío, por el final del directorio central.
 FIRMAS_ZIP = (b"PK\x03\x04", b"PK\x05\x06")
-FIRMAS: dict[str, bytes] = {"pdf": b"%PDF-"}
+FIRMA_PDF = b"%PDF-"
+FIRMA_OOXML = b"PK\x03\x04"  # DOCX y XLSX son ZIP
+FIRMAS_HTML = (b"<html", b"<!doctype html")
+ALIAS_DE_EXTENSION = {"htm": "html"}
+
+
+class Formato(StrEnum):
+    """Qué lector lee el documento (valores del contrato); `zip` es el contenedor."""
+
+    pdf = "pdf"
+    docx = "docx"
+    xlsx = "xlsx"
+    html = "html"
+    zip = "zip"
 
 
 class Causa(StrEnum):
@@ -64,6 +77,7 @@ class Documento:
     tipo_contenido: TipoContenido = TipoContenido.archivo
     origen_zip_id: UUID | None = None  # el ZIP adjuntado del que sale
     ruta_interna: str | None = None
+    formato: Formato = Formato.pdf
 
 
 @dataclass(frozen=True)
@@ -78,6 +92,7 @@ class DocumentoEmpresa:
     tipo_contenido: TipoContenido = TipoContenido.archivo
     origen_zip_id: UUID | None = None
     ruta_interna: str | None = None
+    formato: Formato = Formato.pdf
 
 
 class DocumentoExistente(Exception):
@@ -117,10 +132,26 @@ def extension(nombre: str) -> str:
     return base.rsplit(".", 1)[-1].lower() if _tiene_extension(base) else ""
 
 
+def formato_de(nombre: str) -> str:
+    """El formato que dice la extensión (`.htm` es `html`); vacío si no tiene."""
+    sufijo = extension(nombre)
+    return ALIAS_DE_EXTENSION.get(sufijo, sufijo)
+
+
 def firma_coincide(formato: str, inicio: bytes) -> bool:
-    """El contenido empieza como el formato dice: la firma está en los primeros 1.024 bytes."""
-    firma = FIRMAS.get(formato)
-    return firma is not None and firma in inicio[:VENTANA_FIRMA]
+    """El contenido empieza como el formato dice.
+
+    PDF y HTML, con la firma en los primeros 1.024 bytes (la de HTML, sin distinguir mayúsculas); DOCX y XLSX, en el
+    byte 0.
+    """
+    if formato == Formato.pdf:
+        return FIRMA_PDF in inicio[:VENTANA_FIRMA]
+    if formato in (Formato.docx, Formato.xlsx):
+        return inicio.startswith(FIRMA_OOXML)
+    if formato == Formato.html:
+        ventana = inicio[:VENTANA_FIRMA].lower()
+        return any(firma in ventana for firma in FIRMAS_HTML)
+    return False
 
 
 def firma_de_zip(inicio: bytes) -> bool:
@@ -141,7 +172,7 @@ def causa_de_rechazo(
 
     Con `admite_zip`, un `.zip` se admite como contenedor: no está en `formatos_admitidos` y su firma va en el byte 0.
     """
-    formato = extension(nombre)
+    formato = formato_de(nombre)
     es_zip = admite_zip and formato == EXTENSION_ZIP
     if not es_zip and formato not in {f.lower() for f in formatos_admitidos}:
         return Causa.formato_no_admitido

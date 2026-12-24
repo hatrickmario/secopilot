@@ -61,7 +61,17 @@ def test_administracion_y_empresa_leen_los_bloques_de_una_licitacion_publicada()
         cuerpo = respuesta.json()
         assert cuerpo["total"] == len(cuerpo["elementos"]) == 6
         primero = cuerpo["elementos"][0]
-        assert set(primero) == {"id", "documento_id", "pagina", "orden", "tipo", "texto", "caja"}
+        assert set(primero) == {
+            "id",
+            "documento_id",
+            "pagina",
+            "orden",
+            "tipo",
+            "texto",
+            "caja",
+            "localizador",
+            "seccion",
+        }
         assert len(primero["caja"]) == 4
 
 

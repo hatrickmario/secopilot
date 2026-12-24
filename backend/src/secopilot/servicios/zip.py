@@ -28,11 +28,12 @@ from secopilot.dominio.documentos import (
     Causa,
     Documento,
     DocumentoEmpresa,
+    Formato,
     RechazadoZip,
     causa_de_rechazo,
     clave_objeto,
     clave_objeto_empresa,
-    extension,
+    formato_de,
     nombre_con_ruta,
 )
 from secopilot.dominio.licitaciones import en_utc
@@ -49,6 +50,7 @@ from secopilot.dominio.zip import (
     razon_excedida,
     ruta_insegura,
 )
+from secopilot.lectores.registros_zip import contar_registros as _contar_registros
 from secopilot.servicios.etapas import EtapaFallida
 
 if TYPE_CHECKING:  # el contenedor registra la etapa `lectura`, que importa este módulo
@@ -60,9 +62,6 @@ MB = 1024 * 1024
 TROZO = 64 * 1024
 METODOS_ADMITIDOS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)  # los demás descomprimen sin tope de memoria
 CIFRADA = 0x1
-# Posiciones, en lo que da `zipfile._EndRecData`, del tamaño del directorio central y del registro que lo cierra.
-_TAMANO_DIRECTORIO = 5
-_POSICION_FINAL = 9
 # El directorio central se lee entero al abrir: antes se cuentan sus registros (carpetas y archivos del sistema
 # incluidos, que no son entradas), con este margen sobre el límite de entradas.
 FACTOR_REGISTROS = 10
@@ -173,7 +172,7 @@ class _Arbol:
             self.rechazar(prefijo + normalizar_separadores(nombre), Causa.zip_ruta_insegura)
             return
         ruta = prefijo + nombre_de_entrada(nombre)
-        formato = extension(ruta)
+        formato = formato_de(ruta)
         anidado = formato == EXTENSION_ZIP
         if anidado and nivel >= self.limites.anidamiento_max:
             self.rechazar(ruta, Causa.zip_limite_excedido)
@@ -260,31 +259,6 @@ def _nombre(info: zipfile.ZipInfo) -> str:
         return info.filename
 
 
-def _contar_registros(contenido: BinaryIO, tope: int) -> int:
-    """Cuántos registros tiene el directorio central, contando como mucho `tope + 1` y sin cargarlo entero.
-
-    El registro final (y el de ZIP64) los localiza el propio `zipfile`, para que no puedan discrepar de lo que abrirá.
-    `BadZipFile` si no hay un directorio válido: solo da 0 si está vacío.
-    """
-    final = zipfile._EndRecData(contenido)  # type: ignore[attr-defined]
-    if final is None:
-        raise zipfile.BadZipFile("sin registro final")
-    tamano = final[_TAMANO_DIRECTORIO]
-    inicio = final[_POSICION_FINAL] - tamano
-    if inicio < 0:
-        raise zipfile.BadZipFile("el directorio central empieza antes que el archivo")
-    leidos = registros = 0
-    while leidos < tamano and registros <= tope:
-        contenido.seek(inicio + leidos)
-        cabecera = contenido.read(46)
-        if len(cabecera) < 46 or not cabecera.startswith(b"PK\x01\x02"):
-            raise zipfile.BadZipFile("directorio central incoherente")
-        nombre, extra, comentario = struct.unpack_from("<3H", cabecera, 28)
-        leidos += 46 + nombre + extra + comentario
-        registros += 1
-    return registros
-
-
 def expandir(
     contenido: bytes,
     *,
@@ -343,7 +317,9 @@ def expandir_documento(
             expansion = expandir(
                 original,
                 limites=limites,
-                formatos_admitidos=umbrales.formatos_admitidos,
+                formatos_admitidos=umbrales.formatos_admitidos_repositorio
+                if en_repositorio
+                else umbrales.formatos_admitidos,
                 huellas_existentes={d.huella_sha256: d.id for d in destino},
                 limite_archivo_bytes=umbrales.subida_max_archivo_mb * MB,
                 directorio=Path(directorio),
@@ -384,6 +360,7 @@ def _hijo(
             creado_en=creado_en,
             origen_zip_id=zip_adjunto.id,
             ruta_interna=archivo.ruta_interna,
+            formato=Formato(formato_de(archivo.ruta_interna)),
         )
         return HijoDeZip(documento, clave_objeto_empresa(OwnerId(trabajo.owner_id), documento_id))
     documento = Documento(
@@ -395,6 +372,7 @@ def _hijo(
         creado_en=creado_en,
         origen_zip_id=zip_adjunto.id,
         ruta_interna=archivo.ruta_interna,
+        formato=Formato(formato_de(archivo.ruta_interna)),
     )
     return HijoDeZip(documento, clave_objeto(trabajo.ambito_id, documento_id))
 

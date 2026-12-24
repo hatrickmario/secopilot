@@ -69,17 +69,24 @@
         "type": "object"
       },
       "Bloque": {
-        "description": "Un fragmento de una página con su localizador: una línea de texto, una fila de tabla o una marca de agua.",
+        "description": "Un fragmento de un documento con su localizador (FR-05).",
         "properties": {
           "caja": {
-            "description": "`[x0, top, x1, bottom]` en puntos PDF, con el origen arriba a la izquierda.",
-            "items": {
-              "type": "number"
-            },
-            "maxItems": 4,
-            "minItems": 4,
-            "title": "Caja",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`[x0, top, x1, bottom]` en puntos PDF, con el origen arriba a la izquierda; `null` si no es PDF.",
+            "title": "Caja"
           },
           "documento_id": {
             "format": "uuid",
@@ -91,15 +98,32 @@
             "title": "Id",
             "type": "string"
           },
+          "localizador": {
+            "description": "Dónde está: `p. 12`, `párrafo 12`, `tabla 2, fila 3`, `nota 4`, `Hoja1!B3`, `pregunta 3.2`, o el encabezado de su sección (`inicio` antes del primero).",
+            "title": "Localizador",
+            "type": "string"
+          },
           "orden": {
-            "description": "Posición en la página, desde 0: de arriba abajo y de izquierda a derecha, y después las marcas de agua.",
+            "description": "Posición en la unidad, desde 0: de arriba abajo y de izquierda a derecha, y después las marcas de agua.",
             "title": "Orden",
             "type": "integer"
           },
           "pagina": {
-            "description": "Número de página, desde 1.",
+            "description": "Unidad de extracción, desde 1; en un PDF, la página.",
             "title": "Pagina",
             "type": "integer"
+          },
+          "seccion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El encabezado de la sección de una `pregunta`; `null` en lo demás.",
+            "title": "Seccion"
           },
           "texto": {
             "description": "Las celdas de una fila de tabla van unidas con ` | `.",
@@ -117,7 +141,9 @@
           "orden",
           "tipo",
           "texto",
-          "caja"
+          "caja",
+          "localizador",
+          "seccion"
         ],
         "title": "Bloque",
         "type": "object"
@@ -392,11 +418,15 @@
                 "type": "null"
               }
             ],
-            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado` o `lectura:zip_ilegible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
+            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado`, `lectura:docx_ilegible`, `lectura:xlsx_ilegible`, `lectura:html_ilegible` o `lectura:zip_ilegible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
             "title": "Causa Fallo"
           },
           "estado": {
             "$ref": "#/components/schemas/EstadoDocumento"
+          },
+          "formato": {
+            "$ref": "#/components/schemas/Formato",
+            "description": "El formato del documento; `zip` en el contenedor."
           },
           "fragmentos": {
             "anyOf": [
@@ -445,240 +475,7 @@
                 "type": "null"
               }
             ],
-            "description": "Páginas del PDF; `null` mientras no se ha leído.",
-            "title": "Paginas"
-          },
-          "paginas_lectura_deficiente": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Números de página con «Lectura deficiente»: calidad bajo `calidad_lectura_umbral`. Vacía si ninguna; `null` sin leer.",
-            "title": "Paginas Lectura Deficiente"
-          },
-          "paginas_requieren_ocr": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Números de página (desde 1) sin texto, que necesitan OCR; `null` sin leer. Sus únicos bloques posibles son los de tipo `marca_agua`.",
-            "title": "Paginas Requieren Ocr"
-          },
-          "paginas_sin_extraer": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
-            "title": "Paginas Sin Extraer"
-          },
-          "rechazados": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/RechazadoZip"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Solo en un ZIP ya expandido (vacía si no rechazó nada); `null` en lo demás.",
-            "title": "Rechazados"
-          },
-          "requisitos_descartados": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; `null` mientras no se han extraído los requisitos.",
-            "title": "Requisitos Descartados"
-          },
-          "ruta_interna": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Ruta dentro del ZIP adjuntado, sin su nombre; los ZIP anidados van separados por `/`.",
-            "title": "Ruta Interna"
-          },
-          "tamano_bytes": {
-            "title": "Tamano Bytes",
-            "type": "integer"
-          },
-          "tipo_contenido": {
-            "$ref": "#/components/schemas/TipoContenido",
-            "default": "archivo",
-            "description": "`zip` es solo un contenedor: sin bloques ni requisitos; cuentan los documentos que salen de él."
-          }
-        },
-        "required": [
-          "id",
-          "nombre",
-          "huella_sha256",
-          "tamano_bytes",
-          "estado"
-        ],
-        "title": "Documento",
-        "type": "object"
-      },
-      "DocumentoAvance": {
-        "description": "Estado de procesamiento de un documento y, si falló, la causa del trabajo fallido.",
-        "properties": {
-          "causa": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Causa"
-          },
-          "documento_id": {
-            "format": "uuid",
-            "title": "Documento Id",
-            "type": "string"
-          },
-          "estado": {
-            "$ref": "#/components/schemas/EstadoDocumento"
-          }
-        },
-        "required": [
-          "documento_id",
-          "estado"
-        ],
-        "title": "DocumentoAvance",
-        "type": "object"
-      },
-      "DocumentoEvidencia": {
-        "description": "Un documento asociado al requisito; `existente` si ya estaba en el repositorio.",
-        "properties": {
-          "calidad": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "La calidad de lectura de su peor página, de 0 a 1; `null` sin leer o si ninguna tiene calidad.",
-            "title": "Calidad"
-          },
-          "calidades": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/CalidadPagina"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Una por página leída, en orden; `null` sin leer.",
-            "title": "Calidades"
-          },
-          "causa_fallo": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado` o `lectura:zip_ilegible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
-            "title": "Causa Fallo"
-          },
-          "estado": {
-            "$ref": "#/components/schemas/EstadoDocumento"
-          },
-          "existente": {
-            "title": "Existente",
-            "type": "boolean"
-          },
-          "fragmentos": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Fragmentos que dejó la indexación (solo repositorio de la empresa); `null` mientras no se indexa.",
-            "title": "Fragmentos"
-          },
-          "huella_sha256": {
-            "title": "Huella Sha256",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "nombre": {
-            "title": "Nombre",
-            "type": "string"
-          },
-          "origen_zip_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "El documento ZIP del que sale; `null` si se subió.",
-            "title": "Origen Zip Id"
-          },
-          "paginas": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Páginas del PDF; `null` mientras no se ha leído.",
+            "description": "Unidades de extracción: las páginas de un PDF y, en los demás formatos, tramos consecutivos del documento. `null` mientras no se ha leído.",
             "title": "Paginas"
           },
           "paginas_lectura_deficiente": {
@@ -781,6 +578,245 @@
           "huella_sha256",
           "tamano_bytes",
           "estado",
+          "formato"
+        ],
+        "title": "Documento",
+        "type": "object"
+      },
+      "DocumentoAvance": {
+        "description": "Estado de procesamiento de un documento y, si falló, la causa del trabajo fallido.",
+        "properties": {
+          "causa": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causa"
+          },
+          "documento_id": {
+            "format": "uuid",
+            "title": "Documento Id",
+            "type": "string"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoDocumento"
+          }
+        },
+        "required": [
+          "documento_id",
+          "estado"
+        ],
+        "title": "DocumentoAvance",
+        "type": "object"
+      },
+      "DocumentoEvidencia": {
+        "description": "Un documento asociado al requisito; `existente` si ya estaba en el repositorio.",
+        "properties": {
+          "calidad": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La calidad de lectura de su peor página, de 0 a 1; `null` sin leer o si ninguna tiene calidad.",
+            "title": "Calidad"
+          },
+          "calidades": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CalidadPagina"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Una por página leída, en orden; `null` sin leer.",
+            "title": "Calidades"
+          },
+          "causa_fallo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado`, `lectura:docx_ilegible`, `lectura:xlsx_ilegible`, `lectura:html_ilegible` o `lectura:zip_ilegible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
+            "title": "Causa Fallo"
+          },
+          "estado": {
+            "$ref": "#/components/schemas/EstadoDocumento"
+          },
+          "existente": {
+            "title": "Existente",
+            "type": "boolean"
+          },
+          "formato": {
+            "$ref": "#/components/schemas/Formato",
+            "description": "El formato del documento; `zip` en el contenedor."
+          },
+          "fragmentos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fragmentos que dejó la indexación (solo repositorio de la empresa); `null` mientras no se indexa.",
+            "title": "Fragmentos"
+          },
+          "huella_sha256": {
+            "title": "Huella Sha256",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "string"
+          },
+          "origen_zip_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El documento ZIP del que sale; `null` si se subió.",
+            "title": "Origen Zip Id"
+          },
+          "paginas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unidades de extracción: las páginas de un PDF y, en los demás formatos, tramos consecutivos del documento. `null` mientras no se ha leído.",
+            "title": "Paginas"
+          },
+          "paginas_lectura_deficiente": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Números de página con «Lectura deficiente»: calidad bajo `calidad_lectura_umbral`. Vacía si ninguna; `null` sin leer.",
+            "title": "Paginas Lectura Deficiente"
+          },
+          "paginas_requieren_ocr": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Números de página (desde 1) sin texto, que necesitan OCR; `null` sin leer. Sus únicos bloques posibles son los de tipo `marca_agua`.",
+            "title": "Paginas Requieren Ocr"
+          },
+          "paginas_sin_extraer": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
+            "title": "Paginas Sin Extraer"
+          },
+          "rechazados": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RechazadoZip"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en un ZIP ya expandido (vacía si no rechazó nada); `null` en lo demás.",
+            "title": "Rechazados"
+          },
+          "requisitos_descartados": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; `null` mientras no se han extraído los requisitos.",
+            "title": "Requisitos Descartados"
+          },
+          "ruta_interna": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ruta dentro del ZIP adjuntado, sin su nombre; los ZIP anidados van separados por `/`.",
+            "title": "Ruta Interna"
+          },
+          "tamano_bytes": {
+            "title": "Tamano Bytes",
+            "type": "integer"
+          },
+          "tipo_contenido": {
+            "$ref": "#/components/schemas/TipoContenido",
+            "default": "archivo",
+            "description": "`zip` es solo un contenedor: sin bloques ni requisitos; cuentan los documentos que salen de él."
+          }
+        },
+        "required": [
+          "id",
+          "nombre",
+          "huella_sha256",
+          "tamano_bytes",
+          "estado",
+          "formato",
           "existente"
         ],
         "title": "DocumentoEvidencia",
@@ -1285,6 +1321,18 @@
         ],
         "title": "FichasProceso",
         "type": "object"
+      },
+      "Formato": {
+        "description": "Qué lector lee el documento (valores del contrato); `zip` es el contenedor.",
+        "enum": [
+          "pdf",
+          "docx",
+          "xlsx",
+          "html",
+          "zip"
+        ],
+        "title": "Formato",
+        "type": "string"
       },
       "ImporteCorregible": {
         "description": "Un importe corregible; se serializa como cadena.",
@@ -1912,6 +1960,11 @@
             "title": "Lectura Deficiente",
             "type": "boolean"
           },
+          "localizador": {
+            "description": "El localizador del bloque donde empieza el texto literal.",
+            "title": "Localizador",
+            "type": "string"
+          },
           "motivo_descarte": {
             "anyOf": [
               {
@@ -1937,7 +1990,7 @@
             "title": "Motivo Revision"
           },
           "pagina": {
-            "description": "Número de página, desde 1.",
+            "description": "Unidad de extracción, desde 1; en un PDF, la página.",
             "title": "Pagina",
             "type": "integer"
           },
@@ -1956,6 +2009,7 @@
           "documento_nombre",
           "texto_literal",
           "pagina",
+          "localizador",
           "bloque_id",
           "tipo",
           "categoria",
@@ -2243,11 +2297,16 @@
         "type": "object"
       },
       "TipoBloque": {
-        "description": "Una línea de texto, una fila de tabla o el texto en diagonal de una marca de agua (valores del contrato).",
+        "description": "Qué es el bloque (valores del contrato).\n\nPDF: línea de texto, fila de tabla o el texto en diagonal de una marca de agua. Los demás formatos (S2-03) añaden\nnota al pie, celda, fórmula sin valor calculado, pregunta del cuestionario y encabezado.",
         "enum": [
           "texto",
           "fila_tabla",
-          "marca_agua"
+          "marca_agua",
+          "nota",
+          "celda",
+          "formula_sin_valor",
+          "pregunta",
+          "encabezado"
         ],
         "title": "TipoBloque",
         "type": "string"
@@ -2731,7 +2790,7 @@
         "x-perfil": "administracion"
       },
       "post": {
-        "description": "Guarda cada PDF tal cual, con su huella SHA-256, y lo deja en cola para la lectura.\n\nUn `.zip` se guarda como contenedor (`tipo_contenido = zip`) y el worker lo expande: cada archivo admitido es un\ndocumento; lo que no se admite queda en `rechazados` del ZIP.\n\nMultipart con uno o más campos `archivos`. Un rechazo (`duplicado`, `formato_no_admitido`, `firma_no_coincide`,\n`tamano_excedido`) no afecta a los demás archivos ni a los ya adjuntados; si se rechazan todos, la respuesta sigue\nsiendo 201 con `guardados` vacío. Los límites son los de `prompts/umbrales.yaml`.",
+        "description": "Guarda cada archivo (PDF, DOCX, XLSX o la página HTML del proceso) tal cual, con su huella, y lo deja en cola.\n\nUn `.zip` se guarda como contenedor (`tipo_contenido = zip`) y el worker lo expande: cada archivo admitido es un\ndocumento; lo que no se admite queda en `rechazados` del ZIP.\n\nMultipart con uno o más campos `archivos`. Un rechazo (`duplicado`, `formato_no_admitido`, `firma_no_coincide`,\n`tamano_excedido`) no afecta a los demás archivos ni a los ya adjuntados; si se rechazan todos, la respuesta sigue\nsiendo 201 con `guardados` vacío. Los límites son los de `prompts/umbrales.yaml`.",
         "operationId": "adjuntar_documentos_api_v1_licitaciones__licitacion_id__documentos_post",
         "parameters": [
           {
@@ -2845,7 +2904,7 @@
     },
     "/api/v1/licitaciones/{licitacion_id}/documentos/{documento_id}/bloques": {
       "get": {
-        "description": "Los bloques con su página, caja y orden, por página y orden de lectura.\n\nAdministración los lee siempre; una empresa, solo de licitaciones publicadas. Un documento que aún no se ha leído (o\ncuya lectura falló) devuelve `{\"elementos\": [], \"total\": 0}`; una página sin texto no tiene bloques.",
+        "description": "Los bloques con su localizador, unidad, orden y, en un PDF, caja; por unidad y orden de lectura.\n\nAdministración los lee siempre; una empresa, solo de licitaciones publicadas. Un documento que aún no se ha leído (o\ncuya lectura falló) devuelve `{\"elementos\": [], \"total\": 0}`; una página sin texto no tiene bloques.",
         "operationId": "listar_bloques_de_documento_api_v1_licitaciones__licitacion_id__documentos__documento_id__bloques_get",
         "parameters": [
           {
@@ -3998,7 +4057,7 @@
     },
     "/api/v1/postulaciones/{postulacion_id}/requisitos/{requisito_id}/evidencias": {
       "post": {
-        "description": "Guarda los PDF en el repositorio de la empresa y los asocia al requisito al momento, sin esperar a procesarlos.\n\nUn PDF que ya estaba en el repositorio no se guarda otra vez: se asocia el existente, con `existente: true`.",
+        "description": "Guarda PDF, DOCX o XLSX en el repositorio y los asocia al requisito al momento, sin esperar a procesarlos.\n\nUn archivo que ya estaba en el repositorio no se guarda otra vez: se asocia el existente, con `existente: true`.",
         "operationId": "cargar_api_v1_postulaciones__postulacion_id__requisitos__requisito_id__evidencias_post",
         "parameters": [
           {
@@ -4355,7 +4414,7 @@
         "x-perfil": "empresa"
       },
       "post": {
-        "description": "Guarda cada PDF tal cual en el repositorio de la empresa de la sesión, con su huella SHA-256, y lo deja en cola.\n\nUn `.zip` se guarda como contenedor y el worker lo expande, como en una licitación.\n\nMultipart con uno o más campos `archivos`, con las mismas comprobaciones y causas de rechazo que la subida de una\nlicitación (`duplicado` es por repositorio: el mismo PDF en dos empresas no es un duplicado). Si se rechazan todos, la\nrespuesta sigue siendo 201 con `guardados` vacío.",
+        "description": "Guarda cada PDF, DOCX o XLSX tal cual en el repositorio de la empresa de la sesión y lo deja en cola.\n\nUn `.zip` se guarda como contenedor y el worker lo expande, como en una licitación.\n\nMultipart con uno o más campos `archivos`, con las mismas comprobaciones y causas de rechazo que la subida de una\nlicitación (`duplicado` es por repositorio: el mismo archivo en dos empresas no es un duplicado). Si se rechazan\ntodos, la respuesta sigue siendo 201 con `guardados` vacío.",
         "operationId": "cargar_documentos_api_v1_repositorio_documentos_post",
         "requestBody": {
           "content": {

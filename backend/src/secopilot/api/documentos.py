@@ -141,7 +141,7 @@ async def adjuntar_documentos(
     owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
     contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
 ) -> ResultadoSubida:
-    """Guarda cada PDF tal cual, con su huella SHA-256, y lo deja en cola para la lectura.
+    """Guarda cada archivo (PDF, DOCX, XLSX o la página HTML del proceso) tal cual, con su huella, y lo deja en cola.
 
     Un `.zip` se guarda como contenedor (`tipo_contenido = zip`) y el worker lo expande: cada archivo admitido es un
     documento; lo que no se admite queda en `rechazados` del ZIP.
@@ -222,7 +222,7 @@ def listar_bloques_de_documento(
     sesion: SesionActual = Depends(sesion_actual),  # noqa: B008
     contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
 ) -> ListaBloques:
-    """Los bloques con su página, caja y orden, por página y orden de lectura.
+    """Los bloques con su localizador, unidad, orden y, en un PDF, caja; por unidad y orden de lectura.
 
     Administración los lee siempre; una empresa, solo de licitaciones publicadas. Un documento que aún no se ha leído (o
     cuya lectura falló) devuelve `{"elementos": [], "total": 0}`; una página sin texto no tiene bloques.

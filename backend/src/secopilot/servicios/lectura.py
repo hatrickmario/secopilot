@@ -4,7 +4,7 @@ La etapa no escribe nada: devuelve el `ResultadoLectura` y `cerrar` lo guarda en
 de reclamo, así que un trabajo reencolado por latido vencido no deja bloques (ADR-008 §3.7).
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -14,19 +14,31 @@ from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.documentos import (
     Documento,
     DocumentoEmpresa,
+    Formato,
     TipoContenido,
     clave_objeto,
     clave_objeto_empresa,
 )
 from secopilot.dominio.trabajos import Ambito, Trabajo
 from secopilot.dominio.zip import ResultadoExpansion
-from secopilot.lectores.pdf import Bloque as BloqueLeido
-from secopilot.lectores.pdf import LecturaFallida, leer_pdf
+from secopilot.lectores.comun import BloqueLeido, Lectura, LecturaFallida
+from secopilot.lectores.docx import leer_docx
+from secopilot.lectores.html import leer_html_proceso
+from secopilot.lectores.pdf import leer_pdf
+from secopilot.lectores.xlsx import leer_xlsx
 from secopilot.servicios.etapas import EtapaFallida
 from secopilot.servicios.zip import expandir_documento
 
 if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría un ciclo
     from secopilot.servicios.contenedor import Contenedor
+
+
+LECTORES: dict[Formato, Callable[[bytes], Lectura]] = {
+    Formato.pdf: leer_pdf,
+    Formato.docx: leer_docx,
+    Formato.xlsx: leer_xlsx,
+    Formato.html: leer_html_proceso,
+}
 
 
 class DocumentoSinOriginal(LookupError):
@@ -58,38 +70,41 @@ def calidad_de_pagina(bloques: Sequence[BloqueLeido]) -> float | None:
 
 
 def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectura:
-    """Lee el PDF del documento del trabajo, de una licitación o del repositorio de una empresa. `EtapaFallida` si el documento se retiró o no se puede abrir; los fallos de S3 se propagan."""
-    _, original = _documento_y_original(contenedor, trabajo)
-    return _leer_original(trabajo, original)
+    """Lee el documento del trabajo, de una licitación o del repositorio de una empresa. `EtapaFallida` si el documento se retiró o no se puede abrir; los fallos de S3 se propagan."""
+    documento, original = _documento_y_original(contenedor, trabajo)
+    return _leer_original(trabajo, documento.formato, original)
 
 
-def _leer_original(trabajo: Trabajo, original: bytes) -> ResultadoLectura:
+def _leer_original(trabajo: Trabajo, formato: Formato, original: bytes) -> ResultadoLectura:
     ambito_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
     try:
-        lectura = leer_pdf(original)
+        lectura = LECTORES[formato](original)
     except LecturaFallida as fallo:
         raise EtapaFallida(fallo.causa) from None
     bloques = tuple(
         Bloque(
             id=uuid4(),
             documento_id=documento_id,
-            pagina=b.pagina,
+            pagina=unidad.numero,
             orden=b.orden,
-            tipo=TipoBloque(b.tipo),
+            tipo=b.tipo,
             texto=b.texto,
-            caja=(b.caja.x0, b.caja.y0, b.caja.x1, b.caja.y1),
+            caja=(b.caja.x0, b.caja.y0, b.caja.x1, b.caja.y1) if b.caja is not None else None,
+            localizador=b.localizador,
+            seccion=b.seccion,
         )
-        for pagina in lectura.paginas
-        for b in pagina.bloques
+        for unidad in lectura.unidades
+        for b in unidad.bloques
     )
-    sin_texto = tuple(p.numero for p in lectura.paginas if p.requiere_ocr)
+    # Solo un PDF puede traer páginas sin texto que leer, y solo su calidad se mide: en los demás es 1 (S2-plan §4.3).
+    calidades = tuple(calidad_de_pagina(u.bloques) if formato is Formato.pdf else 1.0 for u in lectura.unidades)
     return ResultadoLectura(
         tipo_propietario=trabajo.tipo_propietario,
         owner_id=propietario,
         ambito_id=ambito_id,
         documento_id=documento_id,
         resumen=ResumenLectura(
-            len(lectura.paginas), sin_texto, calidades=tuple(calidad_de_pagina(p.bloques) for p in lectura.paginas)
+            len(lectura.unidades), tuple(u.numero for u in lectura.unidades if u.requiere_ocr), calidades=calidades
         ),
         bloques=bloques,
     )
@@ -104,4 +119,4 @@ def etapa_lectura(contexto: Any, trabajo: Trabajo) -> ResultadoLectura | Resulta
     documento, original = _documento_y_original(contenedor, trabajo)
     if documento.tipo_contenido is TipoContenido.zip:
         return expandir_documento(contenedor, trabajo, documento, original)
-    return _leer_original(trabajo, original)
+    return _leer_original(trabajo, documento.formato, original)

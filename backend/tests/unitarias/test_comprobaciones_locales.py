@@ -30,7 +30,10 @@ from secopilot.harness.comprobaciones_locales import (
 from secopilot.ia.modelo import ClienteSimulado, ClienteValidado, FalloModelo, PeticionModelo, RespuestaModelo
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.trabajos.worker import drenar
+from tests.fabricas.docx import docx_sint
+from tests.fabricas.html import pagina_proceso_sint
 from tests.fabricas.pdf import pdf_ilegible, pliego_sint
+from tests.fabricas.xlsx import xlsx_sint
 from tests.fabricas.zip import zip_corrupto, zip_sint
 from tests.rutas import RAIZ
 from tests.unitarias.publicar import publicar_en_almacen
@@ -221,7 +224,7 @@ def test_una_descarga_distinta_es_un_fallo(raiz: Path) -> None:
                 "nombre": "SINT-pliego.pdf",
                 "huella_sha256": "a" * 64,
             }
-            doc |= {"tamano_bytes": 1, "estado": "en_cola"}
+            doc |= {"tamano_bytes": 1, "estado": "en_cola", "formato": "pdf"}
             return httpx.Response(201, json={"guardados": [doc], "rechazados": []})
         return base(peticion)
 
@@ -920,3 +923,50 @@ def test_la_fila_de_calidad_de_la_tabla_real_tiene_la_forma_que_lee_la_rutina() 
     (fila,) = [f for f in leer_filas(texto) if f.id == "S2-04c-calidad"]
 
     assert modulo.PLIEGO_Y_OTRO.fullmatch(fila.archivo) is not None
+
+
+def _fila_formatos(raiz: Path) -> str:
+    carpeta = Path(RELATIVO).parts[0]
+    archivos = {"SINT-a.docx": docx_sint(), "SINT-b.xlsx": xlsx_sint(), "Index.html": pagina_proceso_sint()}
+    for nombre, contenido in archivos.items():
+        (raiz / carpeta / nombre).write_bytes(contenido)
+    a, b, c = (f"{carpeta}/{nombre}" for nombre in archivos)
+    return f"| S2-03-formatos | S2-03 | administración | `{a}`, `{b}` y `{c}` | Adjuntar y pedir los bloques | - |\n"
+
+
+def test_la_rutina_de_formatos_cuenta_los_bloques_por_tipo_y_los_sin_localizador(
+    raiz: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    fila = _fila_formatos(raiz)
+    contenedor = _con_modelo([], frozenset({"lectura"}))
+    worker(contenedor)
+
+    resultado = comprobar(leer_filas(TABLA + fila), Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor)))[-1]
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert resultado.detalle.startswith("SINT-a.docx: bloques: 1 encabezado, 4 fila_tabla, 3 nota, 4 texto; ")
+    assert resultado.detalle.count("sin localizador: 0") == 3
+    assert "4 pregunta" in resultado.detalle
+    assert "computador" not in resultado.detalle
+
+
+def test_un_archivo_de_formatos_que_falta_hace_fallar_la_fila_sin_quitar_los_demas(
+    raiz: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    fila = _fila_formatos(raiz)
+    (raiz / Path(RELATIVO).parts[0] / "SINT-b.xlsx").unlink()
+    contenedor = _con_modelo([], frozenset({"lectura"}))
+    worker(contenedor)
+
+    resultado = comprobar(leer_filas(TABLA + fila), Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor)))[-1]
+
+    assert resultado.estado == "falla"
+    assert "SINT-b.xlsx: el archivo de la fila no existe" in resultado.detalle
+    assert "4 pregunta" in resultado.detalle
+
+
+def test_la_fila_de_formatos_de_la_tabla_real_tiene_la_forma_que_lee_la_rutina() -> None:
+    texto = (RAIZ / "eval" / "comprobaciones-locales.md").read_text(encoding="utf-8")
+    (fila,) = [f for f in leer_filas(texto) if f.id == "S2-03-formatos"]
+
+    assert [Path(r).suffix for r in modulo._rutas_de_la_celda(fila.archivo)] == [".docx", ".xlsx", ".html"]

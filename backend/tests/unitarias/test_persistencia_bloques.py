@@ -26,7 +26,7 @@ from secopilot.persistencia.bloques import (
 def _resultado(cuantos: int) -> ResultadoLectura:
     documento = uuid4()
     bloques = tuple(
-        Bloque(uuid4(), documento, 1, i, TipoBloque.fila_tabla, f"SINT {i}", (1.5, 2.5, 3.5, 4.5))
+        Bloque(uuid4(), documento, 1, i, TipoBloque.fila_tabla, f"SINT {i}", (1.5, 2.5, 3.5, 4.5), "p. 1")
         for i in range(cuantos)
     )
     return ResultadoLectura(
