@@ -11,7 +11,7 @@
 - [x] 1.5 `Documento.paginas_ocr`, `Ejecucion.ocr_segundos_por_pagina` y `Ejecucion.ocr_paginas_en_paralelo`; regenerar `backend/openapi.json`
 - [x] 1.6 Fábricas: `texto_ocr` y `tablas_ocr` en `pliego_sint`; `backend/tests/fabricas/ocr.py`
 - [x] 1.7 `tests/e2e/worker_determinista.py` con `SECOPILOT_MOTOR_OCR=determinista`
-- [ ] 1.8 Proyecto `ocr/`: `pyproject.toml`, `uv.lock` (`uv lock` con las versiones del spike) y `servidor_ocr.py` con
+- [x] 1.8 Proyecto `ocr/`: `pyproject.toml`, `uv.lock` (`uv lock` con las versiones del spike) y `servidor_ocr.py` con
   `POST /ocr` y `GET /salud`, a partir de `spikes/ocr/medir_ocr.py`; README con cómo arrancar llama-server
 - [x] 1.9 Rutina `S2-04-ocr` en `harness/comprobaciones_locales.py`: lee `FIJACION DE INDICADORES.pdf` de
   CO1.NTC.10633812 con el motor real y da los segundos por página, las páginas en paralelo y la calidad por página
