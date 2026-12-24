@@ -1028,6 +1028,22 @@ def test_la_rutina_de_ocr_falla_si_el_worker_no_tiene_motor(raiz: Path, worker: 
     assert "motor de OCR" in resultado.detalle
 
 
+def test_la_rutina_de_ocr_con_la_licitacion_ya_publicada_dice_que_no_se_pudo_medir(
+    raiz: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def publicada(*_: object) -> None:
+        raise modulo.ArchivoNoAdjuntable("la licitación está publicada y no tiene el archivo")
+
+    monkeypatch.setattr(modulo, "_adjuntar", publicada)
+    contenedor = _con_modelo([], frozenset({"lectura"}))
+
+    resultado = _comprobar_ocr(raiz, contenedor)
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert "no se pudo medir" in resultado.detalle
+    assert "sola sobre una base de datos nueva" in resultado.detalle
+
+
 def test_las_comprobaciones_de_ocr_del_repositorio_tienen_las_del_archivo_de_la_fila() -> None:
     texto = (RAIZ / "eval" / "comprobaciones-locales.md").read_text(encoding="utf-8")
     (fila,) = [f for f in leer_filas(texto) if f.id == "S2-04-ocr"]

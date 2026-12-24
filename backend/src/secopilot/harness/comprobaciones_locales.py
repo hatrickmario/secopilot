@@ -776,10 +776,14 @@ def rutina_ocr(contexto: Contexto, fila: Fila) -> str:
 
     Necesita un worker con el motor de OCR real (`make ocr`). Los tiempos y las páginas en paralelo son de toda la
     ejecución y no cuentan las páginas servidas desde la caché. Las comprobaciones de celda e identificador llegan con
-    EBI-135.
+    EBI-135. Si la licitación ya se publicó sin el archivo (en una pasada completa la publica S1-11b), se dice que no se
+    pudo medir y la fila no falla.
     """
     relativo = _ruta_de_ocr(fila.archivo)
-    adjunto = _adjuntar(contexto, replace(fila, archivo=relativo))
+    try:
+        adjunto = _adjuntar(contexto, replace(fila, archivo=relativo))
+    except ArchivoNoAdjuntable as error:
+        return f"{Path(relativo).name}: no se pudo medir: {error}; hay que lanzar la fila sola sobre una base de datos nueva"
     cliente = contexto.cliente("admin")
     documento = _esperar_leido(contexto, cliente, adjunto)
     if not documento.paginas_requieren_ocr:
