@@ -10,11 +10,17 @@ pruebas en la CI: lo comprueba la fila `S2-04-ocr` de las comprobaciones locales
 from __future__ import annotations
 
 import argparse
+import html
+import itertools
 import json
 import logging
 import os
+import re
+import select
+import socket
 import tempfile
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -32,6 +38,11 @@ ESPERA_CLIENTE_S = 120
 
 registro = logging.getLogger("servidor_ocr")
 
+_TABLA = re.compile(r"<(/?)table\b[^>]*>", re.IGNORECASE)
+_FILA = re.compile(r"<tr\b", re.IGNORECASE)
+_TITULO = re.compile(r"<caption\b[^>]*>(.*?)</caption\s*>", re.IGNORECASE | re.DOTALL)
+_MARCA = re.compile(r"</?[a-zA-Z][^<>]*>")
+
 
 def crear_pipeline() -> Any:
     """La pipeline del spike S0-05: PP-DocLayoutV3 y también el texto de las regiones que toma por imagen."""
@@ -46,19 +57,69 @@ def crear_pipeline() -> Any:
     )
 
 
+def _trozos(contenido: str) -> list[str]:
+    """El contenido partido en sus tablas de primer nivel y el texto que las rodea, en orden."""
+    cortes = [0]
+    nivel = 0
+    for marca in _TABLA.finditer(contenido):
+        if not marca[1]:
+            if nivel == 0:
+                cortes.append(marca.start())
+            nivel += 1
+        elif nivel:
+            nivel -= 1
+            if nivel == 0:
+                cortes.append(marca.end())
+    cortes.append(len(contenido))
+    return [contenido[a:b] for a, b in itertools.pairwise(cortes) if contenido[a:b].strip()]
+
+
+def _sin_marcas(texto: str) -> str:
+    return html.unescape(_MARCA.sub(" ", texto)).strip()
+
+
+def _partes(contenido: str, etiqueta: str) -> list[tuple[str, str]]:
+    """`("texto" | "html", valor)` de un bloque de la pipeline: solo es tabla lo que tiene filas `<tr>`."""
+    if etiqueta != "table" and not _TABLA.search(contenido):
+        return [("texto", contenido)]
+    partes: list[tuple[str, str]] = []
+    for trozo in _trozos(contenido):
+        if _FILA.search(trozo):
+            partes += [("texto", _sin_marcas(titulo)) for titulo in _TITULO.findall(trozo)]
+            partes.append(("html", _TITULO.sub("", trozo).strip()))
+        else:  # también una tabla en `| a | b |`
+            partes.append(("texto", _sin_marcas(trozo)))
+    return [(clave, valor) for clave, valor in partes if valor]
+
+
 def a_pagina(bloques: list[dict[str, Any]]) -> dict[str, Any]:
-    """El JSON de `PaginaOcr` a partir de los `parsing_res_list` de la pipeline; lo vacío no sale."""
+    """El JSON de `PaginaOcr` a partir de los `parsing_res_list` de la pipeline; lo vacío no sale.
+
+    `orden` es la posición en el orden de lectura de la pipeline, común a los bloques y las tablas.
+    """
     pagina: dict[str, Any] = {"bloques": [], "tablas": [], "dpi": DPI}
+    orden = 0
     for bloque in bloques:
         contenido = str(bloque.get("block_content") or "").strip()
         if not contenido:
             continue
         caja = [float(v) for v in bloque["block_bbox"]]
-        if bloque.get("block_label") == "table" or "<table" in contenido:
-            pagina["tablas"].append({"html": contenido, "caja": caja})
-        else:
-            pagina["bloques"].append({"texto": contenido, "caja": caja})
+        for clave, valor in _partes(contenido, str(bloque.get("block_label"))):
+            lista = pagina["tablas" if clave == "html" else "bloques"]
+            lista.append({clave: valor, "caja": caja, "orden": orden})
+            orden += 1
     return pagina
+
+
+def cliente_presente(conexion: socket.socket) -> bool:
+    """Si el otro extremo sigue ahí: un socket legible sin datos es uno que el cliente cerró."""
+    legible, _, _ = select.select([conexion], [], [], 0)
+    if not legible:
+        return True
+    try:
+        return conexion.recv(1, socket.MSG_PEEK) != b""
+    except OSError:
+        return False
 
 
 class Ocr:
@@ -69,12 +130,14 @@ class Ocr:
         self._pipeline = pipeline
         self._cerrojo = threading.Lock()
 
-    def leer(self, png: bytes) -> dict[str, Any]:
-        """La página del PNG."""
+    def leer(self, png: bytes, sigue: Callable[[], bool] = lambda: True) -> dict[str, Any] | None:
+        """La página del PNG; `None`, sin llamar al modelo, si al llegar su turno ya no la espera nadie (`sigue`)."""
         with tempfile.TemporaryDirectory() as carpeta:
             imagen = Path(carpeta) / "pagina.png"
             imagen.write_bytes(png)
             with self._cerrojo:
+                if not sigue():
+                    return None
                 resultados = list(self._pipeline.predict(str(imagen)))
         return a_pagina([b for r in resultados for b in r.json["res"]["parsing_res_list"]])
 
@@ -125,11 +188,14 @@ def crear_servidor(ocr: Ocr, puerto: int) -> ThreadingHTTPServer:
                 self._responder(400, {"error": "no es un PNG admitido"})
                 return
             try:
-                pagina = ocr.leer(png)
+                pagina = ocr.leer(png, lambda: cliente_presente(self.connection))
             except Exception as error:  # el worker reintenta un 5xx
                 # Sin el mensaje: podría llevar texto del documento.
                 registro.error("fallo del OCR: %s", type(error).__name__)
                 self._responder(500, {"error": "fallo del OCR"})
+                return
+            if pagina is None:  # el cliente se fue mientras esperaba el turno
+                self.close_connection = True
                 return
             self._responder(200, pagina)
 

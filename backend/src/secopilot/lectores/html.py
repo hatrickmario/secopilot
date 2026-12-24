@@ -341,6 +341,13 @@ def filas_de_tablas(fragmento: str) -> list[list[str]]:
     ]
 
 
+def texto_de_fragmento(fragmento: str) -> str:
+    """El texto visible de un fragmento, con los mismos topes que `filas_de_tablas` (EBI-48)."""
+    analizador: Any = html5lib.HTMLParser(tree=_Constructor, namespaceHTMLElements=False)
+    raiz: Element = analizador.parse(fragmento)
+    return _texto(raiz)
+
+
 def leer_html_proceso(contenido: bytes) -> Lectura:
     """La página por secciones. `LecturaFallida` si no se puede analizar o pasa de los topes."""
     if len(contenido) > TAMANO_MAX:

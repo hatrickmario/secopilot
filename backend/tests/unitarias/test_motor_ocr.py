@@ -5,12 +5,14 @@ from io import BytesIO
 from typing import Any
 
 import httpx
+import pypdfium2  # type: ignore[import-untyped]  # no publica tipos
 import pytest
 from PIL import Image
 from reportlab.pdfgen.canvas import Canvas
 
 from secopilot.lectores import ocr
 from secopilot.lectores.comun import Caja, LecturaFallida
+from secopilot.lectores.pdf import leer_pdf
 from tests.fabricas.ocr import ocr_respuesta_sint
 from tests.fabricas.pdf import pliego_sint
 
@@ -217,3 +219,104 @@ def test_el_determinista_ignora_metadatos_mal_formados(claves: str) -> None:
 def test_el_determinista_pide_continuar_para_pausar() -> None:
     with pytest.raises(ValueError, match="continuar"):
         ocr.MotorOcrDeterminista(pausa_tras=1)
+
+
+def test_cada_numero_renderiza_su_pagina() -> None:
+    salida = BytesIO()
+    lienzo = Canvas(salida, invariant=1)
+    for medidas in [(144, 288), (288, 72)]:
+        lienzo.setPageSize(medidas)
+        lienzo.drawString(10, 10, "SINT")
+        lienzo.showPage()
+    lienzo.save()
+
+    tamanos = [Image.open(BytesIO(ocr.renderizar(salida.getvalue(), n) or b"")).size for n in (1, 2)]
+
+    assert tamanos == [(600, 1200), (1200, 300)]
+
+
+@pytest.mark.parametrize(
+    ("opciones", "lectura_s", "conexion_s"), [({}, 120, 5), ({"timeout_s": 7.0}, 7, 5), ({"timeout_s": 2.0}, 2, 2)]
+)
+def test_el_tiempo_limite_llega_a_la_peticion(
+    opciones: dict[str, float], lectura_s: float, conexion_s: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tiempos: list[dict[str, float]] = []
+
+    def responder(peticion: httpx.Request) -> httpx.Response:
+        tiempos.append(peticion.extensions["timeout"])
+        return httpx.Response(200, json=ocr_respuesta_sint())
+
+    _servidor(monkeypatch, responder)
+
+    _motor(**opciones).reconocer(ENTRADA)
+
+    assert tiempos == [{"connect": conexion_s, "read": lectura_s, "write": lectura_s, "pool": lectura_s}]
+
+
+@pytest.mark.parametrize("giro", [0, 90])
+def test_con_cropbox_la_palabra_da_la_misma_caja_que_el_lector_nativo(giro: int) -> None:
+    salida = BytesIO()
+    lienzo = Canvas(salida, pagesize=(600, 800), invariant=1, cropBox=(100, 200, 500, 700))
+    lienzo.setPageRotation(giro)
+    lienzo.setFont("Helvetica", 48)
+    lienzo.drawString(200, 500, "SINT")
+    lienzo.showPage()
+    lienzo.save()
+    pdf = salida.getvalue()
+    assert b"/CropBox" in pdf
+    (bloque,) = leer_pdf(pdf).unidades[0].bloques
+    nativa = bloque.caja
+    assert nativa is not None
+
+    png = ocr.renderizar(pdf, 1)
+
+    assert png is not None
+    tinta = Image.open(BytesIO(png)).convert("L").point(lambda v: 255 if v < 128 else 0).getbbox()
+    assert tinta is not None
+    x0, y0, x1, y1 = (v * 72 / ocr.DPI for v in tinta)
+    # La tinta va dentro de la caja de la fuente, que sobra por arriba y por abajo (ascendente y descendente).
+    assert nativa.x0 - 2 <= x0 <= x1 <= nativa.x1 + 2
+    assert nativa.y0 - 2 <= y0 <= y1 <= nativa.y1 + 2
+    assert max(x1 - x0, y1 - y0) >= 0.9 * max(nativa.x1 - nativa.x0, nativa.y1 - nativa.y0)
+
+
+def test_los_campos_de_formulario_rellenados_se_dibujan() -> None:
+    salida = BytesIO()
+    lienzo = Canvas(salida, pagesize=(300, 200), invariant=1)
+    lienzo.acroForm.textfield(name="sint", value="SINT RELLENADO", x=50, y=100, width=200, height=30, borderWidth=0)
+    lienzo.showPage()
+    lienzo.save()
+
+    png = ocr.renderizar(salida.getvalue(), 1)
+
+    assert png is not None
+    imagen = Image.open(BytesIO(png)).convert("L")
+    assert imagen.point(lambda v: 255 if v < 128 else 0).getbbox() is not None
+
+
+def test_una_pagina_que_pdfium_no_abre_se_queda_sin_imagen(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = pypdfium2.PdfDocument.get_page
+
+    def get_page(pdf: Any, indice: int) -> Any:
+        if indice == 0:
+            raise pypdfium2.PdfiumError("SINT")
+        return original(pdf, indice)
+
+    monkeypatch.setattr(pypdfium2.PdfDocument, "get_page", get_page)
+
+    assert ocr.renderizar(pliego_sint(2), 1) is None
+    assert ocr.renderizar(pliego_sint(2), 2) is not None
+
+
+def test_el_orden_de_lectura_del_motor_se_valida_y_se_guarda(monkeypatch: pytest.MonkeyPatch) -> None:
+    def con_orden(valor: Any) -> dict[str, Any]:
+        return _con(bloques=[{"texto": "SINT", "caja": [0, 0, 1, 1], "orden": valor}], tablas=[])
+
+    pagina = ocr.pagina_desde_json(con_orden(3))
+
+    assert pagina.bloques[0].orden == 3
+    assert ocr.pagina_desde_json(ocr.pagina_a_json(pagina)) == pagina
+    for malo in (-1, 1.5, True, "3", 10**9):
+        with pytest.raises(ocr.OcrNoDisponible):
+            ocr.pagina_desde_json(con_orden(malo))

@@ -10,6 +10,7 @@ import json
 import math
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any, Protocol
@@ -18,7 +19,7 @@ import httpx
 import pypdfium2  # type: ignore[import-untyped]  # no publica tipos
 
 from secopilot.lectores.comun import Caja, LecturaFallida
-from secopilot.lectores.html import filas_de_tablas
+from secopilot.lectores.html import filas_de_tablas, texto_de_fragmento
 
 DPI = 300
 PUNTOS_POR_PULGADA = 72
@@ -30,6 +31,14 @@ RESPUESTA_MAX = 5 * 1024 * 1024
 BLOQUES_MAX_PAGINA = 2000
 TABLAS_MAX_PAGINA = 200
 TABLA_HTML_MAX = 200_000
+ORDEN_MAX = 1_000_000
+# El servidor es local: si no acepta la conexión en este tiempo, no está.
+TIEMPO_CONEXION_S = 5.0
+# Lectura en el worker: el servidor lee una página cada vez y sigue con la que se abandona, así que una página lenta
+# cortada antes de tiempo volvería a fallar en el reintento.
+TIEMPO_LECTURA_WORKER_S = 600.0
+# Más que cualquier página: con este recorte, lo que pdfium muestra es la `MediaBox`, también la heredada.
+_SIN_RECORTE = (-1e6, -1e6, 1e6, 1e6)
 VERSION_HTTP = "paddleocr-vl-1.6"
 VERSION_DETERMINISTA = "determinista-1"
 # Dónde guardan las fábricas `SINT-` el texto de cada página, en los metadatos `Keywords` del PDF.
@@ -56,12 +65,14 @@ class EntradaOcr:
 class BloqueOcr:
     texto: str
     caja: Caja
+    orden: int | None = None  # posición en el orden de lectura del motor
 
 
 @dataclass(frozen=True)
 class TablaOcr:
     html: str
     caja: Caja
+    orden: int | None = None
 
 
 @dataclass(frozen=True)
@@ -81,27 +92,40 @@ class MotorOcr(Protocol):
 
 
 def renderizar(documento: bytes, numero: int) -> bytes | None:
-    """La página `numero` (desde 1) en PNG a 300 DPI; `None` si pasa de `PIXELES_MAX`.
+    """La página `numero` (desde 1) en PNG a 300 DPI, con sus campos de formulario.
 
-    `LecturaFallida` si pdfium no puede abrir el documento o la página.
+    La imagen es la de la `MediaBox`, no la de la `CropBox`: así sus coordenadas son las del lector de PDF. `None` si
+    pasa de `PIXELES_MAX` o pdfium no puede con esa página; `LecturaFallida` si no puede abrir el documento.
     """
-    escala = DPI / PUNTOS_POR_PULGADA
     with _CERROJO_PDFIUM:
         try:
             pdf = pypdfium2.PdfDocument(documento)
-            try:
-                pagina = pdf[numero - 1]
-                ancho, alto = pagina.get_size()
-                if math.ceil(ancho * escala) * math.ceil(alto * escala) > PIXELES_MAX:
-                    return None
-                imagen = pagina.render(scale=escala).to_pil()
-                salida = BytesIO()
-                imagen.save(salida, format="PNG")
-                return salida.getvalue()
-            finally:
-                pdf.close()  # cierra también la página y su mapa de bits
         except pypdfium2.PdfiumError:
             raise LecturaFallida(CAUSA_ILEGIBLE) from None
+        try:
+            with suppress(pypdfium2.PdfiumError):  # un formulario roto no impide leer las páginas
+                pdf.init_forms()  # antes de cargar páginas: sin esto, los campos rellenados no se dibujan
+            try:
+                return _png(pdf, numero - 1)
+            except pypdfium2.PdfiumError:
+                return None
+        finally:
+            pdf.close()  # cierra también la página y su mapa de bits
+
+
+def _png(pdf: Any, indice: int) -> bytes | None:
+    escala = DPI / PUNTOS_POR_PULGADA
+    pagina = pdf[indice]
+    pagina.set_cropbox(*_SIN_RECORTE)
+    pagina.close()
+    pagina = pdf[indice]  # las medidas se calculan al cargar la página
+    ancho, alto = pagina.get_size()
+    if math.ceil(ancho * escala) * math.ceil(alto * escala) > PIXELES_MAX:
+        return None
+    imagen = pagina.render(scale=escala).to_pil()
+    salida = BytesIO()
+    imagen.save(salida, format="PNG")
+    return salida.getvalue()
 
 
 def filas_de_tabla(html: str) -> list[str]:
@@ -111,6 +135,14 @@ def filas_de_tabla(html: str) -> list[str]:
     except LecturaFallida:
         raise OcrNoDisponible("tabla fuera de los topes") from None
     return [" | ".join(celdas) for celdas in filas if any(celdas)]
+
+
+def texto_de_tabla(html: str) -> str:
+    """El texto de una tabla de la que no salen filas, para no perderlo."""
+    try:
+        return texto_de_fragmento(html)
+    except LecturaFallida:
+        raise OcrNoDisponible("tabla fuera de los topes") from None
 
 
 def _exigir(condicion: bool) -> None:
@@ -144,6 +176,13 @@ def _texto(valor: Any) -> str:
     return str(valor)
 
 
+def _orden(valor: Any) -> int | None:
+    if valor is None:
+        return None
+    _exigir(type(valor) is int and 0 <= valor < ORDEN_MAX)
+    return int(valor)
+
+
 def _elementos(datos: dict[str, Any], clave: str, maximo: int) -> list[dict[str, Any]]:
     elementos = datos.get(clave)
     _exigir(isinstance(elementos, list) and len(elementos) <= maximo)
@@ -159,26 +198,27 @@ def pagina_desde_json(datos: Any) -> PaginaOcr:
     _exigir(dpi > 0)
     puntos = PUNTOS_POR_PULGADA / dpi
     bloques = [
-        BloqueOcr(_texto(b.get("texto")), _caja(b.get("caja"), puntos))
+        BloqueOcr(_texto(b.get("texto")), _caja(b.get("caja"), puntos), _orden(b.get("orden")))
         for b in _elementos(datos, "bloques", BLOQUES_MAX_PAGINA)
     ]
     tablas = []
     for tabla in _elementos(datos, "tablas", TABLAS_MAX_PAGINA):
         html = _texto(tabla.get("html"))
         _exigir(len(html) <= TABLA_HTML_MAX)
-        tablas.append(TablaOcr(html, _caja(tabla.get("caja"), puntos)))
+        tablas.append(TablaOcr(html, _caja(tabla.get("caja"), puntos), _orden(tabla.get("orden"))))
     return PaginaOcr(bloques, tablas)
 
 
 def pagina_a_json(pagina: PaginaOcr) -> dict[str, Any]:
     """La página como la guarda la caché: con las cajas ya en puntos (`dpi` 72)."""
 
-    def caja(c: Caja) -> list[float]:
-        return [c.x0, c.y0, c.x1, c.y1]
+    def elemento(clave: str, valor: str, c: Caja, orden: int | None) -> dict[str, Any]:
+        datos: dict[str, Any] = {clave: valor, "caja": [c.x0, c.y0, c.x1, c.y1]}
+        return datos if orden is None else {**datos, "orden": orden}
 
     return {
-        "bloques": [{"texto": b.texto, "caja": caja(b.caja)} for b in pagina.bloques],
-        "tablas": [{"html": t.html, "caja": caja(t.caja)} for t in pagina.tablas],
+        "bloques": [elemento("texto", b.texto, b.caja, b.orden) for b in pagina.bloques],
+        "tablas": [elemento("html", t.html, t.caja, t.orden) for t in pagina.tablas],
         "dpi": PUNTOS_POR_PULGADA,
     }
 
@@ -220,8 +260,9 @@ class MotorOcrHttp:
         """El cuerpo de la respuesta, leído con tope; `None` si es un 5xx."""
         cabeceras = {"Content-Type": "image/png", "Accept-Encoding": "identity"}
         # El servidor es local: sin `trust_env`, un proxy del entorno no ve las páginas.
+        tiempos = httpx.Timeout(self._timeout_s, connect=min(self._timeout_s, TIEMPO_CONEXION_S))
         with (
-            httpx.Client(timeout=self._timeout_s, trust_env=False) as cliente,
+            httpx.Client(timeout=tiempos, trust_env=False) as cliente,
             cliente.stream("POST", self._url, content=png, headers=cabeceras) as respuesta,
         ):
             if respuesta.status_code >= 500:

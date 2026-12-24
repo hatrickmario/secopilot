@@ -24,7 +24,7 @@ from secopilot.ia.reordenador import ReordenadorBge
 from secopilot.ia.umbrales import RUTA_UMBRALES, Umbrales, cargar_umbrales
 from secopilot.ia.validacion import VERSION_PROMPT as VERSION_VALIDACION
 from secopilot.ia.valoracion import VERSION_PROMPT as VERSION_VALORACION
-from secopilot.lectores.ocr import MotorOcr, MotorOcrDeterminista, MotorOcrHttp
+from secopilot.lectores.ocr import TIEMPO_LECTURA_WORKER_S, MotorOcr, MotorOcrDeterminista, MotorOcrHttp
 from secopilot.persistencia.base import crear_fabrica, crear_motor
 from secopilot.persistencia.bloques import BloqueRepositorio
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
@@ -110,7 +110,9 @@ def crear_motor_ocr(config: Config) -> MotorOcr | None:
     """El motor que dice `SECOPILOT_MOTOR_OCR`; con `ninguno`, las páginas sin texto se quedan sin leer."""
     if config.motor_ocr == "determinista":
         return MotorOcrDeterminista()
-    return MotorOcrHttp(config.ocr_url) if config.motor_ocr == "http" else None
+    if config.motor_ocr == "http":
+        return MotorOcrHttp(config.ocr_url, timeout_s=TIEMPO_LECTURA_WORKER_S)
+    return None
 
 
 class Contenedor:

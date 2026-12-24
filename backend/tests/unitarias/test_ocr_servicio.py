@@ -3,15 +3,20 @@
 import io
 import threading
 import time
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
+import httpx
+import pypdfium2  # type: ignore[import-untyped]  # no publica tipos
 import pytest
+from PIL import Image
+from reportlab.pdfgen.canvas import Canvas
 
 from secopilot.config import Config
 from secopilot.dominio.bloques import TipoBloque
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario
+from secopilot.ia.umbrales import cargar_umbrales
 from secopilot.lectores import comun, ocr
 from secopilot.lectores.comun import Caja
 from secopilot.servicios import ocr as servicio
@@ -19,6 +24,7 @@ from secopilot.servicios.contenedor import Contenedor, crear_motor_ocr
 from secopilot.servicios.documentos import ArchivoSubido, adjuntar, listar_documentos
 from secopilot.servicios.repositorio import cargar
 from secopilot.trabajos import worker
+from tests.fabricas.ocr import ocr_respuesta_sint
 from tests.fabricas.pdf import pliego_sint
 from tests.unitarias.test_lectura_servicio import _licitacion
 
@@ -78,6 +84,24 @@ def test_la_configuracion_elige_el_motor() -> None:
     assert isinstance(http, ocr.MotorOcrHttp)
     assert Config(_env_file=None).ocr_url == "http://127.0.0.1:8765"
     assert Contenedor.en_memoria().motor_ocr is None
+
+
+def test_el_motor_del_contenedor_llama_a_ocr_url_con_una_espera_amplia(monkeypatch: pytest.MonkeyPatch) -> None:
+    peticiones: list[tuple[str, dict[str, float]]] = []
+
+    def manejar(_: httpx.HTTPTransport, peticion: httpx.Request) -> httpx.Response:
+        peticiones.append((str(peticion.url), peticion.extensions["timeout"]))
+        return httpx.Response(200, json=ocr_respuesta_sint())
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", manejar)
+    motor = crear_motor_ocr(Config(_env_file=None, motor_ocr="http", ocr_url="http://sint-otro.invalid:9999"))
+    assert motor is not None
+
+    motor.reconocer(ocr.EntradaOcr(b"SINT", 1, b""))
+
+    ((url, tiempos),) = peticiones
+    assert url == "http://sint-otro.invalid:9999/ocr"
+    assert (tiempos["read"], tiempos["connect"]) == (600, 5)
 
 
 @pytest.mark.parametrize("maximo", [1, 2])
@@ -223,18 +247,19 @@ def test_los_topes_del_documento_valen_tambien_para_el_ocr(tope: str, monkeypatc
     assert _causa(contenedor, empresa) == "lectura:pdf_ilegible"
 
 
-def test_un_ocr_mas_largo_que_el_vencimiento_no_pierde_el_latido() -> None:
+@pytest.mark.parametrize(("paginas", "espera_s"), [(2, 0.8), (1, 1.6)], ids=["varias-paginas", "una-pagina-larga"])
+def test_un_ocr_mas_largo_que_el_vencimiento_no_pierde_el_latido(paginas: int, espera_s: float) -> None:
     class _Lento(_Motor):
         def reconocer(self, entrada: ocr.EntradaOcr) -> ocr.PaginaOcr:
             super().reconocer(entrada)
-            time.sleep(0.8)
+            time.sleep(espera_s)
             return _pagina("SINT texto")
 
     motor = _Lento()
     contenedor = _contenedor(motor)
     empresa = OwnerId(uuid4())
-    _cargar(contenedor, ESCANEADO, empresa)
-    # Después de encolar: la ejecución ya guardó sus parámetros. Cada página (0,8 s) es casi el vencimiento (1 s).
+    _cargar(contenedor, pliego_sint(paginas, paginas_sin_texto=range(1, paginas + 1)), empresa)
+    # Después de encolar: la ejecución ya guardó sus parámetros. El OCR dura más que el vencimiento (1 s).
     contenedor.umbrales = contenedor.umbrales.model_copy(
         update={"latido_intervalo_s": 0.05, "latido_vencimiento_s": 1, "TRABAJOS_CONCURRENTES": 2}
     )
@@ -255,7 +280,7 @@ def test_un_ocr_mas_largo_que_el_vencimiento_no_pierde_el_latido() -> None:
         hilo.join(10)
 
     assert trabajo.estado is EstadoTrabajo.hecho
-    assert (trabajo.intentos, motor.llamadas) == (1, 2)
+    assert (trabajo.intentos, motor.llamadas) == (1, paginas)
 
 
 def test_el_avance_de_una_licitacion_y_los_tiempos_de_la_lectura() -> None:
@@ -286,3 +311,108 @@ def test_el_avance_de_una_licitacion_y_los_tiempos_de_la_lectura() -> None:
         )[0].etapa
         is Etapa.lectura
     )
+
+
+def test_el_motor_recibe_la_imagen_de_la_pagina_pedida() -> None:
+    class _Anota(_Motor):
+        vistas: ClassVar[list[tuple[int, tuple[int, int]]]] = []
+
+        def reconocer(self, entrada: ocr.EntradaOcr) -> ocr.PaginaOcr:
+            self.vistas.append((entrada.numero_pagina, Image.open(io.BytesIO(entrada.imagen_png)).size))
+            return _pagina("SINT")
+
+    salida = io.BytesIO()
+    lienzo = Canvas(salida, invariant=1)
+    for medidas in [(144, 288), (288, 72)]:
+        lienzo.setPageSize(medidas)
+        lienzo.showPage()
+    lienzo.save()
+    motor = _Anota()
+
+    _leer(motor, salida.getvalue())
+
+    assert motor.vistas == [(1, (600, 1200)), (2, (1200, 300))]
+
+
+def test_una_tabla_sin_filas_conserva_su_texto() -> None:
+    respuesta = ocr.PaginaOcr(
+        [], [ocr.TablaOcr("| SINT a | SINT b |", Caja(72, 100, 300, 200)), ocr.TablaOcr("", Caja(0, 0, 1, 1))]
+    )
+    contenedor, empresa, documento_id = _leer(_Motor(respuesta), pliego_sint(1, paginas_sin_texto=(1,)))
+
+    assert [(b.tipo, b.texto) for b in _bloques(contenedor, documento_id, empresa)] == [
+        (TipoBloque.texto, "| SINT a | SINT b |")
+    ]
+
+
+@pytest.mark.parametrize("con_orden", [True, False])
+def test_dos_columnas_conservan_el_orden_de_lectura_del_motor(con_orden: bool) -> None:
+    def orden(n: int) -> int | None:
+        return n if con_orden else None
+
+    respuesta = ocr.PaginaOcr(
+        [
+            ocr.BloqueOcr("SINT izquierda arriba", Caja(72, 100, 290, 110), orden(0)),
+            ocr.BloqueOcr("SINT izquierda abajo", Caja(72, 300, 290, 310), orden(1)),
+            ocr.BloqueOcr("SINT derecha arriba", Caja(320, 100, 540, 110), orden(3)),
+        ],
+        [ocr.TablaOcr("<table><tr><td>SINT tabla</td></tr></table>", Caja(72, 400, 290, 500), orden(2))],
+    )
+    contenedor, empresa, documento_id = _leer(_Motor(respuesta), pliego_sint(1, paginas_sin_texto=(1,)))
+
+    textos = [b.texto.removeprefix("SINT ") for b in _bloques(contenedor, documento_id, empresa)]
+    if con_orden:
+        assert textos == ["izquierda arriba", "izquierda abajo", "tabla", "derecha arriba"]
+    else:
+        assert textos == ["izquierda arriba", "derecha arriba", "izquierda abajo", "tabla"]
+
+
+def test_una_pagina_que_pdfium_no_abre_no_deja_ilegible_el_documento(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = pypdfium2.PdfDocument.get_page
+
+    def get_page(pdf: Any, indice: int) -> Any:
+        if indice == 0:
+            raise pypdfium2.PdfiumError("SINT")
+        return original(pdf, indice)
+
+    monkeypatch.setattr(pypdfium2.PdfDocument, "get_page", get_page)
+
+    contenedor, empresa, documento_id = _leer(_Motor(_pagina("SINT")), ESCANEADO)
+
+    lectura = contenedor.bloques.resumen(documento_id, ambito_id=empresa, owner_id=empresa)
+    assert lectura is not None
+    assert lectura.calidades == (0.0, 1.0)
+    assert _causa(contenedor, empresa) is None
+
+
+@pytest.mark.parametrize("maximo", [1, 2])
+def test_dos_documentos_en_dos_hilos_respetan_el_semaforo_del_ocr(maximo: int) -> None:
+    cerrojo = threading.Lock()
+    juntos = threading.Barrier(maximo)
+    dentro, vistos = [0], []
+
+    class _Mide(_Motor):
+        def reconocer(self, entrada: ocr.EntradaOcr) -> ocr.PaginaOcr:
+            with cerrojo:
+                dentro[0] += 1
+                vistos.append(dentro[0])
+            juntos.wait(10)  # con máximo 2, los dos documentos tienen que coincidir dentro
+            time.sleep(0.2)
+            with cerrojo:
+                dentro[0] -= 1
+            return _pagina("SINT")
+
+    umbrales = cargar_umbrales().model_copy(update={"OCR_CONCURRENCIA_MAX": maximo})
+    contenedor = _contenedor(_Mide(), umbrales=umbrales)
+    for n in (1, 2):
+        pdf = pliego_sint(1, f"SINT {n}", paginas_sin_texto=(1,), texto_ocr={1: f"SINT {n}"})
+        _cargar(contenedor, pdf, OwnerId(uuid4()))
+
+    hilos = [threading.Thread(target=worker.procesar_siguiente, args=(contenedor,)) for _ in range(2)]
+    for hilo in hilos:
+        hilo.start()
+    for hilo in hilos:
+        hilo.join(20)
+
+    assert len(vistos) == 2
+    assert max(vistos) == maximo

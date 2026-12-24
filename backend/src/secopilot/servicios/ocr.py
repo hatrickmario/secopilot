@@ -48,13 +48,26 @@ class ControlOcr:
 
 
 def _bloques(pagina: ocr.PaginaOcr, numero: int, desde: int) -> list[BloqueLeido]:
-    """Los bloques de la página, de arriba abajo, numerados desde `desde`: texto y una `fila_tabla` por fila."""
-    encontrados = [(b.caja, " ".join(b.texto.split()), TipoBloque.texto) for b in pagina.bloques]
-    encontrados += [(t.caja, fila, TipoBloque.fila_tabla) for t in pagina.tablas for fila in ocr.filas_de_tabla(t.html)]
-    ordenados = sorted((e for e in encontrados if e[1]), key=lambda e: (e[0].y0, e[0].x0))
+    """Los bloques de la página, numerados desde `desde`: texto y una `fila_tabla` por fila.
+
+    Van en el orden de lectura del motor; si no lo da para todos, de arriba abajo. Una tabla sin filas va como texto.
+    """
+    encontrados = [(b.orden, b.caja, b.texto, TipoBloque.texto) for b in pagina.bloques]
+    for tabla in pagina.tablas:
+        filas = ocr.filas_de_tabla(tabla.html)
+        if filas:
+            encontrados += [(tabla.orden, tabla.caja, fila, TipoBloque.fila_tabla) for fila in filas]
+        else:
+            encontrados.append((tabla.orden, tabla.caja, ocr.texto_de_tabla(tabla.html), TipoBloque.texto))
+    utiles = [(orden, caja, " ".join(texto.split()), tipo) for orden, caja, texto, tipo in encontrados]
+    utiles = [e for e in utiles if e[2]]
+    if all(e[0] is not None for e in utiles):
+        utiles.sort(key=lambda e: e[0] or 0)  # estable: las filas de una tabla conservan su orden
+    else:
+        utiles.sort(key=lambda e: (e[1].y0, e[1].x0))
     return [
-        BloqueLeido(texto, tipo, f"p. {numero}", caja, orden)
-        for orden, (caja, texto, tipo) in enumerate(ordenados, start=desde)
+        BloqueLeido(texto, tipo, f"p. {numero}", caja, posicion)
+        for posicion, (_, caja, texto, tipo) in enumerate(utiles, start=desde)
     ]
 
 
@@ -92,7 +105,7 @@ def leer_paginas_sin_texto(
         try:
             if pagina is None:
                 imagen = ocr.renderizar(original, numero)
-                if imagen is not None:  # demasiado grande: se queda sin leer, con calidad 0
+                if imagen is not None:  # demasiado grande o rota: se queda sin leer, con calidad 0
                     with contenedor.control_ocr.turno() as en_paralelo:
                         inicio = time.perf_counter()
                         pagina = motor.reconocer(ocr.EntradaOcr(imagen, numero, original))
