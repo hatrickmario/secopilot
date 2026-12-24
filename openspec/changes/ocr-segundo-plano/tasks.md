@@ -71,4 +71,19 @@ E2E (G3): el flujo de administración con una página imagen. Comprobación loca
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- **Avance:** `progreso_ocr.hechas` se fija con las páginas hechas de la lectura en curso, en lugar de sumar 1: un worker
+  que perdió el token no puede pasar `hechas` de `total`.
+- **Página demasiado grande** (más de 40 Mpx a 300 DPI): no falla el documento; la página queda sin bloques, con
+  calidad 0 y la marca, y cuenta como hecha. El diseño no lo cubría.
+- **Motor HTTP:** su `version` es la constante `paddleocr-vl-1.6` (no consulta `/salud`); ignora los proxies del
+  entorno. Un 4xx o una respuesta mal formada son `ocr_no_disponible` sin reintento.
+- **Paralelismo:** las páginas de un documento se leen una tras otra; con `OCR_CONCURRENCIA_MAX` mayor que 1, el
+  paralelismo sale de leer varios documentos a la vez. El servidor de `ocr/` atiende una página cada vez.
+- **Fuera del Contact set:** `docs/adr/ADR-008-backend-api.md` (campos, tablas y OCR en la lectura) y
+  `backend/tests/unitarias/**`.
+- **Textos del contrato:** además de los campos nuevos, cambian las descripciones de `paginas_requieren_ocr`,
+  `calidad`, `causa_fallo` y `Bloque.orden` en `openapi.json`. El frontend no cambia.
+- **G3:** el flujo de administración añade un PDF de una página imagen sin texto incrustado, así no pide
+  grabaciones nuevas.
+- **S2-04-ocr:** informa de los aciertos de las comprobaciones de S0-05 sobre el archivo de la fila; las de celda e
+  identificador son de EBI-135.
