@@ -87,3 +87,14 @@ E2E (G3): el flujo de administración con una página imagen. Comprobación loca
   grabaciones nuevas.
 - **S2-04-ocr:** informa de los aciertos de las comprobaciones de S0-05 sobre el archivo de la fila; las de celda e
   identificador son de EBI-135.
+- **Orden de lectura:** `BloqueOcr` y `TablaOcr` añaden el campo opcional `orden` (posición en el orden del motor), que
+  rellena el servidor y se valida y guarda en la caché; si falta en algún elemento, la página se ordena de arriba abajo.
+- **Texto fuera de las tablas:** el servidor deja como bloque de texto lo de fuera de `<table>`, el `<caption>` y las
+  tablas sin `<tr>`; una tabla sin filas va en el backend como bloque `texto`.
+- **Render:** la imagen es la de la `MediaBox` (no la `CropBox`), con los campos de formulario. Una página que pdfium no
+  abre se trata como la demasiado grande.
+- **Tiempo límite:** `MotorOcrHttp` conserva su valor por defecto (120 s); el contenedor lo crea con 600 s de lectura y
+  la conexión se corta a los 5 s. El servidor descarta la petición cuyo cliente ya se fue al llegar su turno.
+- **S2-04-ocr:** con la licitación ya publicada sin el archivo, informa de que no se pudo medir y no falla.
+- **Límite conocido:** el worker no cambia; un documento escaneado ocupa un hilo mientras espera el semáforo de OCR, y
+  con cuatro no queda ninguno para los demás. Lo deciden los ingenieros.
