@@ -15,7 +15,7 @@ from io import BytesIO
 from typing import Any, Protocol
 
 import httpx
-import pypdfium2
+import pypdfium2  # type: ignore[import-untyped]  # no publica tipos
 
 from secopilot.lectores.comun import Caja, LecturaFallida
 from secopilot.lectores.html import filas_de_tablas

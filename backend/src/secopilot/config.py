@@ -23,6 +23,9 @@ class Config(BaseSettings):
     grabaciones_secop_dir: Path = Path("tests/grabaciones/secop")
     secop_api_key_id: str | None = None
     secop_api_key_secret: SecretStr | None = None
+    # OCR de las páginas sin texto (S2-04). `http` es el servidor local de `ocr/` (`make ocr`).
+    motor_ocr: Literal["ninguno", "determinista", "http"] = "ninguno"
+    ocr_url: str = "http://127.0.0.1:8765"
     # Índice de fragmentos (S1-09b): Qdrant (ADR-003) y su colección.
     qdrant_url: str = "http://127.0.0.1:6333"
     qdrant_coleccion: str = "fragmentos"

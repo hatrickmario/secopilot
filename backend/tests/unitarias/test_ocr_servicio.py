@@ -1,0 +1,288 @@
+"""La fase de OCR de la etapa `lectura` (EBI-48): semáforo, caché, avance, calidad, orden y latido."""
+
+import io
+import threading
+import time
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+
+from secopilot.config import Config
+from secopilot.dominio.bloques import TipoBloque
+from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
+from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario
+from secopilot.lectores import comun, ocr
+from secopilot.lectores.comun import Caja
+from secopilot.servicios import ocr as servicio
+from secopilot.servicios.contenedor import Contenedor, crear_motor_ocr
+from secopilot.servicios.documentos import ArchivoSubido, adjuntar, listar_documentos
+from secopilot.servicios.repositorio import cargar
+from secopilot.trabajos import worker
+from tests.fabricas.pdf import pliego_sint
+from tests.unitarias.test_lectura_servicio import _licitacion
+
+ESCANEADO = pliego_sint(2, paginas_sin_texto=(1, 2), texto_ocr={1: "SINT una pagina", 2: "SINT otra pagina"})
+
+
+class _Motor:
+    """Un motor de prueba: `respuesta` para todas las páginas y el recuento de llamadas."""
+
+    def __init__(self, respuesta: ocr.PaginaOcr | None = None, version: str = "sint-1") -> None:
+        self.version = version
+        self.llamadas = 0
+        self.respuesta = respuesta if respuesta is not None else ocr.PaginaOcr([], [])
+
+    def reconocer(self, entrada: ocr.EntradaOcr) -> ocr.PaginaOcr:
+        self.llamadas += 1
+        return self.respuesta
+
+
+def _pagina(*textos: str) -> ocr.PaginaOcr:
+    return ocr.PaginaOcr(
+        [ocr.BloqueOcr(t, Caja(72, 100 + 20 * i, 300, 110 + 20 * i)) for i, t in enumerate(textos)], []
+    )
+
+
+def _contenedor(motor: ocr.MotorOcr | None, **opciones: Any) -> Contenedor:
+    return Contenedor.en_memoria(etapas={"lectura"}, motor_ocr=motor, **opciones)
+
+
+def _cargar(contenedor: Contenedor, contenido: bytes, empresa: OwnerId) -> UUID:
+    resultado = cargar(contenedor, [ArchivoSubido("SINT-a.pdf", io.BytesIO(contenido))], owner_id=empresa)
+    return resultado.guardados[0].documento.id
+
+
+def _bloques(contenedor: Contenedor, documento_id: UUID, empresa: OwnerId) -> list[Any]:
+    return contenedor.bloques.listar(documento_id, ambito_id=empresa, owner_id=empresa, limite=1000)[0]
+
+
+def _leer(motor: ocr.MotorOcr | None, contenido: bytes) -> tuple[Contenedor, OwnerId, UUID]:
+    contenedor, empresa = _contenedor(motor), OwnerId(uuid4())
+    documento_id = _cargar(contenedor, contenido, empresa)
+    worker.drenar(contenedor)
+    return contenedor, empresa, documento_id
+
+
+def _causa(contenedor: Contenedor, empresa: OwnerId) -> str | None:
+    (trabajo,) = contenedor.trabajos.listar_ambito(
+        Ambito.repositorio, empresa, tipo_propietario=TipoPropietario.empresa, owner_id=empresa
+    )
+    return trabajo.causa_fallo
+
+
+def test_la_configuracion_elige_el_motor() -> None:
+    assert crear_motor_ocr(Config(_env_file=None)) is None
+    assert isinstance(crear_motor_ocr(Config(_env_file=None, motor_ocr="determinista")), ocr.MotorOcrDeterminista)
+    http = crear_motor_ocr(Config(_env_file=None, motor_ocr="http"))
+    assert isinstance(http, ocr.MotorOcrHttp)
+    assert Config(_env_file=None).ocr_url == "http://127.0.0.1:8765"
+    assert Contenedor.en_memoria().motor_ocr is None
+
+
+@pytest.mark.parametrize("maximo", [1, 2])
+def test_el_semaforo_no_deja_pasar_mas_que_el_maximo(maximo: int) -> None:
+    control = servicio.ControlOcr(maximo)
+    dentro, vistos, cerrojo, soltar = [0], [], threading.Lock(), threading.Event()
+
+    def ocupar() -> None:
+        with control.turno() as en_paralelo:
+            with cerrojo:
+                dentro[0] += 1
+                vistos.append((dentro[0], en_paralelo))
+            soltar.wait(5)
+            with cerrojo:
+                dentro[0] -= 1
+
+    hilos = [threading.Thread(target=ocupar) for _ in range(4)]
+    for hilo in hilos:
+        hilo.start()
+    hasta = time.monotonic() + 5
+    while len(vistos) < maximo and time.monotonic() < hasta:
+        time.sleep(0.01)
+    time.sleep(0.05)
+    assert len(vistos) == maximo
+    soltar.set()
+    for hilo in hilos:
+        hilo.join(5)
+    assert max(n for n, _ in vistos) == maximo
+    assert max(n for _, n in vistos) == maximo
+
+
+def test_los_bloques_de_ocr_van_tras_las_marcas_de_agua_y_de_arriba_abajo() -> None:
+    respuesta = ocr.PaginaOcr(
+        [ocr.BloqueOcr("SINT  abajo\n del todo", Caja(72, 500, 300, 520)), ocr.BloqueOcr(" ", Caja(0, 0, 1, 1))],
+        [ocr.TablaOcr("<table><tr><td>SINT celda</td></tr></table>", Caja(72, 100, 300, 200))],
+    )
+    pdf = pliego_sint(1, marca_agua="SINT-BORRADOR")
+    contenedor, empresa, documento_id = _leer(_Motor(respuesta), pdf)
+    nativos = _bloques(contenedor, documento_id, empresa)
+    assert all(b.texto != "SINT celda" for b in nativos), "una página con texto no pasa por OCR"
+
+    # La marca de agua sobre una página imagen: se parte de la lectura y se le quita el texto.
+    lectura = comun.Lectura(
+        [comun.Unidad(1, True, [comun.BloqueLeido("SINT marca", TipoBloque.marca_agua, "p. 1", Caja(0, 0, 1, 1))])]
+    )
+    documento = contenedor.documentos_empresa.obtener(documento_id, owner_id=empresa)
+    assert documento is not None
+    contenedor.motor_ocr = _Motor(respuesta, version="sint-2")
+    (trabajo,) = contenedor.trabajos.listar_ambito(
+        Ambito.repositorio, empresa, tipo_propietario=TipoPropietario.empresa, owner_id=empresa
+    )
+    leida, _ = servicio.leer_paginas_sin_texto(contenedor, trabajo, documento.huella_sha256, pdf, lectura)
+
+    (unidad,) = leida.unidades
+    assert [(b.orden, b.tipo, b.texto) for b in unidad.bloques] == [
+        (0, TipoBloque.marca_agua, "SINT marca"),
+        (1, TipoBloque.fila_tabla, "SINT celda"),
+        (2, TipoBloque.texto, "SINT abajo del todo"),
+    ]
+    assert unidad.requiere_ocr
+
+
+def test_una_pagina_sin_palabras_tras_el_ocr_vale_cero_y_queda_marcada() -> None:
+    contenedor, empresa, documento_id = _leer(_Motor(), pliego_sint(2, paginas_sin_texto=(2,)))
+
+    lectura = contenedor.bloques.resumen(documento_id, ambito_id=empresa, owner_id=empresa)
+    assert lectura is not None
+    assert lectura.calidades is not None
+    assert lectura.calidades[1] == 0.0
+    assert contenedor.ocr.progresos([documento_id], owner_id=empresa)[documento_id].hechas == 1
+
+
+def test_sin_motor_la_pagina_sin_texto_sigue_sin_calidad() -> None:
+    contenedor, empresa, documento_id = _leer(None, pliego_sint(2, paginas_sin_texto=(2,)))
+
+    lectura = contenedor.bloques.resumen(documento_id, ambito_id=empresa, owner_id=empresa)
+    assert lectura is not None
+    assert lectura.calidades == (1.0, None)
+
+
+def test_otra_version_del_motor_no_usa_la_cache() -> None:
+    contenedor, empresa = _contenedor(None), OwnerId(uuid4())
+    documento_id = _cargar(contenedor, ESCANEADO, empresa)
+    documento = contenedor.documentos_empresa.obtener(documento_id, owner_id=empresa)
+    assert documento is not None
+    (trabajo,) = contenedor.trabajos.listar_ambito(
+        Ambito.repositorio, empresa, tipo_propietario=TipoPropietario.empresa, owner_id=empresa
+    )
+    lectura = comun.Lectura([comun.Unidad(n, True, []) for n in (1, 2)])
+    primero, segundo = _Motor(_pagina("SINT v1"), "sint-1"), _Motor(_pagina("SINT v2"), "sint-2")
+
+    for motor in (primero, primero, segundo):
+        contenedor.motor_ocr = motor
+        leida, tiempos = servicio.leer_paginas_sin_texto(
+            contenedor, trabajo, documento.huella_sha256, ESCANEADO, lectura
+        )
+
+    assert (primero.llamadas, segundo.llamadas) == (2, 2)
+    assert leida.unidades[0].bloques[0].texto == "SINT v2"
+    assert tiempos is not None
+    assert tiempos.paginas == 2
+
+
+def test_un_reintento_no_repite_las_paginas_hechas_y_reinicia_el_avance() -> None:
+    class _FallaEnLaSegunda(_Motor):
+        def reconocer(self, entrada: ocr.EntradaOcr) -> ocr.PaginaOcr:
+            super().reconocer(entrada)
+            if self.llamadas == 2:
+                raise RuntimeError("SINT caída")
+            return _pagina("SINT texto")
+
+    motor = _FallaEnLaSegunda()
+    contenedor, empresa, documento_id = _leer(motor, ESCANEADO)
+
+    assert motor.llamadas == 3  # la 1, la 2 que falla y, en el reintento, solo la 2
+    avance = contenedor.ocr.progresos([documento_id], owner_id=empresa)[documento_id]
+    assert (avance.hechas, avance.total) == (2, 2)
+
+
+def test_una_pagina_demasiado_grande_queda_sin_leer_y_marcada(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ocr, "PIXELES_MAX", 1000)
+    motor = _Motor(_pagina("SINT"))
+    contenedor, empresa, documento_id = _leer(motor, ESCANEADO)
+
+    lectura = contenedor.bloques.resumen(documento_id, ambito_id=empresa, owner_id=empresa)
+    assert lectura is not None
+    assert lectura.calidades == (0.0, 0.0)
+    assert motor.llamadas == 0
+
+
+@pytest.mark.parametrize("tope", ["BLOQUES_MAX", "TEXTO_TOTAL_MAX"])
+def test_los_topes_del_documento_valen_tambien_para_el_ocr(tope: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Dos páginas de un bloque de 4 caracteres: 2 bloques y 8 caracteres.
+    justo = 2 if tope == "BLOQUES_MAX" else 8
+    motor = _Motor(_pagina("SINT"))
+    monkeypatch.setattr(comun, tope, justo)
+    contenedor, empresa, documento_id = _leer(motor, ESCANEADO)
+    assert len(_bloques(contenedor, documento_id, empresa)) == 2
+
+    monkeypatch.setattr(comun, tope, justo - 1)
+    contenedor, empresa, documento_id = _leer(motor, ESCANEADO)
+    assert _bloques(contenedor, documento_id, empresa) == []
+    assert _causa(contenedor, empresa) == "lectura:pdf_ilegible"
+
+
+def test_un_ocr_mas_largo_que_el_vencimiento_no_pierde_el_latido() -> None:
+    class _Lento(_Motor):
+        def reconocer(self, entrada: ocr.EntradaOcr) -> ocr.PaginaOcr:
+            super().reconocer(entrada)
+            time.sleep(0.8)
+            return _pagina("SINT texto")
+
+    motor = _Lento()
+    contenedor = _contenedor(motor)
+    empresa = OwnerId(uuid4())
+    _cargar(contenedor, ESCANEADO, empresa)
+    # Después de encolar: la ejecución ya guardó sus parámetros. Cada página (0,8 s) es casi el vencimiento (1 s).
+    contenedor.umbrales = contenedor.umbrales.model_copy(
+        update={"latido_intervalo_s": 0.05, "latido_vencimiento_s": 1, "TRABAJOS_CONCURRENTES": 2}
+    )
+    parar = threading.Event()
+    hilo = threading.Thread(target=worker.ejecutar, args=(contenedor, parar))
+    hilo.start()
+    try:
+        hasta = time.monotonic() + 15
+        while time.monotonic() < hasta:
+            (trabajo,) = contenedor.trabajos.listar_ambito(
+                Ambito.repositorio, empresa, tipo_propietario=TipoPropietario.empresa, owner_id=empresa
+            )
+            if trabajo.estado is EstadoTrabajo.hecho:
+                break
+            time.sleep(0.05)
+    finally:
+        parar.set()
+        hilo.join(10)
+
+    assert trabajo.estado is EstadoTrabajo.hecho
+    assert (trabajo.intentos, motor.llamadas) == (1, 2)
+
+
+def test_el_avance_de_una_licitacion_y_los_tiempos_de_la_lectura() -> None:
+    contenedor = _contenedor(ocr.MotorOcrDeterminista())
+    licitacion_id = _licitacion(contenedor)
+    adjuntar(
+        contenedor, licitacion_id, [ArchivoSubido("SINT-a.pdf", io.BytesIO(ESCANEADO))], owner_id=OWNER_ADMINISTRACION
+    )
+    worker.drenar(contenedor)
+
+    (listado,) = listar_documentos(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    assert listado.paginas_ocr is not None
+    assert (listado.paginas_ocr.hechas, listado.paginas_ocr.total) == (2, 2)
+    (tiempos,) = contenedor.bloques.tiempos_ocr(
+        [listado.documento.id], ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION
+    )
+    assert (tiempos.paginas, tiempos.paralelo) == (2, 1)
+    assert (
+        contenedor.bloques.tiempos_ocr([listado.documento.id], ambito_id=licitacion_id, owner_id=OwnerId(uuid4())) == []
+    )
+    assert contenedor.ocr.progresos([listado.documento.id], owner_id=OwnerId(uuid4())) == {}
+    assert (
+        contenedor.trabajos.listar_ambito(
+            Ambito.licitacion,
+            licitacion_id,
+            tipo_propietario=TipoPropietario.administracion,
+            owner_id=OWNER_ADMINISTRACION,
+        )[0].etapa
+        is Etapa.lectura
+    )

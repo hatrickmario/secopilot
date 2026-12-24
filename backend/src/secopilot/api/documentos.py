@@ -192,6 +192,7 @@ def listar(
             x.requisitos_descartados,
             x.paginas_sin_extraer,
             x.rechazados,
+            paginas_ocr=x.paginas_ocr,
             umbral_calidad=contenedor.umbrales.calidad_lectura_umbral,
         )
         for x in documentos

@@ -2,13 +2,13 @@
 
 - [x] 1.1 `lectores/ocr.py`: `MotorOcr`, `MotorOcrDeterminista` (con pausa), `MotorOcrHttp` (con reintentos) y la
   conversión de píxeles a puntos; `uv add pypdfium2==5.15.2`
-- [ ] 1.2 Configuración `SECOPILOT_MOTOR_OCR` y `SECOPILOT_OCR_URL`; `Contenedor.en_memoria(motor_ocr=None)` y
+- [x] 1.2 Configuración `SECOPILOT_MOTOR_OCR` y `SECOPILOT_OCR_URL`; `Contenedor.en_memoria(motor_ocr=None)` y
   `desde_config`
-- [ ] 1.3 La etapa `lectura` renderiza y lee por OCR las páginas sin texto, con el semáforo, el avance por página y la
+- [x] 1.3 La etapa `lectura` renderiza y lee por OCR las páginas sin texto, con el semáforo, el avance por página y la
   calidad de S2-04c
-- [ ] 1.4 Migración: tablas `ocr_paginas` y `progreso_ocr`; columnas `ocr_segundos`, `ocr_paginas` y `ocr_paralelo`
+- [x] 1.4 Migración: tablas `ocr_paginas` y `progreso_ocr`; columnas `ocr_segundos`, `ocr_paginas` y `ocr_paralelo`
   en `lecturas`
-- [ ] 1.5 `Documento.paginas_ocr`, `Ejecucion.ocr_segundos_por_pagina` y `Ejecucion.ocr_paginas_en_paralelo`; regenerar `backend/openapi.json`
+- [x] 1.5 `Documento.paginas_ocr`, `Ejecucion.ocr_segundos_por_pagina` y `Ejecucion.ocr_paginas_en_paralelo`; regenerar `backend/openapi.json`
 - [x] 1.6 Fábricas: `texto_ocr` y `tablas_ocr` en `pliego_sint`; `backend/tests/fabricas/ocr.py`
 - [ ] 1.7 `tests/e2e/worker_determinista.py` con `SECOPILOT_MOTOR_OCR=determinista`
 - [ ] 1.8 Proyecto `ocr/`: `pyproject.toml`, `uv.lock` (`uv lock` con las versiones del spike) y `servidor_ocr.py` con

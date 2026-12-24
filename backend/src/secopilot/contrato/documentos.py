@@ -4,8 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from secopilot.dominio.bloques import AvanceOcr, ResumenLectura, TipoBloque
 from secopilot.dominio.bloques import Bloque as BloqueDominio
-from secopilot.dominio.bloques import ResumenLectura, TipoBloque
 from secopilot.dominio.calidad import calidad_documento, paginas_deficientes
 from secopilot.dominio.documentos import Causa, DocumentoEmpresa, Formato, TipoContenido
 from secopilot.dominio.documentos import Documento as DocumentoDominio
@@ -32,8 +32,17 @@ class CalidadPagina(BaseModel):
 
     pagina: int = Field(description="Número de página, desde 1.")
     calidad: float | None = Field(
-        ge=0, le=1, description="De 0 a 1; `null` si la página no tiene texto y requiere OCR."
+        ge=0,
+        le=1,
+        description="De 0 a 1; `null` si la página requiere OCR y no hay motor; 0 si tras el OCR sigue sin palabras.",
     )
+
+
+class PaginasOcr(BaseModel):
+    """El avance del OCR de un documento."""
+
+    hechas: int = Field(description="Páginas ya leídas, por el motor o de la caché.")
+    total: int = Field(description="Páginas sin texto, las que se leen por OCR.")
 
 
 class Documento(BaseModel):
@@ -51,8 +60,13 @@ class Documento(BaseModel):
     )
     paginas_requieren_ocr: list[int] | None = Field(
         default=None,
-        description="Números de página (desde 1) sin texto, que necesitan OCR; `null` sin leer. Sus únicos bloques "
-        "posibles son los de tipo `marca_agua`.",
+        description="Números de página (desde 1) sin capa de texto, que se leen por OCR; `null` sin leer. Siguen en "
+        "la lista después de leerse. Sin motor de OCR, sus únicos bloques posibles son los de tipo `marca_agua`.",
+    )
+    paginas_ocr: PaginasOcr | None = Field(
+        default=None,
+        description="Avance del OCR; `null` si el documento no tiene páginas que lo requieran, no hay motor o no se ha "
+        "empezado a leer.",
     )
     calidad: float | None = Field(
         default=None,
@@ -73,8 +87,8 @@ class Documento(BaseModel):
     causa_fallo: str | None = Field(
         default=None,
         description="Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado`, "
-        "`lectura:docx_ilegible`, `lectura:xlsx_ilegible`, `lectura:html_ilegible` o `lectura:zip_ilegible` con estado "
-        "`error_lectura`; "
+        "`lectura:docx_ilegible`, `lectura:xlsx_ilegible`, `lectura:html_ilegible`, `lectura:zip_ilegible` o "
+        "`lectura:ocr_no_disponible` con estado `error_lectura`; "
         "`modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con "
         "`indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
     )
@@ -115,6 +129,7 @@ class Documento(BaseModel):
         rechazados: tuple[RechazadoZipDominio, ...] | None = None,
         *,
         umbral_calidad: float,
+        paginas_ocr: AvanceOcr | None = None,
     ) -> "Documento":
         """`umbral_calidad` es el vigente: la marca de «Lectura deficiente» se deriva al responder, no se guarda."""
         calidades = lectura.calidades if lectura is not None else None
@@ -126,6 +141,9 @@ class Documento(BaseModel):
             estado=estado,
             paginas=lectura.paginas if lectura is not None else None,
             paginas_requieren_ocr=list(lectura.paginas_requieren_ocr) if lectura is not None else None,
+            paginas_ocr=PaginasOcr(hechas=paginas_ocr.hechas, total=paginas_ocr.total)
+            if paginas_ocr is not None
+            else None,
             calidad=calidad_documento(calidades) if calidades is not None else None,
             calidades=[CalidadPagina(pagina=n, calidad=c) for n, c in enumerate(calidades, start=1)]
             if calidades is not None
@@ -175,7 +193,8 @@ class Bloque(BaseModel):
     documento_id: UUID
     pagina: int = Field(description="Unidad de extracción, desde 1; en un PDF, la página.")
     orden: int = Field(
-        description="Posición en la unidad, desde 0: de arriba abajo y de izquierda a derecha, y después las marcas de agua."
+        description="Posición en la unidad, desde 0: de arriba abajo y de izquierda a derecha, y después las marcas de agua; "
+        "en una página leída por OCR, las marcas de agua van primero."
     )
     tipo: TipoBloque
     texto: str = Field(description="Las celdas de una fila de tabla van unidas con ` | `.")

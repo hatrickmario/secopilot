@@ -104,7 +104,7 @@ def test_una_respuesta_invalida_es_ocr_no_disponible_sin_reintentar(
 
 def test_una_url_mal_escrita_es_ocr_no_disponible() -> None:
     with pytest.raises(ocr.OcrNoDisponible):
-        ocr.MotorOcrHttp("http://[", espera_s=0).reconocer(ENTRADA)
+        ocr.MotorOcrHttp("http://sint:puerto", espera_s=0).reconocer(ENTRADA)
 
 
 def _bloques(cuantos: int) -> dict[str, Any]:
@@ -215,5 +215,5 @@ def test_el_determinista_ignora_metadatos_mal_formados(claves: str) -> None:
 
 
 def test_el_determinista_pide_continuar_para_pausar() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="continuar"):
         ocr.MotorOcrDeterminista(pausa_tras=1)
