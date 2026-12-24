@@ -1,6 +1,6 @@
 ## 1. Tareas
 
-- [ ] 1.1 `lectores/ocr.py`: `MotorOcr`, `MotorOcrDeterminista` (con pausa), `MotorOcrHttp` (con reintentos) y la
+- [x] 1.1 `lectores/ocr.py`: `MotorOcr`, `MotorOcrDeterminista` (con pausa), `MotorOcrHttp` (con reintentos) y la
   conversión de píxeles a puntos; `uv add pypdfium2==5.15.2`
 - [ ] 1.2 Configuración `SECOPILOT_MOTOR_OCR` y `SECOPILOT_OCR_URL`; `Contenedor.en_memoria(motor_ocr=None)` y
   `desde_config`

@@ -327,6 +327,20 @@ def _tramos(secciones: list[list[BloqueLeido]]) -> Iterator[list[BloqueLeido]]:
         yield from por_caracteres(seccion)
 
 
+def filas_de_tablas(fragmento: str) -> list[list[str]]:
+    """El texto de las celdas de cada `tr` del fragmento, en orden; lo de una tabla anidada va en sus propias filas.
+
+    Para las tablas que devuelve el OCR (EBI-48), con los mismos topes de anidación y de elementos que la página.
+    """
+    analizador: Any = html5lib.HTMLParser(tree=_Constructor, namespaceHTMLElements=False)
+    raiz: Element = analizador.parse(fragmento)
+    return [
+        [_texto(c, sin=frozenset({"table"})) for c in fila if _etiqueta(c) in ("td", "th")]
+        for fila in raiz.iter()
+        if _etiqueta(fila) == "tr"
+    ]
+
+
 def leer_html_proceso(contenido: bytes) -> Lectura:
     """La página por secciones. `LecturaFallida` si no se puede analizar o pasa de los topes."""
     if len(contenido) > TAMANO_MAX:
