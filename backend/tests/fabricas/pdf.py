@@ -14,9 +14,14 @@ mayoría de sus palabras, como un PDF con una fuente sin mapa de caracteres, y l
 `marca_agua` es un texto gris en diagonal (`angulo_marca` grados) sobre la primera página con texto, encima de sus líneas
 y de la tabla. `inclinacion_texto` inclina toda la página con texto, como un escaneo torcido. Sin ellos, los bytes no
 cambian.
+
+`texto_ocr` y `tablas_ocr` (por número de página) son el texto y la tabla en HTML que devolverá `MotorOcrDeterminista`
+para esa página: van en los metadatos `Keywords` del PDF, como `SINT-OCR:` y el JSON en base64.
 """
 
-from collections.abc import Sequence
+import base64
+import json
+from collections.abc import Mapping, Sequence
 from io import BytesIO
 from math import cos, radians, sin
 from textwrap import wrap
@@ -27,6 +32,8 @@ from reportlab.lib.pdfencrypt import StandardEncryption
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
+
+from secopilot.lectores.ocr import PREFIJO_SINT
 
 PREFIJO = "SINT-"
 TEXTO_POR_DEFECTO = "SINT pliego de condiciones sintetico"
@@ -112,6 +119,13 @@ def _dibujar_marca(lienzo: Canvas, marca: str, angulo: float) -> None:
     lienzo.restoreState()
 
 
+def _claves_de_ocr(textos: Mapping[int, str], tablas: Mapping[int, str]) -> str:
+    paginas = {
+        str(n): {"texto": textos.get(n, ""), "tabla": tablas.get(n, "")} for n in sorted(textos.keys() | tablas.keys())
+    }
+    return PREFIJO_SINT + base64.b64encode(json.dumps(paginas).encode()).decode("ascii")
+
+
 def pliego_sint(
     paginas: int = 1,
     texto: str | None = None,
@@ -122,6 +136,8 @@ def pliego_sint(
     marca_agua: str | None = None,
     angulo_marca: float = 45.0,
     inclinacion_texto: float = 0.0,
+    texto_ocr: Mapping[int, str] | None = None,
+    tablas_ocr: Mapping[int, str] | None = None,
 ) -> bytes:
     """Un PDF de `paginas` páginas (al menos una) con `texto` (o el de por defecto) y el número de cada página.
 
@@ -143,10 +159,15 @@ def pliego_sint(
     if marca_agua and not con_texto:
         raise ValueError("la marca de agua necesita una página con texto")
     pagina_de_marca = con_texto[0] if marca_agua else None
+    textos, tablas = dict(texto_ocr or {}), dict(tablas_ocr or {})
+    if any(n < 1 or n > paginas for n in textos | tablas):
+        raise ValueError("una página con texto de OCR cae fuera del documento")
     contenido = texto if texto is not None else TEXTO_POR_DEFECTO
     salida = BytesIO()
     lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0)
     lienzo.setTitle(f"{PREFIJO}pliego")
+    if textos or tablas:
+        lienzo.setKeywords(_claves_de_ocr(textos, tablas))
     alto = LETTER[1]
     for numero in range(1, paginas + 1):
         if numero in sin_texto:
