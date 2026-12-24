@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from secopilot.dominio.bloques import TiemposOcr
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.requisitos import EstadoRevision
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario, Trabajo
@@ -122,6 +123,8 @@ class RegistroEjecucion:
     tokens_salida: int
     coste_usd: float | None
     precios_fecha: str | None
+    ocr_segundos_por_pagina: float | None = None
+    ocr_paginas_en_paralelo: int | None = None
 
 
 def propietario_de_ejecucion(tipo: TipoPropietario, owner_id: OwnerId) -> OwnerId:
@@ -187,6 +190,8 @@ def componer_registro(
     llamadas: Sequence[LlamadaModelo],
     trabajos: Sequence[Trabajo],
     por_estado: Mapping[EstadoRevision, int] | None = None,
+    *,
+    tiempos_ocr: Sequence[TiemposOcr] = (),
 ) -> RegistroEjecucion:
     """El registro que ve el harness, con etapas, término y duración calculados desde `trabajos`.
 
@@ -201,6 +206,7 @@ def componer_registro(
         if valor is not None
     }
     parametros.update(ejecucion.parametros)
+    paginas_ocr = sum(t.paginas for t in tiempos_ocr)
     return RegistroEjecucion(
         id=ejecucion.id,
         commit=ejecucion.commit,
@@ -216,4 +222,6 @@ def componer_registro(
         tokens_salida=sum(x.tokens_salida for x in llamadas),
         coste_usd=coste,
         precios_fecha=ejecucion.precios_fecha,
+        ocr_segundos_por_pagina=sum(t.segundos for t in tiempos_ocr) / paginas_ocr if paginas_ocr else None,
+        ocr_paginas_en_paralelo=max((t.paralelo for t in tiempos_ocr), default=None),
     )

@@ -24,6 +24,7 @@ from secopilot.ia.reordenador import ReordenadorBge
 from secopilot.ia.umbrales import RUTA_UMBRALES, Umbrales, cargar_umbrales
 from secopilot.ia.validacion import VERSION_PROMPT as VERSION_VALIDACION
 from secopilot.ia.valoracion import VERSION_PROMPT as VERSION_VALORACION
+from secopilot.lectores.ocr import TIEMPO_LECTURA_WORKER_S, MotorOcr, MotorOcrDeterminista, MotorOcrHttp
 from secopilot.persistencia.base import crear_fabrica, crear_motor
 from secopilot.persistencia.bloques import BloqueRepositorio
 from secopilot.persistencia.cuentas import AlmacenCuentasSql
@@ -32,6 +33,7 @@ from secopilot.persistencia.ejecuciones import AlmacenEjecucionesSql
 from secopilot.persistencia.indice import IndiceFragmentos, IndiceFragmentosMemoria, IndiceFragmentosQdrant
 from secopilot.persistencia.licitaciones import CatalogoPublicado, LicitacionRepositorio
 from secopilot.persistencia.objetos import AlmacenObjetosS3
+from secopilot.persistencia.ocr import OcrRepositorio
 from secopilot.persistencia.postulaciones import PostulacionRepositorio
 from secopilot.persistencia.requisitos import RequisitoRepositorio
 from secopilot.persistencia.secop import ClienteSecop, ClienteSecopReal, ClienteSecopReproductor
@@ -49,9 +51,11 @@ from secopilot.servicios.memoria import (
     DocumentoEmpresaRepositorioMemoria,
     DocumentoRepositorioMemoria,
     LicitacionRepositorioMemoria,
+    OcrRepositorioMemoria,
     PostulacionRepositorioMemoria,
     RequisitoRepositorioMemoria,
 )
+from secopilot.servicios.ocr import ControlOcr
 from secopilot.servicios.puertos import (
     AlmacenCuentas,
     AlmacenEjecuciones,
@@ -61,6 +65,7 @@ from secopilot.servicios.puertos import (
     RepositorioDocumentos,
     RepositorioDocumentosEmpresa,
     RepositorioLicitaciones,
+    RepositorioOcr,
     RepositorioPostulaciones,
     RepositorioRequisitos,
 )
@@ -101,6 +106,15 @@ def crear_cliente_secop(config: Config) -> ClienteSecop:
     return ClienteSecopReal(config.secop_api_key_id, secreto)
 
 
+def crear_motor_ocr(config: Config) -> MotorOcr | None:
+    """El motor que dice `SECOPILOT_MOTOR_OCR`; con `ninguno`, las páginas sin texto se quedan sin leer."""
+    if config.motor_ocr == "determinista":
+        return MotorOcrDeterminista()
+    if config.motor_ocr == "http":
+        return MotorOcrHttp(config.ocr_url, timeout_s=TIEMPO_LECTURA_WORKER_S)
+    return None
+
+
 class Contenedor:
     """Reúne los almacenes y los servicios que usa la API. Cada historia añade sus almacenes como argumentos."""
 
@@ -127,6 +141,8 @@ class Contenedor:
         tracer_provider: TracerProvider | None = None,
         commit: str = "desconocido",
         directorio_prompts: Path = RUTA_UMBRALES.parent,
+        motor_ocr: MotorOcr | None = None,
+        ocr: RepositorioOcr | None = None,
     ) -> None:
         self.almacen_cuentas = almacen_cuentas
         self.umbrales = umbrales
@@ -171,6 +187,10 @@ class Contenedor:
                 almacen_trabajos.licitaciones = licitaciones
             if isinstance(self.requisitos, RequisitoRepositorioMemoria):
                 self.requisitos.licitaciones = licitaciones
+        # Asignable. Sin motor, las páginas sin texto quedan `requiere_ocr` y sin bloques.
+        self.motor_ocr: MotorOcr | None = motor_ocr
+        self.ocr: RepositorioOcr = ocr or OcrRepositorioMemoria()
+        self.control_ocr = ControlOcr(umbrales.OCR_CONCURRENCIA_MAX)
         # Con la cola en memoria, las postulaciones son las suyas: `cerrar` escribe en ellas sus resultados.
         self.postulaciones: RepositorioPostulaciones = (
             almacen_trabajos.postulaciones
@@ -226,6 +246,7 @@ class Contenedor:
         cliente_modelo: ClienteModelo | None = None,
         embebedor: Embebedor | None = None,
         tracer_provider: TracerProvider | None = None,
+        motor_ocr: MotorOcr | None = None,
     ) -> "Contenedor":
         """Almacenes en memoria (`servicios.memoria`); sin red, sin servicios y sin base de datos.
 
@@ -235,6 +256,7 @@ class Contenedor:
         no lee `Config` ni `.env`). `embebedor` es el del índice de fragmentos (por defecto, `EmbebedorDeterminista`: sin
         modelo ni red). `tracer_provider` es el de los spans del worker (por defecto, el global); `cliente_modelo` es el
         modelo que ven las etapas, por defecto un `ClienteSimulado` vacío, y el commit sale de `SECOPILOT_COMMIT`.
+        `motor_ocr` lee las páginas sin texto; sin él se quedan como están.
         """
         reloj = reloj or _ahora_utc
         return cls(
@@ -249,6 +271,7 @@ class Contenedor:
             indice=IndiceFragmentosMemoria(embebedor or EmbebedorDeterminista()),
             tracer_provider=tracer_provider,
             commit=os.environ.get("SECOPILOT_COMMIT", "desconocido"),
+            motor_ocr=motor_ocr,
         )
 
     @classmethod
@@ -280,6 +303,8 @@ class Contenedor:
             tracer_provider=tracer_provider,
             commit=config.commit,
             directorio_prompts=directorio_de_prompts(config),
+            motor_ocr=crear_motor_ocr(config),
+            ocr=OcrRepositorio(fabrica),
         )
 
     def cerrar(self) -> None:

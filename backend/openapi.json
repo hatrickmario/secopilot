@@ -104,7 +104,7 @@
             "type": "string"
           },
           "orden": {
-            "description": "Posición en la unidad, desde 0: de arriba abajo y de izquierda a derecha, y después las marcas de agua.",
+            "description": "Posición en la unidad, desde 0: de arriba abajo y de izquierda a derecha, y después las marcas de agua; en una página leída por OCR, las marcas de agua van primero.",
             "title": "Orden",
             "type": "integer"
           },
@@ -162,7 +162,7 @@
                 "type": "null"
               }
             ],
-            "description": "De 0 a 1; `null` si la página no tiene texto y requiere OCR.",
+            "description": "De 0 a 1; `null` si la página requiere OCR y no hay motor; 0 si tras el OCR sigue sin palabras.",
             "title": "Calidad"
           },
           "pagina": {
@@ -418,7 +418,7 @@
                 "type": "null"
               }
             ],
-            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado`, `lectura:docx_ilegible`, `lectura:xlsx_ilegible`, `lectura:html_ilegible` o `lectura:zip_ilegible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
+            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado`, `lectura:docx_ilegible`, `lectura:xlsx_ilegible`, `lectura:html_ilegible`, `lectura:zip_ilegible` o `lectura:ocr_no_disponible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
             "title": "Causa Fallo"
           },
           "estado": {
@@ -493,6 +493,17 @@
             "description": "Números de página con «Lectura deficiente»: calidad bajo `calidad_lectura_umbral`. Vacía si ninguna; `null` sin leer.",
             "title": "Paginas Lectura Deficiente"
           },
+          "paginas_ocr": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaginasOcr"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Avance del OCR; `null` si el documento no tiene páginas que lo requieran, no hay motor o no se ha empezado a leer."
+          },
           "paginas_requieren_ocr": {
             "anyOf": [
               {
@@ -505,7 +516,7 @@
                 "type": "null"
               }
             ],
-            "description": "Números de página (desde 1) sin texto, que necesitan OCR; `null` sin leer. Sus únicos bloques posibles son los de tipo `marca_agua`.",
+            "description": "Números de página (desde 1) sin capa de texto, que se leen por OCR; `null` sin leer. Siguen en la lista después de leerse. Sin motor de OCR, sus únicos bloques posibles son los de tipo `marca_agua`.",
             "title": "Paginas Requieren Ocr"
           },
           "paginas_sin_extraer": {
@@ -652,7 +663,7 @@
                 "type": "null"
               }
             ],
-            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado`, `lectura:docx_ilegible`, `lectura:xlsx_ilegible`, `lectura:html_ilegible` o `lectura:zip_ilegible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
+            "description": "Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado`, `lectura:docx_ilegible`, `lectura:xlsx_ilegible`, `lectura:html_ilegible`, `lectura:zip_ilegible` o `lectura:ocr_no_disponible` con estado `error_lectura`; `modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con `indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
             "title": "Causa Fallo"
           },
           "estado": {
@@ -731,6 +742,17 @@
             "description": "Números de página con «Lectura deficiente»: calidad bajo `calidad_lectura_umbral`. Vacía si ninguna; `null` sin leer.",
             "title": "Paginas Lectura Deficiente"
           },
+          "paginas_ocr": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaginasOcr"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Avance del OCR; `null` si el documento no tiene páginas que lo requieran, no hay motor o no se ha empezado a leer."
+          },
           "paginas_requieren_ocr": {
             "anyOf": [
               {
@@ -743,7 +765,7 @@
                 "type": "null"
               }
             ],
-            "description": "Números de página (desde 1) sin texto, que necesitan OCR; `null` sin leer. Sus únicos bloques posibles son los de tipo `marca_agua`.",
+            "description": "Números de página (desde 1) sin capa de texto, que se leen por OCR; `null` sin leer. Siguen en la lista después de leerse. Sin motor de OCR, sus únicos bloques posibles son los de tipo `marca_agua`.",
             "title": "Paginas Requieren Ocr"
           },
           "paginas_sin_extraer": {
@@ -892,6 +914,30 @@
             },
             "title": "Modelos",
             "type": "array"
+          },
+          "ocr_paginas_en_paralelo": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El máximo de páginas en OCR a la vez; `null` si la ejecución no hizo OCR.",
+            "title": "Ocr Paginas En Paralelo"
+          },
+          "ocr_segundos_por_pagina": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Media de segundos del motor de OCR por página leída en la ejecución, sin las de la caché; `null` si no hizo OCR.",
+            "title": "Ocr Segundos Por Pagina"
           },
           "parametros": {
             "additionalProperties": true,
@@ -1697,6 +1743,27 @@
         ],
         "title": "OrigenResultado",
         "type": "string"
+      },
+      "PaginasOcr": {
+        "description": "El avance del OCR de un documento.",
+        "properties": {
+          "hechas": {
+            "description": "Páginas ya leídas, por el motor o de la caché.",
+            "title": "Hechas",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Páginas sin texto, las que se leen por OCR.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hechas",
+          "total"
+        ],
+        "title": "PaginasOcr",
+        "type": "object"
       },
       "PendientesConfirmados": {
         "description": "Cuántos requisitos pendientes se confirmaron.",

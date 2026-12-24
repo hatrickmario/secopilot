@@ -62,6 +62,23 @@ class ResumenLectura:
 
 
 @dataclass(frozen=True)
+class AvanceOcr:
+    """El avance del OCR de un documento: páginas hechas de las que lo requieren."""
+
+    hechas: int
+    total: int
+
+
+@dataclass(frozen=True)
+class TiemposOcr:
+    """Lo que tardó el OCR de una lectura: solo cuentan las páginas que leyó el motor, no las de la caché."""
+
+    segundos: float
+    paginas: int
+    paralelo: int  # el máximo de páginas en OCR a la vez
+
+
+@dataclass(frozen=True)
 class ResultadoLectura:
     """El resultado de la etapa `lectura`: lo escribe `cerrar` junto con el estado del trabajo (ADR-008 §3.7)."""
 
@@ -73,3 +90,4 @@ class ResultadoLectura:
     documento_id: UUID
     resumen: ResumenLectura
     bloques: tuple[Bloque, ...]
+    ocr: TiemposOcr | None = None

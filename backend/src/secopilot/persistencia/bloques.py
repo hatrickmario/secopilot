@@ -4,6 +4,7 @@ La escritura no es de este repositorio: `escribir_lectura` la llama `AlmacenTrab
 comprobó el token de reclamo, para que el resultado y el estado del trabajo se confirmen (o se descarten) juntos.
 """
 
+from collections.abc import Collection
 from typing import assert_never
 from uuid import UUID
 
@@ -26,7 +27,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
-from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TipoBloque
+from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura, TiemposOcr, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.persistencia.base import Base
@@ -53,6 +54,10 @@ class LecturaFila(Base):
     paginas_requieren_ocr: Mapped[list[int]] = mapped_column(JSON)
     calidades: Mapped[list[float | None] | None] = mapped_column(JSON(none_as_null=True))  # una por página
     fragmentos: Mapped[int | None] = mapped_column(Integer)  # los de `indexacion`; nulo mientras no se indexa
+    # El OCR de la lectura (S2-04): nulos si el motor no leyó ninguna página.
+    ocr_segundos: Mapped[float | None] = mapped_column(Double)
+    ocr_paginas: Mapped[int | None] = mapped_column(Integer)
+    ocr_paralelo: Mapped[int | None] = mapped_column(Integer)
 
 
 class BloqueFila(Base):
@@ -152,6 +157,9 @@ def escribir_lectura(sesion: Session, resultado: ResultadoLectura) -> None:
             paginas=resultado.resumen.paginas,
             paginas_requieren_ocr=list(resultado.resumen.paginas_requieren_ocr),
             calidades=None if resultado.resumen.calidades is None else list(resultado.resumen.calidades),
+            ocr_segundos=None if resultado.ocr is None else resultado.ocr.segundos,
+            ocr_paginas=None if resultado.ocr is None else resultado.ocr.paginas,
+            ocr_paralelo=None if resultado.ocr is None else resultado.ocr.paralelo,
         )
     )
     filas = valores_de_bloques(resultado)
@@ -231,3 +239,19 @@ class BloqueRepositorio:
         consulta = select(LecturaFila).where(LecturaFila.ambito_id == ambito_id, LecturaFila.owner_id == owner_id)
         with self._fabrica() as sesion:
             return {fila.documento_id: a_resumen(fila) for fila in sesion.execute(consulta).scalars()}
+
+    def tiempos_ocr(self, documento_ids: Collection[UUID], *, ambito_id: UUID, owner_id: OwnerId) -> list[TiemposOcr]:
+        """Los tiempos de OCR de las lecturas de esos documentos que usaron el motor."""
+        if not documento_ids:
+            return []
+        consulta = select(LecturaFila).where(
+            LecturaFila.documento_id.in_(list(documento_ids)),
+            LecturaFila.ambito_id == ambito_id,
+            LecturaFila.owner_id == owner_id,
+            LecturaFila.ocr_paginas.is_not(None),
+        )
+        with self._fabrica() as sesion:
+            return [
+                TiemposOcr(f.ocr_segundos or 0.0, f.ocr_paginas or 0, f.ocr_paralelo or 0)
+                for f in sesion.execute(consulta).scalars()
+            ]

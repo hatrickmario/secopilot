@@ -51,6 +51,14 @@ class Ejecucion(BaseModel):
     tokens_salida: int
     coste_usd: float | None = Field(description="`0.0` sin llamadas; `null` solo si alguna llamada no tiene precio.")
     precios_fecha: str | None = Field(description="Fecha de los precios con los que se calculó el coste.")
+    ocr_segundos_por_pagina: float | None = Field(
+        default=None,
+        description="Media de segundos del motor de OCR por página leída en la ejecución, sin las de la caché; `null` "
+        "si no hizo OCR.",
+    )
+    ocr_paginas_en_paralelo: int | None = Field(
+        default=None, description="El máximo de páginas en OCR a la vez; `null` si la ejecución no hizo OCR."
+    )
 
     @classmethod
     def desde_dominio(cls, registro: dominio.RegistroEjecucion) -> "Ejecucion":
@@ -83,4 +91,6 @@ class Ejecucion(BaseModel):
             tokens_salida=registro.tokens_salida,
             coste_usd=registro.coste_usd,
             precios_fecha=registro.precios_fecha,
+            ocr_segundos_por_pagina=registro.ocr_segundos_por_pagina,
+            ocr_paginas_en_paralelo=registro.ocr_paginas_en_paralelo,
         )

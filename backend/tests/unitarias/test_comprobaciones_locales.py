@@ -28,6 +28,7 @@ from secopilot.harness.comprobaciones_locales import (
     main,
 )
 from secopilot.ia.modelo import ClienteSimulado, ClienteValidado, FalloModelo, PeticionModelo, RespuestaModelo
+from secopilot.lectores.ocr import MotorOcrDeterminista
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.docx import docx_sint
@@ -970,3 +971,83 @@ def test_la_fila_de_formatos_de_la_tabla_real_tiene_la_forma_que_lee_la_rutina()
     (fila,) = [f for f in leer_filas(texto) if f.id == "S2-03-formatos"]
 
     assert [Path(r).suffix for r in modulo._rutas_de_la_celda(fila.archivo)] == [".docx", ".xlsx", ".html"]
+
+
+COMPROBACIONES_SINT = """| # | Archivo | Página | Tipo | Debe aparecer | Junto a |
+|---|---|---|---|---|---|
+| 1 | SINT-pliego.pdf | 1 | norma | `SINT Ley 80` | — |
+| 2 | SINT-pliego.pdf | 2 | asociación en tabla | `1,74` | `SINT-MC-032` |
+| 3 | SINT-pliego.pdf | 2 | umbral | `SINT 43 %` | — |
+| 4 | SINT-otro.pdf | 1 | umbral | `SINT ajeno` | — |
+"""
+FILA_OCR = f"| S2-04-ocr | S2-04 | administración | `{RELATIVO}` | Adjuntar y esperar | - |\n"
+
+
+def _escaneado_sint(raiz: Path) -> None:
+    pdf = pliego_sint(
+        2,
+        paginas_sin_texto=(1, 2),
+        texto_ocr={1: "SINT  ley 80 de la contratacion"},
+        tablas_ocr={2: "<table><tr><td>SINT-MC-032</td><td>1,74</td></tr></table>"},
+    )
+    (raiz / RELATIVO).write_bytes(pdf)
+
+
+def _comprobar_ocr(raiz: Path, contenedor: Contenedor) -> modulo.Resultado:
+    return comprobar(leer_filas(TABLA + FILA_OCR), Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor)))[-1]
+
+
+def test_la_rutina_de_ocr_informa_de_tiempos_calidad_y_aciertos_sin_texto(
+    raiz: Path, worker: Callable[[Contenedor], None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "comprobaciones.md").write_text(COMPROBACIONES_SINT, encoding="utf-8")
+    monkeypatch.setattr(modulo, "COMPROBACIONES_OCR", tmp_path / "comprobaciones.md")
+    _escaneado_sint(raiz)
+    contenedor = Contenedor.en_memoria(etapas={"lectura"}, motor_ocr=MotorOcrDeterminista())
+    contenedor.crear_cuenta("admin", "SINT-clave-admin", "administracion")
+    worker(contenedor)
+
+    resultado = _comprobar_ocr(raiz, contenedor)
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert "2 páginas; OCR en 2 de 2; " in resultado.detalle
+    assert "calidad por página: p. 1: 1.000, p. 2: " in resultado.detalle
+    assert " s por página de OCR; 1 en paralelo; " in resultado.detalle
+    assert "comprobaciones de S0-05: 2 de 3; fallan: 3; " in resultado.detalle
+    assert "contratacion" not in resultado.detalle
+
+
+def test_la_rutina_de_ocr_falla_si_el_worker_no_tiene_motor(raiz: Path, worker: Callable[[Contenedor], None]) -> None:
+    _escaneado_sint(raiz)
+    contenedor = _con_modelo([], frozenset({"lectura"}))
+    worker(contenedor)
+
+    resultado = _comprobar_ocr(raiz, contenedor)
+
+    assert resultado.estado == "falla"
+    assert "motor de OCR" in resultado.detalle
+
+
+def test_la_rutina_de_ocr_con_la_licitacion_ya_publicada_dice_que_no_se_pudo_medir(
+    raiz: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def publicada(*_: object) -> None:
+        raise modulo.ArchivoNoAdjuntable("la licitación está publicada y no tiene el archivo")
+
+    monkeypatch.setattr(modulo, "_adjuntar", publicada)
+    contenedor = _con_modelo([], frozenset({"lectura"}))
+
+    resultado = _comprobar_ocr(raiz, contenedor)
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert "no se pudo medir" in resultado.detalle
+    assert "sola sobre una base de datos nueva" in resultado.detalle
+
+
+def test_las_comprobaciones_de_ocr_del_repositorio_tienen_las_del_archivo_de_la_fila() -> None:
+    texto = (RAIZ / "eval" / "comprobaciones-locales.md").read_text(encoding="utf-8")
+    (fila,) = [f for f in leer_filas(texto) if f.id == "S2-04-ocr"]
+    archivo = Path(modulo._ruta_de_ocr(fila.archivo))
+
+    assert archivo.name == "FIJACION DE INDICADORES.pdf"
+    assert len(modulo._comprobaciones_de(archivo.name)) == 9
