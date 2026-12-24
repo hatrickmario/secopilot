@@ -6,7 +6,9 @@ Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) el 26-dic.
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
 Actualizado: 2026-12-24, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: el run sigue con EBI-48 (lote 1), en curso; después, EBI-135. Un ingeniero lanza `make e2e-navegador` para
+Próxima acción: Fabián evalúa y aprueba EBI-48 (#148) con `make ocr`: filas `S2-04-ocr` (sola, sobre una base nueva) y
+`S1-06-extraccion`. EBI-135 espera a que se fusione y a las comprobaciones de tipo `celda` e `identificador` que escribe
+Fabián en `docs/spikes/ocr-comprobaciones.md`. Un ingeniero lanza `make e2e-navegador` para
 EBI-153 y EBI-154.
 
 ## Historias
@@ -29,7 +31,7 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 1 | 10 | EBI-140 · Marcas de agua | `marcas-de-agua` | 5 | merged | [#141](https://github.com/hatrickmario/secopilot/pull/141) | HITL-4 de Fabián (23-dic), sin regresión |
 | 1 | 11 | S2-04c · EBI-155 · Calidad de lectura | `calidad-lectura` | 5 | merged | [#142](https://github.com/hatrickmario/secopilot/pull/142) | HITL-4 de Fabián (23-dic), sin regresión; falta medir `FIJACION DE INDICADORES.pdf` desde S2-04 |
 | 1 | 12 | S2-03 · EBI-47 · DOCX, XLSX y HTML | `leer-docx-xlsx-html` | 8 | merged | [#145](https://github.com/hatrickmario/secopilot/pull/145) | HITL-4 de Fabián (24-dic), sin regresión; formatos 3 de 3 |
-| 1 | 13 | S2-04 · EBI-48 · OCR en segundo plano | `ocr-segundo-plano` | 8 | in-progress | — | HITL-4; `make ocr` y fila `S2-04-ocr` |
+| 1 | 13 | S2-04 · EBI-48 · OCR en segundo plano | `ocr-segundo-plano` | 8 | awaiting-human | [#148](https://github.com/hatrickmario/secopilot/pull/148) | HITL-4 de Fabián: `make ocr`, filas `S2-04-ocr` y `S1-06-extraccion` |
 | 1 | 14 | EBI-135 · Normalizar tablas | `normalizar-tablas` | 8 | todo | — | HITL-4; `make grabar` (agente) |
 | 1 | 15 | S2-05 · EBI-78 · Clasificar documentos | `clasificar-documentos` | 8 | todo | — | HITL-4; `make grabar` (agente); fila `S2-05-clasificacion` |
 | 1 | 16 | S2-06 · EBI-79 · Precedencia y avisos | `precedencia-documentos` | 5 | todo | — | — |
@@ -71,6 +73,8 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 
 - Qué historia lleva el localizador a `Cita` (hallazgo 22): S2-09 o una nueva, porque cambia el contrato.
 
+- Reparto de hilos con OCR (hallazgo 29): reservar hilos para los documentos sin OCR en una historia nueva o aceptarlo.
+
 ## Pendiente para el close
 
 - Corregir `S2-plan.md` §4.2: `publicar` lee `version_cambios` antes de comprobar las condiciones, no después (EBI-141).
@@ -87,6 +91,8 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
   de bloques en `api/documentos.py`.
 - Llevar al design de `descomprimir-zip` las decisiones de sus Desviaciones: entradas cifradas, evidencias sin `.zip` y
   tope previo de registros.
+- Corregir la fila `S2-04-ocr` de `eval/comprobaciones-locales.md`: las comprobaciones de celda e identificador son de
+  EBI-135 (ruta protegida). Añadir el servidor de OCR al diagrama de ADR-008 §2.
 - ADR-009: falta `secopilot.pagina_propuesta` en la lista de atributos (EBI-149).
 
 ## Lecciones del run
