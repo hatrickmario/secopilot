@@ -370,17 +370,17 @@ def test_rol_otro_propuesto_por_el_modelo() -> None:
 @pytest.mark.fr("FR-06")
 @pytest.mark.scenario(f"{CHANGE}:fallo-del-modelo-al-clasificar")
 @pytest.mark.parametrize(
-    "respuesta", [MAL_FORMADA, _clasificacion("SINT-contrato")], ids=["no-es-json", "rol-fuera-del-enumerado"]
+    ("respuesta", "causa"),
+    [(MAL_FORMADA, "modelo:json_invalido"), (_clasificacion("SINT-contrato"), "modelo:esquema_incumplido")],
+    ids=["no-es-json", "rol-fuera-del-enumerado"],
 )
-def test_fallo_del_modelo_al_clasificar(respuesta: str | dict[str, Any]) -> None:
+def test_fallo_del_modelo_al_clasificar(respuesta: str | dict[str, Any], causa: str) -> None:
     montaje = _Montaje([respuesta, respuesta], [_requisito(LINEA)])
     documento_id = montaje.procesar("SINT-anexo.pdf", pliego_sint(1, LINEA))
 
     documento = montaje.documento(documento_id)
 
-    _sin_clasificar(documento)
-    assert documento["causa_fallo"].startswith("modelo:"), documento["causa_fallo"]
-    assert "esquema_incumplido" in documento["causa_fallo"], documento["causa_fallo"]
+    _sin_clasificar(documento, causa)
     _sin_ningun_rol(documento)
     assert len(montaje.enviadas("clasificacion")) == 2, "se reintenta una vez"
     assert montaje.enviadas("extraccion") == []
