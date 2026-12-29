@@ -31,7 +31,7 @@ la de publicar) y `@pytest.mark.scenario`:
 - `clasificar-documentos:quitar-una-correccion`
 - `clasificar-documentos:fijar-el-rol-de-un-documento-sin-clasificar`
 - `clasificar-documentos:corregir-en-una-licitacion-publicada`
-- `publicar-licitacion:publicar-con-un-documento-sin-clasificar` → `fr("FR-01")`
+- `clasificar-documentos:publicar-con-un-documento-sin-clasificar` → `fr("FR-01")`
 
 Unitarias (del dev): `efectivo`, la petición de clasificación (recorte a 6.000 caracteres y solo nombre) y el estado
 derivado con un `fallido` de clasificación y rol del usuario.
