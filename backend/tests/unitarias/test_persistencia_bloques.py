@@ -116,7 +116,15 @@ def test_escribir_resultado_rechaza_un_tipo_desconocido() -> None:
 def test_el_texto_de_extraccion_de_una_fila_de_tabla_va_y_vuelve() -> None:
     documento = uuid4()
     fila = Bloque(
-        uuid4(), documento, 1, 0, TipoBloque.fila_tabla, "a | b", None, "p. 1, tabla 1, fila 1", texto_extraccion="x: a | b"
+        uuid4(),
+        documento,
+        1,
+        0,
+        TipoBloque.fila_tabla,
+        "a | b",
+        None,
+        "p. 1, tabla 1, fila 1",
+        texto_extraccion="x: a | b",
     )
     resultado = ResultadoLectura(
         TipoPropietario.administracion, OWNER_ADMINISTRACION, uuid4(), documento, ResumenLectura(1, ()), (fila,)

@@ -164,9 +164,7 @@ def test_una_fila_de_totales_en_negrita_no_gana_al_encabezado_de_arriba() -> Non
     assert tabla.orientacion == "arriba"
 
 
-@pytest.mark.parametrize(
-    "fila", ["3|cobertura|2,00", "capital|de trabajo|alto"], ids=["con-numeros", "todo-texto"]
-)
+@pytest.mark.parametrize("fila", ["3|cobertura|2,00", "capital|de trabajo|alto"], ids=["con-numeros", "todo-texto"])
 def test_una_continuacion_hereda_el_encabezado(fila: str) -> None:
     previo = ["Item", "Indicador", "Minimo"]
 
@@ -279,5 +277,6 @@ def test_html_hostil_no_multiplica_la_memoria() -> None:
 def test_html_en_el_limite_de_columnas_vale() -> None:
     celdas = tabla_desde_html(f"<table><tr><td colspan={tablas.COLUMNAS_MAX}>a</td></tr></table>")
 
-    assert celdas is not None and len(celdas[0]) == tablas.COLUMNAS_MAX
+    assert celdas is not None
+    assert len(celdas[0]) == tablas.COLUMNAS_MAX
     assert tabla_desde_html(f"<table><tr><td colspan={tablas.COLUMNAS_MAX}>a</td><td>b</td></tr></table>") is None

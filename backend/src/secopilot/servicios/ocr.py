@@ -63,9 +63,7 @@ def _sin_estructura(html: str, celdas: list[list[tablas.Celda]] | None) -> list[
     return [tablas.SEPARADOR_CELDAS.join(c.texto for c in fila) for fila in celdas if any(c.texto for c in fila)]
 
 
-def _bloques(
-    pagina: ocr.PaginaOcr, numero: int, desde: int, encabezado_previo: tuple[str, ...] | None
-) -> _DePagina:
+def _bloques(pagina: ocr.PaginaOcr, numero: int, desde: int, encabezado_previo: tuple[str, ...] | None) -> _DePagina:
     """Los bloques de la página, numerados desde `desde`: el texto y los de cada tabla (`lectores.tablas`).
 
     Van en el orden de lectura del motor; si no lo da para todos, de arriba abajo. La primera tabla puede heredar
@@ -84,9 +82,7 @@ def _bloques(
 
     def anadir(texto: str, tipo: TipoBloque, caja: comun.Caja, sitio: str = "", extraccion: str | None = None) -> None:
         localizador = f"p. {numero}, {sitio}" if sitio else f"p. {numero}"
-        bloques.append(
-            BloqueLeido(texto, tipo, localizador, caja, desde + len(bloques), texto_extraccion=extraccion)
-        )
+        bloques.append(BloqueLeido(texto, tipo, localizador, caja, desde + len(bloques), texto_extraccion=extraccion))
 
     for _, caja, contenido in encontrados:
         if isinstance(contenido, str):

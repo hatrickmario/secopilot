@@ -11,7 +11,7 @@
 - [x] 1.7 Fábricas `tabla_sint` y las tablas HTML de OCR
 - [ ] 1.8 La sesión del run regraba con `make grabar PRUEBA=…` las pruebas afectadas y su cascada (P7), borra las
   huérfanas y comprueba que G1 pasa; G3, en la CI
-- [ ] 1.9 Rutina de la fila `S2-04-ocr`: lee los tipos `celda` e `identificador` de `docs/spikes/ocr-comprobaciones.md`
+- [x] 1.9 Rutina de la fila `S2-04-ocr`: lee los tipos `celda` e `identificador` de `docs/spikes/ocr-comprobaciones.md`
   (los escribe Fabián antes de la ventana HITL-4) y normaliza las tildes
 - [ ] 1.10 PR con `## Evaluación local`: `S1-06-extraccion` frente al 16-dic (propuestas por página, % de citas
   verificadas) y fila `S2-04-ocr`; se informa cuántas páginas cumplen la señal de tabla girada
@@ -66,4 +66,29 @@ Integración (G2) y E2E (G3) del dev: en verde con las grabaciones nuevas. Compr
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- **Encabezado partido sin marcas:** las filas de encabezado se evalúan como bloque antes de probar otra posición, y sin
+  marcas el bloque tiene como mucho dos filas.
+- **Orden de prueba:** las marcas (`<th>` o negrita) en la fila de arriba y en la columna de la izquierda mandan sobre la
+  regla de los números; después, arriba, abajo, izquierda y derecha. Un año (`2025`) cuenta como rótulo salvo que la
+  celda contigua sea otro año.
+- **Continuación:** se prueba arriba y abajo y, sin encabezado y con las mismas columnas, se hereda antes de mirar a la
+  izquierda o a la derecha. Solo la primera tabla de la página siguiente inmediata. No se hereda el encabezado de una
+  tabla transpuesta.
+- **Encabezado a un lado sin marcas:** no se une más de una columna, y no se transpone si la primera fila no tiene ningún
+  número, si la tabla tiene una sola fila o si la columna contigua es toda de números (una lista de nombres y cifras sin
+  encabezado se queda como está).
+- **Bloque `encabezado`:** une sus celdas con ` | `. Los registros transpuestos salen de izquierda a derecha.
+- **Columnas y filas vacías:** desaparecen también de `texto`.
+- **Celdas combinadas en PDF:** solo en horizontal, y repiten su texto en las filas de encabezado, no en las de datos
+  (su literal no se duplica). En HTML se expanden `colspan` y `rowspan` en todas las filas.
+- **Número de fila:** una celda que abarca columnas sin borde se parte por la columna si sus textos quedan a los dos lados
+  con un hueco mayor que la letra y ningún carácter la cruza. La causa real de la página 35 queda sin reproducir.
+- **Celdas sin texto:** no dan par en `texto_extraccion`. Unos pares de más de 2 millones de caracteres en una tabla la
+  dejan sin estructura.
+- **Continuación de OCR a texto nativo:** el texto nativo se lee antes que el OCR, así que una página con texto no
+  hereda el encabezado de una escaneada. Al revés sí.
+- **Índice:** el bloque `encabezado` de una tabla es un fragmento suelto, como cuando era una fila más.
+- **Interfaz:** `TablaNormalizada` añade `registros`, `lineas_encabezado` y `campos` (de qué fila o columna sale cada
+  cosa), y `lectores.pdf.paginas_con_tabla_girada` cuenta las páginas con la señal para la evaluación local.
+- **Comprobaciones locales:** un `identificador` sin «Junto a» (la n.º 14 de S0-05) se sigue contando con las de S0-05.
+- **Contact set:** se actualiza también `docs/adr/ADR-008-backend-api.md`.

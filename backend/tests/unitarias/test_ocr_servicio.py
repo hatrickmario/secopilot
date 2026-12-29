@@ -491,5 +491,6 @@ def test_una_tabla_sin_estructura_marca_la_calidad_de_la_pagina() -> None:
 
     lectura = contenedor.bloques.resumen(documento_id, ambito_id=empresa, owner_id=empresa)
 
-    assert lectura is not None and lectura.calidades == (0.5,)
+    assert lectura is not None
+    assert lectura.calidades == (0.5,)
     assert [b.tipo for b in _bloques(contenedor, documento_id, empresa)] == [TipoBloque.texto, TipoBloque.texto]

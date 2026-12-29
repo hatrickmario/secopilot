@@ -116,9 +116,9 @@ def _por_numeros(lineas: Lineas, unir: bool) -> int:
     if len(lineas) < 2 or not all(_rotula(c, v) for c, v in zip(lineas[0], lineas[1], strict=True)):
         return 0
     segunda = lineas[1]
-    if unir and len(lineas) > 2 and any(c.texto for c in segunda) and not _tiene_numero(segunda):
-        if _tiene_numero(lineas[2]):
-            return 2
+    dos = unir and len(lineas) > 2 and any(c.texto for c in segunda) and not _tiene_numero(segunda)
+    if dos and _tiene_numero(lineas[2]):
+        return 2
     return 1 if _tiene_numero(segunda) else 0
 
 
@@ -141,23 +141,32 @@ def _de_cualquiera(rejilla: Lineas, orientacion: Orientacion) -> int:
         return _por_numeros(lineas, unir=True)
     # Transponer sin marcas: nunca si la primera fila podría ser el encabezado, ni con una sola fila, ni si la columna
     # contigua es toda de números (una lista de nombres y cifras sin encabezado se lee mejor como está).
-    if len(rejilla) < 2 or not _tiene_numero(rejilla[0]) or all(_es_numero(c.texto) for linea in lineas[1:2] for c in linea):
+    if (
+        len(rejilla) < 2
+        or not _tiene_numero(rejilla[0])
+        or all(_es_numero(c.texto) for linea in lineas[1:2] for c in linea)
+    ):
         return 0
     return _por_numeros(lineas, unir=False)
+
+
+_BORDES_DE_INICIO: tuple[Orientacion, ...] = ("arriba", "izquierda")
+_BORDES_DE_FILA: tuple[Orientacion, ...] = ("arriba", "abajo")
+_BORDES_DE_COLUMNA: tuple[Orientacion, ...] = ("izquierda", "derecha")
 
 
 def _encabezado(rejilla: Lineas, hereda: bool) -> tuple[Orientacion, int]:
     """Dónde está el encabezado y cuántas líneas ocupa; con 0, o se hereda (`arriba`) o no hay."""
     if not hereda:  # las marcas en los bordes donde empieza la lectura mandan sobre los números
-        for orientacion in ("arriba", "izquierda"):
+        for orientacion in _BORDES_DE_INICIO:
             if k := _de_marcas(rejilla, orientacion):
                 return orientacion, k
-    for orientacion in ("arriba", "abajo"):
+    for orientacion in _BORDES_DE_FILA:
         if k := _de_cualquiera(rejilla, orientacion):
             return orientacion, k
     if hereda:
         return "arriba", 0
-    for orientacion in ("izquierda", "derecha"):
+    for orientacion in _BORDES_DE_COLUMNA:
         if k := _de_cualquiera(rejilla, orientacion):
             return orientacion, k
     return "sin_encabezado", 0
@@ -235,9 +244,7 @@ def bloques_de_tabla(tabla: TablaNormalizada, numero: int) -> list[BloqueDeTabla
     for posicion, fila in enumerate(tabla.filas):
         extraccion = pares(tabla.encabezados, fila) if tabla.encabezados else None
         sitio = f"tabla {numero}, fila {posicion + 1}"
-        bloques.append(
-            BloqueDeTabla(SEPARADOR_CELDAS.join(fila), TipoBloque.fila_tabla, extraccion, sitio, posicion)
-        )
+        bloques.append(BloqueDeTabla(SEPARADOR_CELDAS.join(fila), TipoBloque.fila_tabla, extraccion, sitio, posicion))
     return bloques
 
 

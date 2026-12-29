@@ -26,8 +26,8 @@ import base64
 import json
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from itertools import accumulate
 from io import BytesIO
+from itertools import accumulate
 from math import cos, radians, sin
 from textwrap import wrap
 

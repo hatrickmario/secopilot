@@ -965,7 +965,10 @@ def test_un_encabezado_combinado_se_repite_solo_en_las_filas_de_encabezado() -> 
     (pagina,) = leer_pdf(_pdf(dibujar)).unidades
 
     assert [(b.tipo, b.texto) for b in pagina.bloques] == [
-        ("encabezado", "SINT Nombre | SINT Rango de valores permitidos SINT min | SINT Rango de valores permitidos SINT max"),
+        (
+            "encabezado",
+            "SINT Nombre | SINT Rango de valores permitidos SINT min | SINT Rango de valores permitidos SINT max",
+        ),
         ("fila_tabla", "SINT liquidez | 1 | 2"),
         ("fila_tabla", " | SINT nota que ocupa las dos columnas de la derecha | "),
     ]
