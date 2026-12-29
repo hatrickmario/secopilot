@@ -17,11 +17,16 @@ cambian.
 
 `texto_ocr` y `tablas_ocr` (por número de página) son el texto y la tabla en HTML que devolverá `MotorOcrDeterminista`
 para esa página: van en los metadatos `Keywords` del PDF, como `SINT-OCR:` y el JSON en base64.
+
+`tabla_sint` (EBI-135) dibuja una tabla con bordes por variante; `TABLA_INDICADORES_HTML` y `TABLA_SIN_ESTRUCTURA_HTML`
+son tablas para `tablas_ocr`. El contenido de cada una está en `aceptacion/test_normalizar_tablas.py`.
 """
 
 import base64
 import json
 from collections.abc import Mapping, Sequence
+from enum import StrEnum
+from itertools import accumulate
 from io import BytesIO
 from math import cos, radians, sin
 from textwrap import wrap
@@ -257,3 +262,170 @@ def certificado_experiencia_sint_a() -> bytes:
         f"SINT-A certificado de experiencia\nContrato SINT-C-001\n{OBJETO_CONTRATO_SINT_C_001}",
         paginas_sin_texto=[2],
     )
+
+
+class VarianteTabla(StrEnum):
+    """Las tablas sintéticas de `normalizar-tablas`."""
+
+    encabezado_arriba = "encabezado_arriba"
+    columnas_vacias = "columnas_vacias"
+    encabezado_partido = "encabezado_partido"
+    encabezado_abajo = "encabezado_abajo"
+    encabezado_izquierda = "encabezado_izquierda"
+    encabezado_derecha = "encabezado_derecha"
+    continuacion = "continuacion"
+    numero_de_fila = "numero_de_fila"
+    girada_sin_rotate = "girada_sin_rotate"
+    celdas_verticales = "celdas_verticales"
+
+
+_INDICADORES = (
+    ("SINT Indicador", "SINT Formula", "SINT Minimo"),
+    ("SINT liquidez", "SINT activo sobre pasivo", "1,50"),
+    ("SINT endeudamiento", "SINT pasivo sobre activo", "0,70"),
+    ("SINT cobertura", "SINT utilidad sobre intereses", "2,00"),
+)
+# Las filas de cada página de cada variante.
+_TABLAS: dict[VarianteTabla, tuple[tuple[tuple[str, ...], ...], ...]] = {
+    VarianteTabla.encabezado_arriba: (_INDICADORES,),
+    VarianteTabla.girada_sin_rotate: (_INDICADORES,),
+    VarianteTabla.columnas_vacias: (
+        (
+            ("SINT Documento", "", "SINT Responsable"),
+            ("SINT acta", "", "SINT gerente"),
+            ("SINT poliza", "", "SINT contador"),
+        ),
+    ),
+    VarianteTabla.encabezado_partido: (
+        (
+            ("SINT Nombre", "SINT Valor", "SINT Puntaje"),
+            ("SINT del indicador", "SINT minimo", "SINT maximo"),
+            ("SINT liquidez", "1,50", "10"),
+            ("SINT endeudamiento", "0,70", "20"),
+        ),
+    ),
+    VarianteTabla.encabezado_abajo: (
+        (("SINT liquidez", "1,50"), ("SINT endeudamiento", "0,70"), ("SINT Indicador", "SINT Minimo")),
+    ),
+    VarianteTabla.encabezado_izquierda: (
+        (
+            ("SINT Minimo", "1,50", "0,70"),
+            ("SINT Indicador", "SINT liquidez", "SINT endeudamiento"),
+            ("SINT Puntaje", "10", "20"),
+        ),
+    ),
+    VarianteTabla.encabezado_derecha: (
+        (
+            ("1,50", "0,70", "SINT Minimo"),
+            ("SINT liquidez", "SINT endeudamiento", "SINT Indicador"),
+            ("10", "20", "SINT Puntaje"),
+        ),
+    ),
+    VarianteTabla.continuacion: (
+        (
+            ("SINT Item", "SINT Indicador", "SINT Minimo"),
+            ("1", "SINT liquidez", "1,50"),
+            ("2", "SINT endeudamiento", "0,70"),
+        ),
+        (("3", "SINT cobertura", "2,00"), ("4", "SINT capital", "3,00")),
+    ),
+    VarianteTabla.numero_de_fila: (
+        (
+            ("SINT N", "SINT Requisito", "SINT Soporte"),
+            ("1", "SINT garantia de seriedad", "SINT poliza"),
+            ("2", "SINT registro mercantil", "SINT certificado"),
+        ),
+    ),
+    VarianteTabla.celdas_verticales: (
+        (
+            ("SINT riesgo", "SINT causa", "SINT efecto"),
+            ("SINT demora", "SINT lluvia", "SINT sobrecosto"),
+            ("SINT paro", "SINT huelga", "SINT retraso"),
+        ),
+    ),
+}
+# Las variantes cuyo encabezado va en negrita.
+_EN_NEGRITA = frozenset({VarianteTabla.encabezado_arriba, VarianteTabla.columnas_vacias, VarianteTabla.continuacion})
+
+
+def _tabla_con_bordes(
+    lienzo: Canvas, variante: VarianteTabla, filas: Sequence[Sequence[str]], pagina: int, arriba: float
+) -> None:
+    """Una línea de texto y, debajo, la tabla desde `arriba` (coordenada `y` del lienzo)."""
+    verticales = variante is VarianteTabla.celdas_verticales
+    numerada = variante is VarianteTabla.numero_de_fila
+    anchos = [60.0] * 3 if verticales else [60.0, 170.0, 130.0] if numerada else [160.0] * len(filas[0])
+    alto = 130.0 if verticales else float(ALTO_FILA)
+    equis = list(accumulate(anchos, initial=72.0))
+    lienzo.setFont("Helvetica", 10)
+    lienzo.drawString(72, arriba + 30, f"{PREFIJO}anexo de prueba, hoja {pagina}")
+    for i in range(len(filas) + 1):
+        lienzo.line(equis[0], arriba - i * alto, equis[-1], arriba - i * alto)
+    for j, x in enumerate(equis):
+        # En `numero_de_fila` la línea entre el número y el requisito solo está en la fila de encabezado.
+        lienzo.line(x, arriba, x, arriba - (alto if numerada and j == 1 else alto * len(filas)))
+    for i, fila in enumerate(filas):
+        negrita = i == 0 and pagina == 1 and variante in _EN_NEGRITA
+        lienzo.setFont("Helvetica-Bold" if negrita else "Helvetica", 10)
+        for j, texto in enumerate(fila):
+            if not verticales:
+                lienzo.drawString(equis[j] + 6, arriba - i * alto - 16, texto)
+                continue
+            lienzo.saveState()
+            lienzo.translate(equis[j] + 34, arriba - (i + 1) * alto + 10)
+            lienzo.rotate(90)
+            lienzo.drawString(0, 0, texto)
+            lienzo.restoreState()
+
+
+def tabla_sint(variante: VarianteTabla) -> bytes:
+    """El PDF de la variante: una tabla con bordes por página. `girada_sin_rotate` gira todo, sin `/Rotate`."""
+    variante = VarianteTabla(variante)
+    salida = BytesIO()
+    lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0)
+    lienzo.setTitle(f"{PREFIJO}tabla")
+    ancho, alto = LETTER
+    for pagina, filas in enumerate(_TABLAS[variante], start=1):
+        if variante is VarianteTabla.girada_sin_rotate:
+            lienzo.translate(ancho, 0)
+            lienzo.rotate(90)  # el lienzo queda apaisado: `ancho` de alto
+            _tabla_con_bordes(lienzo, variante, filas, pagina, ancho - TOPE_TABLA)
+        else:
+            _tabla_con_bordes(lienzo, variante, filas, pagina, alto - TOPE_TABLA)
+        lienzo.showPage()
+    lienzo.save()
+    return salida.getvalue()
+
+
+def _tabla_html(filas: Sequence[Sequence[str]], etiqueta: str = "td") -> str:
+    return "".join("<tr>" + "".join(f"<{etiqueta}>{c}</{etiqueta}>" for c in fila) + "</tr>" for fila in filas)
+
+
+_ENCABEZADO_OCR = ("Proceso", "Indicador", "Formula", "Minimo", "Maximo", "Unidad", "Puntaje", "Observacion")
+_FILAS_OCR = (
+    ("MC-032", "liquidez", "activo sobre pasivo", "1,50", "3,00", "veces", "10", "cumple"),
+    ("MC-033", "endeudamiento", "pasivo sobre activo", "0,10", "0,70", "pct", "20", "revisar"),
+    ("MC-034", "cobertura", "utilidad neta", "2,00", "5,00", "veces", "30", "pendiente"),
+)
+
+
+def _sint(celda: str) -> str:
+    """Las palabras llevan el prefijo; las cifras, no."""
+    if celda[0].isdigit():
+        return celda
+    return f"SINT-{celda}" if celda.startswith("MC-") else f"SINT {celda}"
+
+
+TABLA_INDICADORES_HTML = (
+    "<table>"
+    + _tabla_html([[_sint(c) for c in _ENCABEZADO_OCR]], "th")
+    + _tabla_html([[_sint(c) for c in fila] for fila in _FILAS_OCR])
+    + "</table>"
+)
+TABLA_SIN_ESTRUCTURA_HTML = (
+    "<table>"
+    + _tabla_html(
+        [[f"SINT-{fila}{n}" for n in range(1, celdas + 1)] for fila, celdas in zip("abcd", (4, 4, 1, 7), strict=True)]
+    )
+    + "</table>"
+)

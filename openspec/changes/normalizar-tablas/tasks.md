@@ -8,7 +8,7 @@
   `backend/openapi.json`
 - [ ] 1.5 `tabla_sin_estructura` a la calidad de la página (S2-04c)
 - [ ] 1.6 La petición de extracción usa `texto_extraccion`; el prompt y su versión no cambian (P24)
-- [ ] 1.7 Fábricas `tabla_sint` y las tablas HTML de OCR
+- [x] 1.7 Fábricas `tabla_sint` y las tablas HTML de OCR
 - [ ] 1.8 La sesión del run regraba con `make grabar PRUEBA=…` las pruebas afectadas y su cascada (P7), borra las
   huérfanas y comprueba que G1 pasa; G3, en la CI
 - [ ] 1.9 Rutina de la fila `S2-04-ocr`: lee los tipos `celda` e `identificador` de `docs/spikes/ocr-comprobaciones.md`
