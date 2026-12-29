@@ -119,7 +119,7 @@ def test_drenar_acepta_limitar_las_etapas() -> None:
 
 
 def test_al_cerrar_hecho_encola_la_siguiente_etapa_registrada_y_se_ejecuta() -> None:
-    contenedor = Contenedor.en_memoria()
+    contenedor = Contenedor.en_memoria(etapas={"lectura", "extraccion"})
     orden: list[str] = []
     registrar_etapa(contenedor.etapas, "lectura", lambda contexto, trabajo: orden.append(trabajo.etapa.value))
     registrar_etapa(contenedor.etapas, "extraccion", lambda contexto, trabajo: orden.append(trabajo.etapa.value))
@@ -131,7 +131,7 @@ def test_al_cerrar_hecho_encola_la_siguiente_etapa_registrada_y_se_ejecuta() -> 
 
 
 def test_el_trabajo_encadenado_no_hereda_la_version_del_prompt_de_la_etapa_anterior() -> None:
-    contenedor = Contenedor.en_memoria()
+    contenedor = Contenedor.en_memoria(etapas={"lectura", "extraccion"})
     registrar_etapa(contenedor.etapas, "lectura", lambda contexto, trabajo: None)
     registrar_etapa(contenedor.etapas, "extraccion", lambda contexto, trabajo: None)
     cola.encolar(

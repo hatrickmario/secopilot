@@ -17,6 +17,7 @@ from secopilot.contrato.huellas import huella_archivo, huella_prompts
 from secopilot.contrato.sesion import Cuenta
 from secopilot.dominio.cuentas import Perfil
 from secopilot.dominio.trabajos import Etapa
+from secopilot.ia.clasificacion import VERSION_PROMPT as VERSION_CLASIFICACION
 from secopilot.ia.embebedor import Embebedor, EmbebedorBgeM3, EmbebedorDeterminista
 from secopilot.ia.extraccion import VERSION_PROMPT as VERSION_EXTRACCION
 from secopilot.ia.modelo import ClienteModelo, ClienteSimulado, ClienteValidado, crear_cliente_modelo
@@ -38,6 +39,7 @@ from secopilot.persistencia.postulaciones import PostulacionRepositorio
 from secopilot.persistencia.requisitos import RequisitoRepositorio
 from secopilot.persistencia.secop import ClienteSecop, ClienteSecopReal, ClienteSecopReproductor
 from secopilot.persistencia.trabajos import AlmacenTrabajosSql
+from secopilot.servicios.clasificacion import etapa_clasificacion
 from secopilot.servicios.etapas import RegistroEtapas
 from secopilot.servicios.extraccion import etapa_extraccion
 from secopilot.servicios.indexacion import etapa_indexacion
@@ -153,6 +155,9 @@ class Contenedor:
         self.trabajos = almacen_trabajos
         self.etapas = RegistroEtapas(etapas)
         self.etapas.registrar(Etapa.lectura, etapa_lectura)  # la de S1-05; una prueba puede sustituirla
+        self.etapas.registrar(
+            Etapa.clasificacion, etapa_clasificacion, version_prompt=VERSION_CLASIFICACION
+        )  # solo en el ámbito `licitacion`
         self.etapas.registrar(Etapa.extraccion, etapa_extraccion, version_prompt=VERSION_EXTRACCION)
         self.etapas.registrar(Etapa.validacion, etapa_validacion, version_prompt=VERSION_VALIDACION)
         self.etapas.registrar(
@@ -175,6 +180,10 @@ class Contenedor:
                 almacen_trabajos.documentos_empresa = self.documentos_empresa
             if isinstance(self.documentos, DocumentoRepositorioMemoria):
                 almacen_trabajos.requisitos.documentos = self.documentos
+        if isinstance(licitaciones, LicitacionRepositorioMemoria) and isinstance(
+            self.documentos, DocumentoRepositorioMemoria
+        ):  # `corregir` exige el borrador, como la transacción real
+            self.documentos.licitaciones = licitaciones
         self.bloques: RepositorioBloques = self._bloques_de(almacen_trabajos, bloques)
         # Con la cola en memoria, los requisitos son los suyos: `cerrar` escribe en ellos.
         self.requisitos: RepositorioRequisitos = (

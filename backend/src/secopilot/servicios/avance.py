@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -14,6 +15,7 @@ from secopilot.dominio.trabajos import (
     Etapa,
     TipoPropietario,
     Trabajo,
+    causa_fallo_documento,
     estado_documento,
 )
 from secopilot.servicios.contenedor import Contenedor
@@ -53,7 +55,7 @@ def _contar(trabajos: list[Trabajo], etapa: Etapa) -> EtapaAvance:
     )
 
 
-def _documentos(trabajos: list[Trabajo], ambito: Ambito) -> list[DocumentoAvance]:
+def _documentos(trabajos: list[Trabajo], ambito: Ambito, con_rol_fijado: Collection[UUID]) -> list[DocumentoAvance]:
     if ambito is Ambito.postulacion:
         return []
     por_documento: dict[UUID, list[Trabajo]] = {}
@@ -62,21 +64,20 @@ def _documentos(trabajos: list[Trabajo], ambito: Ambito) -> list[DocumentoAvance
             por_documento.setdefault(trabajo.unidad_id, []).append(trabajo)
     documentos = []
     for documento_id, propios in por_documento.items():
-        fallido = next(
-            (t for e in ETAPAS_DE_DOCUMENTO for t in propios if t.etapa is e and t.estado is EstadoTrabajo.fallido),
-            None,
-        )
+        rol_fijado = documento_id in con_rol_fijado
         documentos.append(
             DocumentoAvance(
                 documento_id=documento_id,
-                estado=estado_documento(propios),
-                causa=fallido.causa_fallo if fallido else None,
+                estado=estado_documento(propios, rol_fijado=rol_fijado),
+                causa=causa_fallo_documento(propios, rol_fijado=rol_fijado),
             )
         )
     return sorted(documentos, key=lambda d: str(d.documento_id))
 
 
-def construir_avance(ambito: Ambito, ambito_id: UUID, trabajos: list[Trabajo]) -> Avance:
+def construir_avance(
+    ambito: Ambito, ambito_id: UUID, trabajos: list[Trabajo], con_rol_fijado: Collection[UUID] = ()
+) -> Avance:
     """Avance agregado de los trabajos de un ámbito (no vacío)."""
     etapas = [_contar(trabajos, etapa) for etapa in Etapa if any(t.etapa is etapa for t in trabajos)]
     en_curso = next((e.etapa for e in etapas if e.pendiente + e.en_curso > 0), None)
@@ -87,7 +88,7 @@ def construir_avance(ambito: Ambito, ambito_id: UUID, trabajos: list[Trabajo]) -
         actualizado_en=max(t.actualizado_en for t in trabajos),
         etapa_en_curso=en_curso,
         etapas=etapas,
-        documentos=_documentos(trabajos, ambito),
+        documentos=_documentos(trabajos, ambito, con_rol_fijado),
     )
 
 
@@ -104,10 +105,16 @@ def _coincide(si_no_coincide: str | None, etag: str) -> bool:
     return etag in candidatos or "*" in candidatos
 
 
-def _resultado(ambito: Ambito, ambito_id: UUID, trabajos: list[Trabajo], si_no_coincide: str | None) -> ResultadoAvance:
+def _resultado(
+    ambito: Ambito,
+    ambito_id: UUID,
+    trabajos: list[Trabajo],
+    si_no_coincide: str | None,
+    con_rol_fijado: Collection[UUID] = (),
+) -> ResultadoAvance:
     if not trabajos:
         raise AmbitoNoEncontrado(f"{ambito.value}:{ambito_id}")
-    avance = construir_avance(ambito, ambito_id, trabajos)
+    avance = construir_avance(ambito, ambito_id, trabajos, con_rol_fijado)
     etag = calcular_etag(avance)
     if _coincide(si_no_coincide, etag):
         return ResultadoAvance(avance=None, etag=etag, no_modificado=True)
@@ -130,7 +137,11 @@ def obtener_avance_de(
     trabajos = contenedor.trabajos.listar_ambito(
         ambito, ambito_id, tipo_propietario=tipo_propietario, owner_id=owner_id
     )
-    return _resultado(ambito, ambito_id, trabajos, si_no_coincide)
+    con_rol_fijado: set[UUID] = set()
+    if ambito is Ambito.licitacion:
+        documentos = contenedor.documentos.listar(ambito_id, owner_id=owner_id)
+        con_rol_fijado = {d.id for d in documentos if d.clasificacion.rol_usuario is not None}
+    return _resultado(ambito, ambito_id, trabajos, si_no_coincide, con_rol_fijado)
 
 
 def obtener_avance(

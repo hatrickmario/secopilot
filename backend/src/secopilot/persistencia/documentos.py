@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Computed,
     ForeignKey,
@@ -20,6 +21,7 @@ from sqlalchemy import (
     Uuid,
     delete,
     select,
+    update,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
@@ -28,17 +30,26 @@ from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.documentos import (
     LONGITUD_RUTA,
     Causa,
+    Clasificacion,
+    CorreccionClasificacion,
     Documento,
     DocumentoEmpresa,
     DocumentoExistente,
     Formato,
     RechazadoZip,
+    ResultadoClasificacion,
+    RolDocumento,
     TipoContenido,
+    VersionDocumento,
+    Vigencia,
+    corregir_clasificacion,
 )
-from secopilot.dominio.licitaciones import en_utc
+from secopilot.dominio.licitaciones import EstadoLicitacion, LicitacionPublicada, en_utc
+from secopilot.dominio.requisitos import CategoriaRequisito
 from secopilot.dominio.trabajos import TipoPropietario
 from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.persistencia.base import HORA, Base
+from secopilot.persistencia.licitaciones import bloquear_licitacion, subir_version_cambios
 
 HUELLA_UNICA = "uq_documentos_ambito_huella"
 DUPLICADO_MARIADB = 1062
@@ -79,6 +90,14 @@ class DocumentoFila(Base):
     origen_zip_id: Mapped[UUID | None] = mapped_column(Uuid(native_uuid=True))
     ruta_interna: Mapped[str | None] = mapped_column(String(LONGITUD_RUTA))
     formato: Mapped[str] = mapped_column(String(10), server_default=Formato.pdf.value)
+    # Clasificación (FR-06): nulas en los documentos del repositorio y antes de clasificar.
+    rol_sistema: Mapped[str | None] = mapped_column(String(20))
+    rol_usuario: Mapped[str | None] = mapped_column(String(20))
+    version_sistema: Mapped[str | None] = mapped_column(String(20))
+    version_usuario: Mapped[str | None] = mapped_column(String(20))
+    categorias_sistema: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
+    categorias_usuario: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
+    vigencia_usuario: Mapped[str | None] = mapped_column(String(20))
 
 
 class RechazoZipFila(Base):
@@ -101,6 +120,58 @@ class RechazoZipFila(Base):
     existente_id: Mapped[UUID | None] = mapped_column(Uuid(native_uuid=True))
 
 
+def _categorias(valores: list[str] | None) -> tuple[CategoriaRequisito, ...] | None:
+    return None if valores is None else tuple(CategoriaRequisito(v) for v in valores)
+
+
+def a_clasificacion(fila: DocumentoFila) -> Clasificacion:
+    return Clasificacion(
+        rol_sistema=RolDocumento(fila.rol_sistema) if fila.rol_sistema else None,
+        rol_usuario=RolDocumento(fila.rol_usuario) if fila.rol_usuario else None,
+        version_sistema=VersionDocumento(fila.version_sistema) if fila.version_sistema else None,
+        version_usuario=VersionDocumento(fila.version_usuario) if fila.version_usuario else None,
+        categorias_sistema=_categorias(fila.categorias_sistema),
+        categorias_usuario=_categorias(fila.categorias_usuario),
+        vigencia_usuario=Vigencia(fila.vigencia_usuario) if fila.vigencia_usuario else None,
+    )
+
+
+def _columnas_de_clasificacion(clasificacion: Clasificacion) -> dict[str, Any]:
+    def lista(valores: tuple[CategoriaRequisito, ...] | None) -> list[str] | None:
+        return None if valores is None else [v.value for v in valores]
+
+    return {
+        "rol_sistema": clasificacion.rol_sistema,
+        "rol_usuario": clasificacion.rol_usuario,
+        "version_sistema": clasificacion.version_sistema,
+        "version_usuario": clasificacion.version_usuario,
+        "categorias_sistema": lista(clasificacion.categorias_sistema),
+        "categorias_usuario": lista(clasificacion.categorias_usuario),
+        "vigencia_usuario": clasificacion.vigencia_usuario,
+    }
+
+
+def escribir_clasificacion(sesion: Session, resultado: ResultadoClasificacion) -> None:
+    """Escribe los valores del sistema en la transacción de `sesion`; los del usuario no se tocan."""
+    sesion.execute(
+        update(DocumentoFila)
+        .where(DocumentoFila.id == resultado.documento_id, DocumentoFila.owner_id == resultado.owner_id)
+        .values(
+            rol_sistema=resultado.rol.value,
+            version_sistema=resultado.version.value if resultado.version else None,
+            categorias_sistema=[c.value for c in resultado.categorias],
+        )
+    )
+
+
+def con_rol_del_usuario(sesion: Session, documento_id: UUID, *, owner_id: UUID) -> bool:
+    """El documento tiene rol del usuario; su fila queda bloqueada hasta el commit."""
+    consulta = select(DocumentoFila.rol_usuario).where(
+        DocumentoFila.id == documento_id, DocumentoFila.owner_id == owner_id
+    )
+    return sesion.execute(consulta.with_for_update()).scalar_one_or_none() is not None
+
+
 def a_documento(fila: DocumentoFila) -> Documento:
     assert fila.licitacion_id is not None  # noqa: S101 - las consultas de licitación filtran por `licitacion_id`
     return Documento(
@@ -114,6 +185,7 @@ def a_documento(fila: DocumentoFila) -> Documento:
         origen_zip_id=fila.origen_zip_id,
         ruta_interna=fila.ruta_interna,
         formato=Formato(fila.formato),
+        clasificacion=a_clasificacion(fila),
     )
 
 
@@ -132,6 +204,7 @@ def a_fila(documento: Documento, owner_id: OwnerId) -> DocumentoFila:
         origen_zip_id=documento.origen_zip_id,
         ruta_interna=documento.ruta_interna,
         formato=documento.formato.value,
+        **_columnas_de_clasificacion(documento.clasificacion),
     )
 
 
@@ -242,6 +315,31 @@ class DocumentoRepositorio:
                     DocumentoFila.owner_id == owner_id,
                 )
             )
+
+    def corregir(
+        self, documento_id: UUID, cambios: CorreccionClasificacion, *, licitacion_id: UUID, owner_id: OwnerId
+    ) -> None:
+        """Escribe los valores del usuario de `cambios`; `LicitacionPublicada` si no es un borrador.
+
+        La licitación se bloquea primero y el cambio anotado en `version_cambios` entra en el mismo commit.
+        """
+        with self._fabrica.begin() as sesion:
+            if bloquear_licitacion(sesion, licitacion_id, owner_id=owner_id) is not EstadoLicitacion.borrador:
+                raise LicitacionPublicada(licitacion_id)
+            fila = sesion.execute(
+                select(DocumentoFila)
+                .where(
+                    DocumentoFila.id == documento_id,
+                    DocumentoFila.licitacion_id == licitacion_id,
+                    DocumentoFila.owner_id == owner_id,
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            if fila is not None:
+                corregida = corregir_clasificacion(a_clasificacion(fila), cambios)
+                for columna, valor in _columnas_de_clasificacion(corregida).items():
+                    setattr(fila, columna, valor)
+            subir_version_cambios(sesion, licitacion_id)
 
     def obtener_por_huella(self, licitacion_id: UUID, huella_sha256: str, *, owner_id: OwnerId) -> Documento | None:
         """El documento de esa licitación y ese propietario con esa huella, o `None` (sin listar los demás)."""

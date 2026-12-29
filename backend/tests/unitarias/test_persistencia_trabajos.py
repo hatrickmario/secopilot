@@ -2,6 +2,7 @@
 
 import inspect
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -333,3 +334,28 @@ def test_cerrar_deja_subir_lo_que_no_se_arregla_repitiendo(codigo: int, transacc
         almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.pendiente)
 
     assert fabrica.transacciones == transacciones
+
+
+@pytest.mark.parametrize(("rol", "encolados"), [(None, 0), ("pliego", 1)])
+def test_la_extraccion_de_una_clasificacion_fallida_solo_se_encola_con_rol_del_usuario(
+    rol: str | None, encolados: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _SesionUpdate(_Sesion):
+        def execute(self, consulta: Any) -> Any:
+            self.consultas.append(consulta)
+            return SimpleNamespace(rowcount=1, scalar_one_or_none=lambda: rol, scalars=lambda: iter(()))
+
+        def get_one(self, *_: Any) -> Any:
+            return SimpleNamespace(etapa="clasificacion")
+
+    insertados: list[Any] = []
+    monkeypatch.setattr(modulo, "insertar_trabajo", lambda sesion, nuevo, ahora: insertados.append(nuevo))
+    monkeypatch.setattr(modulo.AlmacenTrabajosSql, "_licitacion_de_requisitos", lambda self, _: None)
+    almacen = modulo.AlmacenTrabajosSql(_Fabrica(_SesionUpdate()), lambda: datetime(2026, 12, 29, tzinfo=UTC))  # type: ignore[arg-type]
+    siguiente = NuevoTrabajo(
+        TipoPropietario.administracion, uuid4(), Ambito.licitacion, uuid4(), Etapa.extraccion, uuid4()
+    )
+
+    almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.fallido, "modelo:api", [siguiente])
+
+    assert len(insertados) == encolados

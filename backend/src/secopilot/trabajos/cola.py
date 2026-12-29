@@ -95,6 +95,9 @@ def cerrar(
     Tras expandir un ZIP se encola la `lectura` de cada uno de sus archivos, y nada más para el ZIP. Lo que se subió
     y no quedó escrito (licitación publicada, ZIP retirado, duplicado o cierre fallido) se borra.
 
+    Si la `clasificacion` falla, se propone además la `extraccion`: el almacén la encola solo si el usuario ya fijó el
+    rol del documento.
+
     Tras `extraccion` la unidad cambia: se encola una `validacion` por requisito extraído.
 
     El resultado, el estado y la etapa siguiente van en la misma transacción que comprueba el token (ADR-008 §3.7).
@@ -102,7 +105,7 @@ def cerrar(
     está publicada (EBI-141): deja el evento `secopilot.escritura_descartada`.
     """
     assert trabajo.token_reclamo is not None  # noqa: S101 - un trabajo reclamado siempre lo trae
-    siguientes: list[NuevoTrabajo] = []
+    unidades: list[tuple[Etapa, UUID]] = []
     if estado is EstadoTrabajo.hecho:
         if isinstance(resultado, ResultadoExpansion):  # el ZIP no encadena: se lee cada uno de sus archivos
             unidades = [(Etapa.lectura, hijo.documento.id) for hijo in resultado.hijos]
@@ -111,20 +114,24 @@ def cerrar(
             unidades = [(siguiente, trabajo.unidad_id)] if siguiente is not None else []
         if isinstance(resultado, ResultadoExtraccion) and Etapa.validacion in contenedor.etapas.activas():
             unidades += [(Etapa.validacion, requisito.id) for requisito in resultado.requisitos]
-        for etapa, unidad_id in unidades:
-            siguientes.append(
-                NuevoTrabajo(
-                    tipo_propietario=trabajo.tipo_propietario,
-                    owner_id=trabajo.owner_id,
-                    ambito=trabajo.ambito,
-                    ambito_id=trabajo.ambito_id,
-                    etapa=etapa,
-                    unidad_id=unidad_id,
-                    version_prompt=contenedor.etapas.version_prompt(etapa),  # la de su etapa, no la del anterior
-                    version_ambito=trabajo.version_ambito,
-                    traceparent=trabajo.traceparent,
-                )
-            )
+    elif (estado, trabajo.etapa) == (EstadoTrabajo.fallido, Etapa.clasificacion) and (
+        Etapa.extraccion in contenedor.etapas.activas()
+    ):
+        unidades = [(Etapa.extraccion, trabajo.unidad_id)]
+    siguientes = [
+        NuevoTrabajo(
+            tipo_propietario=trabajo.tipo_propietario,
+            owner_id=trabajo.owner_id,
+            ambito=trabajo.ambito,
+            ambito_id=trabajo.ambito_id,
+            etapa=etapa,
+            unidad_id=unidad_id,
+            version_prompt=contenedor.etapas.version_prompt(etapa),  # la de su etapa, no la del anterior
+            version_ambito=trabajo.version_ambito,
+            traceparent=trabajo.traceparent,
+        )
+        for etapa, unidad_id in unidades
+    ]
     try:
         cierre = contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, estado, causa, siguientes, resultado)
     finally:

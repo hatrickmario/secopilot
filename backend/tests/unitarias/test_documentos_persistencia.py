@@ -1,5 +1,6 @@
 """Lo que de la tabla `documentos` y del almacén S3 se comprueba sin servicios (G1). El contrato real es G2."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -11,11 +12,27 @@ from sqlalchemy.exc import IntegrityError
 
 from secopilot.config import Config
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
-from secopilot.dominio.documentos import Documento, DocumentoEmpresa, DocumentoExistente
+from secopilot.dominio.documentos import (
+    Clasificacion,
+    Documento,
+    DocumentoEmpresa,
+    DocumentoExistente,
+    ResultadoClasificacion,
+    RolDocumento,
+    VersionDocumento,
+    Vigencia,
+)
+from secopilot.dominio.licitaciones import LicitacionPublicada
+from secopilot.dominio.requisitos import CategoriaRequisito
+from secopilot.dominio.trabajos import TipoPropietario
 from secopilot.persistencia.documentos import (
     DocumentoEmpresaRepositorio,
     DocumentoRepositorio,
+    a_documento,
+    a_fila,
     a_fila_empresa,
+    con_rol_del_usuario,
+    escribir_clasificacion,
 )
 
 
@@ -186,3 +203,114 @@ def test_la_clave_secreta_de_s3_es_un_secreto_y_no_sale_en_la_representacion() -
     assert config.s3_clave_secreta.get_secret_value() == valor
     assert valor not in repr(config)
     assert valor not in str(config)
+
+
+class _Fila:
+    def __init__(self, valor: Any) -> None:
+        self.valor = valor
+
+    def scalar_one_or_none(self) -> Any:
+        return self.valor
+
+
+class _SesionEnOrden:
+    """Devuelve en orden lo que se le da y guarda las consultas."""
+
+    def __init__(self, *valores: Any) -> None:
+        self.valores = list(valores)
+        self.consultas: list[Any] = []
+
+    def execute(self, consulta: Any) -> _Fila:
+        self.consultas.append(consulta)
+        return _Fila(self.valores.pop(0) if self.valores else None)
+
+
+def _sql_de(consulta: Any) -> str:
+    return str(consulta.compile(dialect=MariaDBDialect()))
+
+
+def _corregir(sesion: _SesionEnOrden) -> None:
+    repositorio = DocumentoRepositorio(_Fabrica(sesion))  # type: ignore[arg-type]
+    sesion.error = None  # type: ignore[attr-defined]
+    repositorio.corregir(uuid4(), {"rol": RolDocumento.pliego}, licitacion_id=uuid4(), owner_id=OWNER_ADMINISTRACION)
+
+
+def test_corregir_bloquea_la_licitacion_antes_que_el_documento_y_anota_el_cambio() -> None:
+    fila = a_fila(_documento(uuid4()), OWNER_ADMINISTRACION)
+    fila.categorias_sistema = ["tecnica"]
+    sesion = _SesionEnOrden("borrador", fila)
+
+    _corregir(sesion)
+
+    licitacion, documento, cambio = (_sql_de(c) for c in sesion.consultas)
+    assert "FROM licitaciones" in licitacion
+    assert licitacion.endswith("FOR UPDATE")
+    assert "FROM documentos" in documento
+    assert documento.endswith("FOR UPDATE")
+    assert cambio.startswith("UPDATE licitaciones SET version_cambios")
+    assert (fila.rol_usuario, fila.categorias_sistema, fila.categorias_usuario) == ("pliego", ["tecnica"], None)
+
+
+def test_corregir_en_una_publicada_no_toca_el_documento() -> None:
+    sesion = _SesionEnOrden("publicada")
+
+    with pytest.raises(LicitacionPublicada):
+        _corregir(sesion)
+
+    assert len(sesion.consultas) == 1
+
+
+def test_corregir_un_documento_que_ya_no_esta_solo_anota_el_cambio() -> None:
+    sesion = _SesionEnOrden("borrador", None)
+
+    _corregir(sesion)
+
+    assert len(sesion.consultas) == 3
+
+
+def test_la_clasificacion_de_una_fila_va_y_vuelve() -> None:
+    clasificacion = Clasificacion(
+        rol_sistema=RolDocumento.pliego,
+        rol_usuario=RolDocumento.otro,
+        version_sistema=VersionDocumento.proyecto,
+        version_usuario=VersionDocumento.unica,
+        categorias_sistema=(CategoriaRequisito.tecnica,),
+        categorias_usuario=(),
+        vigencia_usuario=Vigencia.sustituido,
+    )
+    documento = replace(_documento(uuid4()), clasificacion=clasificacion)
+
+    assert a_documento(a_fila(documento, OWNER_ADMINISTRACION)).clasificacion == clasificacion
+    sin_clasificar = a_fila(_documento(uuid4()), OWNER_ADMINISTRACION)
+    assert a_documento(sin_clasificar).clasificacion == Clasificacion()
+
+
+@pytest.mark.parametrize("version", [VersionDocumento.definitivo, None])
+def test_escribir_la_clasificacion_solo_toca_los_valores_del_sistema(version: VersionDocumento | None) -> None:
+    sesion = _SesionEnOrden()
+    resultado = ResultadoClasificacion(
+        TipoPropietario.administracion,
+        OWNER_ADMINISTRACION,
+        uuid4(),
+        uuid4(),
+        RolDocumento.adenda,
+        version,
+        (CategoriaRequisito.juridica,),
+    )
+
+    escribir_clasificacion(sesion, resultado)  # type: ignore[arg-type]
+
+    (consulta,) = sesion.consultas
+    sql = _sql_de(consulta)
+    assert "rol_sistema" in sql
+    assert "usuario" not in sql
+
+
+@pytest.mark.parametrize("rol", ["pliego", None])
+def test_mirar_el_rol_del_usuario_bloquea_la_fila(rol: str | None) -> None:
+    sesion = _SesionEnOrden(rol)
+
+    tiene = con_rol_del_usuario(sesion, uuid4(), owner_id=OWNER_ADMINISTRACION)  # type: ignore[arg-type]
+
+    assert tiene is (rol is not None)
+    assert _sql_de(sesion.consultas[0]).endswith("FOR UPDATE")
