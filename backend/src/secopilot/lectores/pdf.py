@@ -422,16 +422,16 @@ def _bloques_de_tablas(rejillas: list[_Rejilla], principal: _Vista, previo: tupl
     sin_estructura, final, numero = False, None, 0
     for rejilla in rejillas:
         tabla = normalizar_tabla(rejilla.celdas, encabezado_previo=previo)
-        previo = None  # solo la primera tabla de la página puede seguir a la de la anterior
         if tabla is None:
-            numero, sin_estructura, final = numero + 1, True, None
+            numero, sin_estructura, previo, final = numero + 1, True, None, None
             for celdas, caja in zip(rejilla.celdas, rejilla.filas, strict=True):
                 texto = SEPARADOR_CELDAS.join(c.texto for c in celdas)
                 resultado.append(Encontrado(texto, principal.a_pagina(caja), TipoBloque.texto))
             continue
         if not tabla.filas and not tabla.lineas_encabezado:
-            continue  # una tabla sin texto
-        numero, final = numero + 1, encabezado_para_seguir(tabla)
+            continue  # una tabla sin texto: no cuenta y la siguiente aún puede heredar
+        # Solo la primera tabla con texto de la página puede seguir a la de la anterior.
+        numero, previo, final = numero + 1, None, encabezado_para_seguir(tabla)
         tabla = _sin_repetir(tabla, rejilla.repetidas)
         transpuesta = tabla.orientacion in ("izquierda", "derecha")
         for b in bloques_de_tabla(tabla, numero):

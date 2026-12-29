@@ -494,3 +494,76 @@ def test_una_tabla_sin_estructura_marca_la_calidad_de_la_pagina() -> None:
     assert lectura is not None
     assert lectura.calidades == (0.5,)
     assert [b.tipo for b in _bloques(contenedor, documento_id, empresa)] == [TipoBloque.texto, TipoBloque.texto]
+
+
+SIN_ESTRUCTURA_HTML = "<table><tr><td>SINT</td><td>uno</td><td>dos</td><td>tres</td></tr><tr><td>SINT</td></tr></table>"
+
+
+@pytest.mark.parametrize("primera", [TABLA_HTML, SIN_ESTRUCTURA_HTML], ids=["con-estructura", "sin-estructura"])
+def test_la_segunda_tabla_se_localiza_como_tabla_2(primera: str) -> None:
+    motor = _Motor(_con_tablas(primera, TABLA_HTML))
+    contenedor, empresa, documento_id = _leer(motor, pliego_sint(1, paginas_sin_texto=(1,)))
+
+    localizadores = [b.localizador for b in _bloques(contenedor, documento_id, empresa)]
+
+    assert localizadores[-2:] == ["p. 1, tabla 2, encabezado", "p. 1, tabla 2, fila 1"]
+
+
+def test_tras_una_tabla_sin_estructura_la_segunda_no_hereda_el_encabezado_anterior() -> None:
+    suelta = "<table><tr><td>cobertura</td><td>2,00</td></tr></table>"
+
+    class _PorPagina(_Motor):
+        def reconocer(self, entrada: ocr.EntradaOcr) -> ocr.PaginaOcr:
+            return _con_tablas(TABLA_HTML) if entrada.numero_pagina == 1 else _con_tablas(SIN_ESTRUCTURA_HTML, suelta)
+
+    contenedor, empresa, documento_id = _leer(_PorPagina(), pliego_sint(2, paginas_sin_texto=(1, 2)))
+
+    ultima = _bloques(contenedor, documento_id, empresa)[-1]
+
+    assert (ultima.localizador, ultima.texto_extraccion) == ("p. 2, tabla 2, fila 1", None)
+
+
+@pytest.mark.parametrize("vacia", ["<table><tr><td></td><td></td></tr></table>"])
+def test_un_recuadro_vacio_del_ocr_no_consume_el_encabezado_que_se_hereda(vacia: str) -> None:
+    class _PorPagina(_Motor):
+        def reconocer(self, entrada: ocr.EntradaOcr) -> ocr.PaginaOcr:
+            if entrada.numero_pagina == 1:
+                return _con_tablas(TABLA_HTML)
+            return _con_tablas(vacia, "<table><tr><td>cobertura</td><td>2,00</td></tr></table>")
+
+    contenedor, empresa, documento_id = _leer(_PorPagina(), pliego_sint(2, paginas_sin_texto=(1, 2)))
+
+    ultima = _bloques(contenedor, documento_id, empresa)[-1]
+
+    assert ultima.texto_extraccion == "Indicador: cobertura | Minimo: 2,00"
+
+
+def test_una_tabla_con_otra_dentro_no_pierde_texto() -> None:
+    html = "<table><tr><td>fuera<table><tr><td>dentro</td></tr></table></td><td>al lado</td></tr></table>"
+    contenedor, empresa, documento_id = _leer(_Motor(_con_tablas(html)), pliego_sint(1, paginas_sin_texto=(1,)))
+
+    (bloque,) = _bloques(contenedor, documento_id, empresa)
+
+    assert (bloque.tipo, bloque.texto) == (TipoBloque.texto, "fuera dentro al lado")
+
+
+@pytest.mark.parametrize("nativas", [False, True], ids=["pares-de-ocr", "pares-de-texto-nativo"])
+def test_los_pares_cuentan_en_el_tope_de_texto(nativas: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    if nativas:
+        motor = _Motor(_pagina("SINT"))
+        contenido = pliego_sint(2, tabla=[["Indicador", "Minimo"], ["liquidez", "1,50"]], paginas_sin_texto=(2,))
+    else:
+        motor = _Motor(_con_tablas(TABLA_HTML))
+        contenido = pliego_sint(1, paginas_sin_texto=(1,))
+    contenedor, empresa, documento_id = _leer(motor, contenido)
+    bloques = _bloques(contenedor, documento_id, empresa)
+    justo = sum(len(b.texto) + len(b.texto_extraccion or "") for b in bloques)
+    assert any(b.texto_extraccion for b in bloques)
+
+    monkeypatch.setattr(comun, "TEXTO_TOTAL_MAX", justo)
+    contenedor, empresa, documento_id = _leer(motor, contenido)
+    assert len(_bloques(contenedor, documento_id, empresa)) == len(bloques)
+
+    monkeypatch.setattr(comun, "TEXTO_TOTAL_MAX", justo - 1)
+    contenedor, empresa, documento_id = _leer(motor, contenido)
+    assert _causa(contenedor, empresa) == "lectura:pdf_ilegible"

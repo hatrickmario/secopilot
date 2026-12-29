@@ -130,7 +130,8 @@ def leer_paginas_sin_texto(
     documento_id, propietario = trabajo.unidad_id, OwnerId(trabajo.owner_id)
     contenedor.ocr.empezar(documento_id, len(pendientes), owner_id=propietario)
     previos = [b for u in lectura.unidades for b in u.bloques]
-    total_bloques, total_texto = len(previos), sum(len(b.texto) for b in previos)
+    total_bloques = len(previos)
+    total_texto = sum(len(b.texto) + len(b.texto_extraccion or "") for b in previos)
     leidas: dict[int, Unidad] = {}
     por_numero = {u.numero: u for u in lectura.unidades}
     segundos, reconocidas, paralelo = 0.0, 0, 0
