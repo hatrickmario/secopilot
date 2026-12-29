@@ -2,13 +2,12 @@
 
 Objetivo: cualquier proceso del dataset entra completo en el borrador: ZIP, todos los formatos, páginas escaneadas,
 proyecto y definitivo, adendas cargadas al crear y la ficha completa de SECOP II (`S2-plan.md`).
-Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) el 26-dic.
+Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) previsto el 26-dic y sin fecha nueva.
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
 Actualizado: 2026-12-29, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: Fabián escribe las comprobaciones de tipo `celda` e `identificador` en `docs/spikes/ocr-comprobaciones.md`
-y evalúa y aprueba EBI-135 (#151): filas `S1-06-extraccion` y `S2-04-ocr`. S2-05 espera a que se fusione. Un ingeniero lanza `make e2e-navegador` para
-EBI-153 y EBI-154.
+Próxima acción: la sesión del run implementa S2-05 (EBI-78) y pide a MJ la autorización de `make grabar` cuando el código
+esté listo. Un ingeniero lanza `make e2e-navegador` para EBI-153 y EBI-154. Hay que decidir el calendario (abajo).
 
 ## Historias
 
@@ -31,8 +30,8 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 1 | 11 | S2-04c · EBI-155 · Calidad de lectura | `calidad-lectura` | 5 | merged | [#142](https://github.com/hatrickmario/secopilot/pull/142) | HITL-4 de Fabián (23-dic), sin regresión; falta medir `FIJACION DE INDICADORES.pdf` desde S2-04 |
 | 1 | 12 | S2-03 · EBI-47 · DOCX, XLSX y HTML | `leer-docx-xlsx-html` | 8 | merged | [#145](https://github.com/hatrickmario/secopilot/pull/145) | HITL-4 de Fabián (24-dic), sin regresión; formatos 3 de 3 |
 | 1 | 13 | S2-04 · EBI-48 · OCR en segundo plano | `ocr-segundo-plano` | 8 | merged | [#148](https://github.com/hatrickmario/secopilot/pull/148) | HITL-4 de Fabián (28-dic), 9 de 9 y sin regresión; medido en CPU, no en el Mac de referencia |
-| 1 | 14 | EBI-135 · Normalizar tablas | `normalizar-tablas` | 8 | awaiting-human | [#151](https://github.com/hatrickmario/secopilot/pull/151) | HITL-4 de Fabián: comprobaciones de celda e identificador, `S1-06-extraccion` y `S2-04-ocr`. No hizo falta `make grabar` |
-| 1 | 15 | S2-05 · EBI-78 · Clasificar documentos | `clasificar-documentos` | 8 | todo | — | HITL-4; `make grabar` (agente); fila `S2-05-clasificacion` |
+| 1 | 14 | EBI-135 · Normalizar tablas | `normalizar-tablas` | 8 | merged | [#151](https://github.com/hatrickmario/secopilot/pull/151) | HITL-4 de Fabián (29-dic): 95,0 % de citas verificadas; celda 14 de 16. La especificación cambió en [#154](https://github.com/hatrickmario/secopilot/pull/154) |
+| 1 | 15 | S2-05 · EBI-78 · Clasificar documentos | `clasificar-documentos` | 8 | in-progress | — | HITL-4; `make grabar` (agente); fila `S2-05-clasificacion` |
 | 1 | 16 | S2-06 · EBI-79 · Precedencia y avisos | `precedencia-documentos` | 5 | todo | — | — |
 | 1 | 17 | S2-08 · EBI-84 · Agregar, retirar, reemplazar y reintentar | `operar-documentos` | 8 | todo | — | — |
 | 1 | 18 | S2-08b · EBI-156 · Reextraer | `reextraer-documento` | 5 | todo | — | — |
@@ -60,13 +59,18 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 - 28-dic, Fabián (#148): el límite de hilos con OCR (hallazgo 29) se acepta por ahora y va en una historia nueva que limite
   cuántas lecturas con OCR se reclaman a la vez; la caché del OCR (30) se resuelve en S2-08; las cajas desplazadas (34) se
   corrigen antes de que la interfaz resalte zonas.
+- 29-dic, MJ (#154, aprobada por Fabián): la cita que copia los pares `encabezado: valor` se acepta y el requisito guarda el
+  texto literal de la fila entera. Sin esto, `S1-06-extraccion` bajaba al 87,5 % de citas verificadas.
+- 29-dic, Fabián (#151): se aceptan los hallazgos 35 y 36, sin efecto visible en el pliego real; las celdas 18 y 26 (`OBJETO`
+  largo) no bloquean.
 
 ## Pendiente de decidir
 
 - Replanificar los Sprints 3 a 8 con las horas reales de S1 y S2: en el close de S2 (P0).
 - R6 (gold set de 4 procesos): se puede decidir en el close de S2 (P5).
-- Calendario: §5.5 del plan suponía el HITL-1 el 20 o 21-dic y fue el 23-dic. Con unas cuatro historias por día, el
-  lote 1 no termina antes del close del 26-dic. Decidir entre aplicar ya la línea de corte (S2-08b y S2-09 al Sprint
+- **Calendario, urgente:** el close era el 26-dic y el 29-dic quedan seis historias (S2-05, S2-06, S2-08, S2-08b, S2-09 y
+  S2-10). §5.5 del plan suponía el HITL-1 el 20 o 21-dic y fue el 23-dic. Con unas cuatro historias por día, el
+  lote 1 no terminó antes del close. Decidir entre aplicar ya la línea de corte (S2-08b y S2-09 al Sprint
   3), mover el close o aceptar que se queden más historias fuera.
 
 - Lista de palabras legibles de EBI-155 (hallazgo 17): el pliego real da 0,934 de mínima, así que no urge. Decidir en el
