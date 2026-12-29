@@ -280,3 +280,15 @@ def test_html_en_el_limite_de_columnas_vale() -> None:
     assert celdas is not None
     assert len(celdas[0]) == tablas.COLUMNAS_MAX
     assert tabla_desde_html(f"<table><tr><td colspan={tablas.COLUMNAS_MAX}>a</td><td>b</td></tr></table>") is None
+
+
+def test_un_encabezado_marcado_en_el_borde_final() -> None:
+    tabla = _normal("acta|gerente", "Documento|Responsable", negrita=("Documento", "Responsable"))
+
+    assert _resumen(tabla) == ("abajo", ["Documento", "Responsable"], [["acta", "gerente"]])
+
+
+def test_sin_celdas_no_hay_filas_y_un_rowspan_baja_varias_filas() -> None:
+    assert normalizar_tabla([]) == TablaNormalizada([], [], "sin_encabezado")
+    html = "<table><tr><td rowspan=3>a</td><td>b</td></tr><tr><td>c</td></tr><tr><td>d</td></tr></table>"
+    assert _textos(html) == [["a", "b"], ["a", "c"], ["a", "d"]]
