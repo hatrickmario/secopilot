@@ -154,21 +154,20 @@ def test_la_pagina_se_guarda_y_se_recupera_como_json(monkeypatch: pytest.MonkeyP
     assert ocr.pagina_desde_json(ocr.pagina_a_json(pagina)) == pagina
 
 
-def test_celdas_de_una_tabla_en_html_con_otra_dentro() -> None:
+def test_celdas_de_una_tabla_en_html_y_con_otra_dentro_ninguna() -> None:
     html = (
         "<table><tr><th>SINT a</th><th> SINT\n b </th></tr><tr><td></td><td></td></tr>"
-        "<tr><td>SINT c<br>d</td><td><table><tr><td>SINT dentro</td></tr></table></td></tr></table>"
+        "<tr><td>SINT c<br>d</td><td>{}</td></tr></table>"
     )
 
-    celdas = tabla_desde_html(html)
+    celdas = tabla_desde_html(html.format(""))
 
     assert celdas is not None
-    assert [[c.texto for c in fila] for fila in celdas] == [
-        ["SINT a", "SINT b"],
-        ["", ""],
-        ["SINT c d", ""],
-        ["SINT dentro"],
-    ]
+    assert [[c.texto for c in fila] for fila in celdas] == [["SINT a", "SINT b"], ["", ""], ["SINT c d", ""]]
+    # Con otra tabla dentro, sus filas se mezclarían con las de fuera: queda sin estructura.
+    anidada = html.format("<table><tr><td>SINT dentro</td></tr></table>")
+    assert tabla_desde_html(anidada) is None
+    assert ocr.texto_de_tabla(anidada) == "SINT a SINT b SINT c d SINT dentro"
 
 
 def test_una_tabla_demasiado_anidada_es_ocr_no_disponible() -> None:
