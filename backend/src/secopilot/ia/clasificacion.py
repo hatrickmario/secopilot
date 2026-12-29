@@ -48,7 +48,7 @@ def _recortar(textos: Sequence[str]) -> list[str]:
     lineas: list[str] = []
     largo = -1  # el primer bloque no lleva salto de línea delante
     for texto in textos:
-        linea = _sin_etiquetas(" ".join(texto.split()))
+        linea = " ".join(texto.split())
         if not _LETRA_O_CIFRA.search(linea):
             continue
         largo += len(linea) + 1
@@ -63,7 +63,7 @@ def peticion_de_clasificacion(sistema: str, nombre: str, textos: Sequence[str]) 
     archivo = _sin_etiquetas(" ".join(nombre.splitlines()))
     contenido = f"<nombre_archivo>\n{archivo}\n</nombre_archivo>"
     if lineas := _recortar(textos):
-        texto = "\n".join(lineas)
+        texto = _sin_etiquetas("\n".join(lineas))  # ya unido: una etiqueta puede ir partida entre dos bloques
         contenido += f"\n<texto>\n{texto}\n</texto>"
     return PeticionModelo(
         prompt_id=PROMPT_ID,

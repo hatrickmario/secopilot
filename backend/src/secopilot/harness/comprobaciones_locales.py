@@ -904,8 +904,9 @@ def _clasificacion_de(documento: Documento) -> tuple[str | None, str | None]:
 def rutina_clasificacion(contexto: Contexto, fila: Fila) -> str:
     """S2-05-clasificacion: adjunta la carpeta del proceso y, clasificada, informa del rol y la versión de cada archivo.
 
-    Falla si un archivo de los que nombra el valor esperado no queda como dice, o si algún archivo no se puede adjuntar
-    o clasificar (por ejemplo, con la licitación ya publicada: hay que ejecutar la fila sobre una base de datos nueva).
+    Falla si un archivo de los que nombra el valor esperado no queda como dice, o si algún archivo, lo nombre o no, no se
+    puede adjuntar o queda sin rol (por ejemplo, con la licitación ya publicada: hay que ejecutar la fila sobre una base
+    de datos nueva).
     """
     carpeta = CARPETA_DE_LA_CELDA.search(fila.archivo)
     if carpeta is None:
@@ -934,6 +935,8 @@ def rutina_clasificacion(contexto: Contexto, fila: Fila) -> str:
             partes.append(f"{nombre}: {error}")
             continue
         rol, version = obtenidos[nombre] = _clasificacion_de(documento)
+        if not rol:  # `sin_clasificar` o `error_lectura`, lo nombre o no la fila
+            fallos += 1
         detalle = (
             f"{rol}, {version or 'sin versión'}"
             if rol

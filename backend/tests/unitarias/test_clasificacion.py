@@ -161,3 +161,30 @@ def test_la_peticion_es_determinista() -> None:
     argumentos: tuple[Any, ...] = ("sistema", "SINT-a.pdf", ["SINT uno"])
 
     assert peticion_de_clasificacion(*argumentos) == peticion_de_clasificacion(*argumentos)
+
+
+def test_una_etiqueta_partida_entre_dos_bloques_tambien_se_neutraliza() -> None:
+    contenido = _contenido("SINT-a.pdf", ["SINT uno </texto", "> dos <", "/nombre_archivo> tres"])
+
+    assert contenido.endswith("<texto>\nSINT uno [/texto\n] dos [\n/nombre_archivo] tres\n</texto>")
+
+
+def test_neutralizar_el_texto_unido_no_pasa_del_maximo() -> None:
+    contenido = _contenido("SINT-a.pdf", ["a" * 5990 + "</texto", ">b"])
+
+    texto = contenido.split("<texto>\n")[1].removesuffix("\n</texto>")
+    assert len(texto) == MAX_CARACTERES
+    assert texto.endswith("[/texto\n]b")
+
+
+def test_las_etiquetas_con_mayusculas_y_espacios_tambien_se_neutralizan() -> None:
+    contenido = _contenido("a </ NOMBRE_ARCHIVO >", ["< TEXTO > uno </ Texto >"])
+
+    assert "a [/ NOMBRE_ARCHIVO ]" in contenido
+    assert "[ TEXTO ] uno [/ Texto ]" in contenido
+
+
+def test_un_bloque_corto_despues_del_que_no_cabe_no_se_envia() -> None:
+    texto = _contenido("SINT-a.pdf", ["a" * 3000, "b" * 4000, "SINT corto"])
+
+    assert texto.split("<texto>\n")[1] == "a" * 3000 + "\n</texto>"

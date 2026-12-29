@@ -1193,6 +1193,26 @@ def test_la_rutina_de_clasificacion_falla_si_un_archivo_esperado_no_coincide(
     assert resultado.detalle.endswith("como se esperaba: 0 de 2; no coinciden: SINT-pliego.pdf, Index.html")
 
 
+def test_la_rutina_de_clasificacion_falla_con_un_archivo_sin_rol_que_la_fila_no_nombra(
+    raiz_clasificacion: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    (raiz_clasificacion / CARPETA_SINT / "SINT-otro.pdf").write_bytes(pliego_sint(1, "SINT otro archivo"))
+    contenedor = _por_nombre(
+        {
+            "SINT-pliego.pdf": _rol("pliego", "definitivo"),
+            "Index.html": _rol("cuestionario"),
+            "SINT-otro.pdf": _rol(None, None),
+        }
+    )
+    worker(contenedor)
+
+    resultado = _comprobar_clasificacion(raiz_clasificacion, contenedor)
+
+    assert resultado.estado == "falla"
+    assert "SINT-otro.pdf: sin rol (sin_clasificar" in resultado.detalle
+    assert resultado.detalle.endswith("como se esperaba: 2 de 2")
+
+
 def test_la_rutina_de_clasificacion_agota_la_espera(raiz_clasificacion: Path) -> None:
     contenedor = _por_nombre({})
     contexto = Contexto(raiz_clasificacion, ENTORNO, _fabrica_cliente(contenedor), espera_s=0)
