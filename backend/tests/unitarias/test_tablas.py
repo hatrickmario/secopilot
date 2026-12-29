@@ -152,8 +152,21 @@ def test_las_columnas_de_los_lados_no_se_unen_sin_marcas() -> None:
     )
 
 
-def test_una_columna_en_negrita_gana_a_una_primera_fila_que_parece_encabezado() -> None:
+def test_con_solo_la_primera_columna_en_negrita_ganan_los_rotulos_de_arriba() -> None:
     tabla = _normal("Nombre|acta", "Folios|5", negrita=("Nombre", "Folios"))
+
+    assert _resumen(tabla) == ("arriba", ["Nombre", "acta"], [["Folios", "5"]])
+
+
+@pytest.mark.parametrize("marca", ["negrita", "th"])
+def test_la_primera_columna_marcada_vale_si_arriba_no_hay_encabezado(marca: str) -> None:
+    tabla = _normal("Nombre|acta", "Cargo|gerente", **{marca: ("Nombre", "Cargo")})
+
+    assert _resumen(tabla) == ("izquierda", ["Nombre", "Cargo"], [["acta", "gerente"]])
+
+
+def test_una_primera_columna_th_gana_a_los_rotulos_de_arriba() -> None:
+    tabla = _normal("Nombre|acta", "Folios|5", th=("Nombre", "Folios"))
 
     assert _resumen(tabla) == ("izquierda", ["Nombre", "Folios"], [["acta", "5"]])
 
@@ -179,12 +192,103 @@ def test_una_continuacion_nombre_valor_no_se_lee_como_encabezado_a_la_izquierda(
     assert tabla.lineas_encabezado == []
 
 
-def test_una_continuacion_con_su_propio_encabezado_no_hereda() -> None:
-    tabla = _normal(*INDICADORES, encabezado_previo=["Otro", "Mas"])
+@pytest.mark.parametrize("marca", ["negrita", "th"])
+def test_una_continuacion_con_encabezado_marcado_no_hereda(marca: str) -> None:
+    tabla = _normal(*INDICADORES, encabezado_previo=["Otro", "Mas"], **{marca: ("Indicador", "Minimo")})
 
-    assert tabla.encabezados == ["Indicador", "Minimo"]
-    abajo = _normal("liquidez|1,50", "Indicador|Minimo", encabezado_previo=["Otro", "Mas"])
-    assert abajo.encabezados == ["Indicador", "Minimo"]
+    assert _resumen(tabla) == ("arriba", ["Indicador", "Minimo"], CUERPO)
+
+
+@pytest.mark.parametrize(
+    ("previo", "filas", "negrita"),
+    [
+        (["Item", "Valor", "Observaciones"], ("2|30|ok", "3|20|ok", "TOTAL|50|n"), ("TOTAL", "50", "n")),
+        (["Tipo", "Nivel"], ("Riesgo|Externo", "Otro|3", "X|4"), ()),
+        (["Indicador", "Minimo"], ("liquidez|1,50", "Cierre|total"), ("Cierre", "total")),
+        (["Item", "Minimo"], ("1|1,50", "2|0,70"), ("1", "2")),
+    ],
+    ids=["total-en-negrita", "rotulos-en-la-primera", "cierre-de-texto", "numeros-en-negrita"],
+)
+def test_con_encabezado_heredable_se_hereda_antes_que_nada(
+    previo: list[str], filas: tuple[str, ...], negrita: tuple[str, ...]
+) -> None:
+    tabla = _normal(*filas, encabezado_previo=previo, negrita=negrita)
+
+    assert _resumen(tabla) == ("arriba", previo, [f.split("|") for f in filas])
+    assert tabla.lineas_encabezado == []
+
+
+@pytest.mark.parametrize(
+    "filas",
+    [("Tipo|Nivel", "Riesgo|Externo"), ("Tipo|del nivel", "Tipo|Nivel")],
+    ids=["una-fila", "partido"],
+)
+def test_una_continuacion_que_repite_el_encabezado_no_lo_toma_por_registro(filas: tuple[str, str]) -> None:
+    previo = ["Tipo", "Nivel"] if filas[1] == "Riesgo|Externo" else ["Tipo", "del nivel Nivel"]
+    repetidas = 1 if filas[1] == "Riesgo|Externo" else 2
+    tabla = _normal(*filas, "Otro|3", encabezado_previo=previo)
+
+    assert tabla.encabezados == previo
+    assert tabla.lineas_encabezado == list(range(repetidas))
+    assert tabla.filas[-1] == ["Otro", "3"]
+    assert len(tabla.filas) == 3 - repetidas
+
+
+def test_una_continuacion_con_una_columna_vacia_toma_los_rotulos_de_sus_columnas() -> None:
+    previo = ["Item", "Indicador", "Minimo"]
+    tabla = _normal("3||2,00", "4||3,00", encabezado_previo=previo)
+
+    assert _resumen(tabla) == ("arriba", ["Item", "Minimo"], [["3", "2,00"], ["4", "3,00"]])
+    repetida = _normal("Item||Minimo", "3||2,00", encabezado_previo=previo, negrita=())
+    assert (repetida.lineas_encabezado, repetida.filas) == ([0], [["3", "2,00"]])
+
+
+@pytest.mark.parametrize(
+    ("columna", "orientacion"), [(("N", "1", "2", "3"), "arriba"), (("1", "2", "3", "4"), "sin_encabezado")]
+)
+def test_la_negrita_no_hace_encabezado_a_una_columna_con_numeros(columna: tuple[str, ...], orientacion: str) -> None:
+    filas = [f"{n}|{t}" for n, t in zip(columna, ("causa", "lluvia", "huelga", "paro"), strict=True)]
+
+    assert _normal(*filas, negrita=columna).orientacion == orientacion
+
+
+def test_una_fila_final_en_negrita_con_numeros_no_es_encabezado() -> None:
+    tabla = _normal("acta|7", "poliza|8", "TOTAL|3", negrita=("TOTAL", "3"))
+
+    assert tabla.orientacion == "sin_encabezado"
+
+
+def test_un_anio_en_negrita_sigue_siendo_rotulo_arriba() -> None:
+    tabla = _normal("Indicador|2025", "liquidez|alto", negrita=("Indicador", "2025"))
+
+    assert _resumen(tabla) == ("arriba", ["Indicador", "2025"], [["liquidez", "alto"]])
+    dos = _normal("acta|2024", "gerente|2025", negrita=("acta", "2024"))
+    assert dos.orientacion == "sin_encabezado"
+
+
+def test_una_fila_de_cierre_de_texto_en_negrita_no_gana_a_una_primera_de_rotulos() -> None:
+    tabla = _normal("Documento|Responsable", "acta|gerente", "Cierre|total", negrita=("Cierre", "total"))
+
+    assert tabla.orientacion == "sin_encabezado"
+
+
+@pytest.mark.parametrize(
+    "filas",
+    [
+        ("Garantia|1", "Objeto|obra", "Valor|10", "Poliza|RUP"),
+        ("liquidez|1,50", "soporte|balance", "nivel|3", "Poliza|RUP"),
+        ("capital|3,00", "Poliza|RUP"),
+    ],
+    ids=["solo-la-penultima", "numeros-salteados", "una-sola-fila-de-datos"],
+)
+def test_sin_numeros_consistentes_no_hay_encabezado_abajo(filas: tuple[str, ...]) -> None:
+    tabla = _normal(*filas)
+
+    assert (tabla.orientacion, len(tabla.filas)) == ("sin_encabezado", len(filas))
+
+
+def test_exactamente_dos_columnas_de_diferencia_no_dan_tabla() -> None:
+    assert normalizar_tabla(_celdas("a|b|c|d", "e|f|g|h", "i|j")) is None
 
 
 def test_con_otro_numero_de_columnas_no_hereda() -> None:
@@ -282,10 +386,11 @@ def test_html_en_el_limite_de_columnas_vale() -> None:
     assert tabla_desde_html(f"<table><tr><td colspan={tablas.COLUMNAS_MAX}>a</td><td>b</td></tr></table>") is None
 
 
-def test_un_encabezado_marcado_en_el_borde_final() -> None:
-    tabla = _normal("acta|gerente", "Documento|Responsable", negrita=("Documento", "Responsable"))
+@pytest.mark.parametrize(("marca", "primera"), [("negrita", "acta|3"), ("th", "acta|gerente")])
+def test_un_encabezado_marcado_en_el_borde_final(marca: str, primera: str) -> None:
+    tabla = _normal(primera, "Documento|Responsable", **{marca: ("Documento", "Responsable")})
 
-    assert _resumen(tabla) == ("abajo", ["Documento", "Responsable"], [["acta", "gerente"]])
+    assert _resumen(tabla) == ("abajo", ["Documento", "Responsable"], [primera.split("|")])
 
 
 def test_sin_celdas_no_hay_filas_y_un_rowspan_baja_varias_filas() -> None:
@@ -299,3 +404,50 @@ def test_una_esquina_vacia_no_es_rotulo_y_solo_se_hereda_un_encabezado_de_column
     assert tablas.encabezado_para_seguir(_normal(*INDICADORES)) == ("Indicador", "Minimo")
     lateral = _normal("Minimo|1,50|0,70", "Indicador|liquidez|endeudamiento", "Puntaje|10|20")
     assert tablas.encabezado_para_seguir(lateral) is None
+
+
+def test_un_rowspan_alto_vale_y_uno_hostil_solo_por_rowspan_no() -> None:
+    alto = "<table><tr><td rowspan=500>a</td><td>b</td></tr>" + "<tr><td>c</td></tr>" * 499 + "</table>"
+    celdas = tabla_desde_html(alto)
+    assert celdas is not None
+    assert (len(celdas), [c.texto for c in celdas[-1]]) == (500, ["a", "c"])
+    # Las filas de abajo van vacías: sin el `rowspan` no llegarían a ningún tope.
+    hostil = f"<table><tr><td rowspan=9000>{'x' * 200}</td></tr>" + "<tr></tr>" * 8999 + "</table>"
+    assert tabla_desde_html(hostil) is None
+    assert tabla_desde_html(hostil.replace("rowspan=9000", "rowspan=1")) is not None
+
+
+def test_una_tabla_grande_justo_en_el_tope_de_celdas_vale() -> None:
+    fila = "<tr>" + "<td>a</td>" * tablas.COLUMNAS_MAX + "</tr>"
+    celdas = tabla_desde_html(f"<table>{fila * (tablas.CELDAS_MAX // tablas.COLUMNAS_MAX)}</table>")
+
+    assert celdas is not None
+    assert sum(map(len, celdas)) == tablas.CELDAS_MAX
+
+
+def test_una_tabla_grande_justo_en_el_tope_de_caracteres_vale() -> None:
+    fila = f"<tr><td>{'x' * (tablas.CARACTERES_MAX // 1000)}</td></tr>"
+
+    celdas = tabla_desde_html(f"<table>{fila * 1000}</table>")
+
+    assert celdas is not None
+    assert sum(len(c.texto) for f in celdas for c in f) == tablas.CARACTERES_MAX
+
+
+def test_una_tabla_grande_justo_en_el_tope_de_pares_vale() -> None:
+    largo = tablas.PARES_MAX // 1000 // 2 - 2  # dos encabezados con su «: »
+    filas = ["a" * largo + "|" + "b" * largo, *[f"c|{n}" for n in range(1000)]]
+
+    assert len(_normal(*filas).filas) == 1000
+    assert normalizar_tabla(_celdas(*filas, "c|1000")) is None
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<table><tr><td>a<table><tr><td>dentro</td></tr></table></td><td>b</td></tr></table>",
+        "<table><tr><th><div><table><tr><td>dentro</td></tr></table></div></th></tr></table>",
+    ],
+)
+def test_una_tabla_con_otra_dentro_no_tiene_estructura(html: str) -> None:
+    assert tabla_desde_html(html) is None

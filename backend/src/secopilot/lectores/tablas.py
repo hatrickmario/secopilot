@@ -4,8 +4,11 @@
 recupera no se adivina: devuelve `None`.
 
 Una línea (fila o columna) de un borde es encabezado si todas sus celdas son `th`; si todas sus celdas con texto van en
-negrita y la contigua no; o, sin esas marcas, si todas tienen un texto que no es un número y la contigua tiene alguno.
-Un año (`2025`) cuenta como texto salvo que la celda contigua sea otro año.
+negrita, ninguna es un número y la contigua no va así; o, sin esas marcas, si todas tienen un texto que no es un número y
+la contigua tiene alguno. Un año (`2025`) cuenta como texto en la fila de arriba, y al medir por números en cualquier
+borde, salvo que la celda contigua sea otro año.
+
+Ante la duda no hay encabezado: un par `encabezado: valor` inventado es peor que una fila sin pares.
 """
 
 import re
@@ -26,6 +29,8 @@ CARACTERES_MAX = 1_000_000
 # Los pares repiten el encabezado en cada fila: más que esto no es una tabla que se pueda leer.
 PARES_MAX = 2_000_000
 _CIFRAS_DE_SPAN = 7
+# Filas en las que puede venir partido un encabezado que se repite en la página siguiente.
+_FILAS_REPETIDAS_MAX = 3
 
 _SIGNOS_DE_NUMERO = re.compile(r"[\s$%()<>=+±≤≥-]+")
 _NUMERO = re.compile(r"\d[\d.,/-]*")
@@ -81,17 +86,15 @@ def _con_th(linea: list[Celda]) -> bool:
     return all(c.es_th for c in linea)
 
 
-def _en_negrita(linea: list[Celda]) -> bool:
-    con_texto = [c for c in linea if c.texto]
-    return bool(con_texto) and all(c.negrita for c in con_texto)
-
-
-def _por_marcas(lineas: Lineas, unir: bool) -> int:
+def _por_marcas(lineas: Lineas, unir: bool, anio_vale: bool) -> int:
     """Cuántas líneas seguidas desde el borde llevan la marca, si después queda alguna sin ella."""
-    marcas: tuple[Callable[[list[Celda]], bool], ...] = (_con_th, _en_negrita)
+    marcas: tuple[Callable[[int], bool], ...] = (
+        lambda n: _con_th(lineas[n]),
+        lambda n: _en_negrita(lineas, n, anio_vale),
+    )
     for marca in marcas:
         k = 0
-        while k < len(lineas) and marca(lineas[k]):
+        while k < len(lineas) and marca(k):
             k += 1
         if 0 < k < len(lineas):
             return k if unir else 1
@@ -105,6 +108,20 @@ def _rotula(celda: Celda, vecina: Celda) -> bool:
     if _ANIO.fullmatch(celda.texto):
         return not _ANIO.fullmatch(vecina.texto)
     return not _es_numero(celda.texto)
+
+
+def _en_negrita(lineas: Lineas, n: int, anio_vale: bool) -> bool:
+    """Si todo el texto de la línea `n` va en negrita y nada de él es un número (con `anio_vale`, un año no lo es)."""
+    con_texto = [(j, c) for j, c in enumerate(lineas[n]) if c.texto]
+    return bool(con_texto) and all(
+        c.negrita and (not _es_numero(c.texto) or (anio_vale and _es_anio_suelto(lineas, n, j))) for j, c in con_texto
+    )
+
+
+def _es_anio_suelto(lineas: Lineas, n: int, j: int) -> bool:
+    """Si la celda `j` de la línea `n` es un año y la contigua de la línea siguiente no es otro."""
+    vecina = lineas[n + 1][j].texto if n + 1 < len(lineas) else ""
+    return bool(_ANIO.fullmatch(lineas[n][j].texto)) and not _ANIO.fullmatch(vecina)
 
 
 def _tiene_numero(linea: list[Celda]) -> bool:
@@ -129,16 +146,33 @@ def _lineas(rejilla: Lineas, orientacion: Orientacion) -> Lineas:
 
 
 def _de_marcas(rejilla: Lineas, orientacion: Orientacion) -> int:
-    return _por_marcas(_lineas(rejilla, orientacion), unir=True)
+    return _por_marcas(_lineas(rejilla, orientacion), unir=True, anio_vale=orientacion == "arriba")
 
 
-def _de_cualquiera(rejilla: Lineas, orientacion: Orientacion) -> int:
-    """Cuántas líneas de encabezado hay en ese borde, por marcas o por números."""
+def _primera_de_rotulos(rejilla: Lineas) -> bool:
+    return len(rejilla) > 1 and all(_rotula(c, v) for c, v in zip(rejilla[0], rejilla[1], strict=True))
+
+
+def _con_numeros_en_columna(filas: Lineas) -> bool:
+    """Si hay dos filas de datos o más y alguna columna lleva un número en todas."""
+    return len(filas) > 1 and any(all(_es_numero(c.texto) for c in columna) for columna in zip(*filas, strict=True))
+
+
+def _de_cualquiera(rejilla: Lineas, orientacion: Orientacion) -> int | None:
+    """Cuántas líneas de encabezado hay en ese borde, por marcas o por números.
+
+    `None` si abajo hay una fila de rótulos sin datos que la sostengan: es una duda y la tabla no tiene encabezado.
+    """
     lineas = _lineas(rejilla, orientacion)
-    if k := _por_marcas(lineas, unir=True):
-        return k
-    if orientacion in ("arriba", "abajo"):
+    if k := _de_marcas(rejilla, orientacion):
+        # Abajo, una fila de cierre en negrita no gana a una primera fila que también puede ser el encabezado.
+        cierre = orientacion == "abajo" and not _con_th(lineas[0]) and _primera_de_rotulos(rejilla)
+        return 0 if cierre else k
+    if orientacion == "arriba":
         return _por_numeros(lineas, unir=True)
+    if orientacion == "abajo":
+        k = _por_numeros(lineas, unir=True)
+        return None if k and not _con_numeros_en_columna(lineas[k:]) else k
     # Transponer sin marcas: nunca si la primera fila podría ser el encabezado, ni con una sola fila, ni si la columna
     # contigua es toda de números (una lista de nombres y cifras sin encabezado se lee mejor como está).
     if (
@@ -155,21 +189,46 @@ _BORDES_DE_FILA: tuple[Orientacion, ...] = ("arriba", "abajo")
 _BORDES_DE_COLUMNA: tuple[Orientacion, ...] = ("izquierda", "derecha")
 
 
-def _encabezado(rejilla: Lineas, hereda: bool) -> tuple[Orientacion, int]:
-    """Dónde está el encabezado y cuántas líneas ocupa; con 0, o se hereda (`arriba`) o no hay."""
-    if not hereda:  # las marcas en los bordes donde empieza la lectura mandan sobre los números
-        for orientacion in _BORDES_DE_INICIO:
-            if k := _de_marcas(rejilla, orientacion):
+def _repetido(rejilla: Lineas, heredado: Sequence[str]) -> int:
+    """Cuántas filas de arriba repiten el encabezado que se hereda; 0 si no lo repiten."""
+    for k in range(1, min(len(rejilla), _FILAS_REPETIDAS_MAX) + 1):
+        if [_unir([c.texto for c in columna]) for columna in zip(*rejilla[:k], strict=True)] == list(heredado):
+            return k
+    return 0
+
+
+def _encabezado(rejilla: Lineas, heredado: Sequence[str] | None) -> tuple[Orientacion, int]:
+    """Dónde está el encabezado y cuántas líneas ocupa; con 0, o se hereda (`arriba`) o no hay.
+
+    Con un encabezado `heredado`, solo lo desplaza una primera fila marcada o que lo repita.
+    """
+    if heredado is not None:
+        return "arriba", _de_marcas(rejilla, "arriba") or _repetido(rejilla, heredado)
+    for orientacion in _BORDES_DE_INICIO:  # las marcas donde empieza la lectura mandan sobre los números
+        if k := _de_marcas(rejilla, orientacion):
+            # Una primera columna solo en negrita no gana a unos rótulos arriba reconocibles por los números.
+            columna_th = _con_th(_lineas(rejilla, "izquierda")[0])
+            if orientacion == "arriba" or columna_th or not _por_numeros(rejilla, unir=True):
                 return orientacion, k
     for orientacion in _BORDES_DE_FILA:
-        if k := _de_cualquiera(rejilla, orientacion):
-            return orientacion, k
-    if hereda:
-        return "arriba", 0
+        lineas = _de_cualquiera(rejilla, orientacion)
+        if lineas is None:
+            return "sin_encabezado", 0
+        if lineas:
+            return orientacion, lineas
     for orientacion in _BORDES_DE_COLUMNA:
-        if k := _de_cualquiera(rejilla, orientacion):
-            return orientacion, k
+        if lineas := _de_cualquiera(rejilla, orientacion):
+            return orientacion, lineas
     return "sin_encabezado", 0
+
+
+def _heredado(previo: Sequence[str] | None, ancho: int, columnas: Sequence[int]) -> list[str] | None:
+    """Los rótulos de `previo` para las columnas que se conservan de una tabla de `ancho` columnas, o `None`."""
+    if previo is None:
+        return None
+    if len(previo) == ancho:
+        return [previo[j] for j in columnas]
+    return list(previo) if len(previo) == len(columnas) else None
 
 
 def _unir(partes: Sequence[str]) -> str:
@@ -186,8 +245,8 @@ def normalizar_tabla(
 ) -> TablaNormalizada | None:
     """La tabla con un registro por fila, o `None` si su estructura no se recupera.
 
-    Con `encabezado_previo` (el de la última tabla de la página anterior) y las mismas columnas, una tabla sin
-    encabezado arriba ni abajo lo hereda.
+    Con `encabezado_previo` (el de la última tabla de la página anterior) y las mismas columnas, contando o sin contar
+    las vacías, la tabla lo hereda salvo que su primera fila vaya marcada como encabezado o lo repita.
     """
     anchos = Counter(len(fila) for fila in celdas if fila)
     if not anchos:
@@ -202,8 +261,8 @@ def normalizar_tabla(
     if not utiles:
         return TablaNormalizada([], [], "sin_encabezado")
     rejilla = [[completas[i][j] for j in columnas] for i in utiles]
-    hereda = encabezado_previo is not None and len(encabezado_previo) == len(columnas)
-    orientacion, k = _encabezado(rejilla, hereda)
+    heredado = _heredado(encabezado_previo, ancho, columnas)
+    orientacion, k = _encabezado(rejilla, heredado)
 
     transpuesta = orientacion in ("izquierda", "derecha")
     lineas = [list(c) for c in zip(*rejilla, strict=True)] if transpuesta else rejilla
@@ -215,7 +274,7 @@ def normalizar_tabla(
     if k:
         encabezados = [_unir([lineas[i][j].texto for i in cabeza]) for j in range(len(campos))]
     else:
-        encabezados = list(encabezado_previo or []) if hereda and orientacion == "arriba" else []
+        encabezados = heredado if heredado is not None and orientacion == "arriba" else []
     filas = [[c.texto for c in lineas[i]] for i in cuerpo]
     if (sum(map(len, encabezados)) + 2 * len(encabezados)) * len(filas) > PARES_MAX:
         return None

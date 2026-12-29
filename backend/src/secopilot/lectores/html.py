@@ -337,17 +337,19 @@ class CeldaHtml(NamedTuple):
 
 
 def celdas_de_tablas(fragmento: str) -> list[list[CeldaHtml]]:
-    """Las celdas de cada `tr` del fragmento, en orden; lo de una tabla anidada va en sus propias filas.
+    """Las celdas de cada `tr` del fragmento, en orden.
 
     Para las tablas que devuelve el OCR (EBI-48), con los mismos topes de anidación y de elementos que la página.
+    `LecturaFallida` si una tabla lleva otra dentro: sus filas se mezclarían con las de fuera.
     """
     analizador: Any = html5lib.HTMLParser(tree=_Constructor, namespaceHTMLElements=False)
     raiz: Element = analizador.parse(fragmento)
+    for tabla in raiz.iter():
+        if _etiqueta(tabla) == "table" and any(_etiqueta(d) == "table" for d in _descendientes(tabla)):
+            raise LecturaFallida(CAUSA_ILEGIBLE)
     return [
         [
-            CeldaHtml(
-                _texto(c, sin=frozenset({"table"})), _etiqueta(c) == "th", c.get("colspan", ""), c.get("rowspan", "")
-            )
+            CeldaHtml(_texto(c), _etiqueta(c) == "th", c.get("colspan", ""), c.get("rowspan", ""))
             for c in fila
             if _etiqueta(c) in ("td", "th")
         ]
