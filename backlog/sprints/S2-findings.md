@@ -39,3 +39,6 @@ backlog, el PRD o un contrato las aceptan los ingenieros (HITL-2).
 | 32 | EBI-48 | La interfaz no muestra el avance del OCR (`paginas_ocr`) | #148 | S2-09 |
 | 33 | EBI-48 | `ocr/` queda fuera de la CI y de la auditoría de dependencias (104 paquetes), y `.env.example` no menciona `SECOPILOT_MOTOR_OCR` ni `SECOPILOT_OCR_URL` | #148 | PR `factory/` |
 | 34 | EBI-48 | En un PDF cuya `MediaBox` no empieza en (0, 0), las cajas del OCR no coinciden con las del lector nativo | Medido con un PDF sintético en #148 | Fijar un solo sistema de coordenadas antes de que la interfaz resalte zonas |
+| 35 | EBI-135 | Sin negrita ni `<th>`, una primera fila de datos solo de texto, seguida de otra con números, se une al encabezado: el design pide unir los encabezados partidos y nada distingue los dos casos | Gate 2 de #151, reproducido | Contarlo en el pliego real; si aparece, dejar la tabla sin encabezado en los casos ambiguos |
+| 36 | EBI-135 | Una tabla nueva sin marcas, con el mismo número de columnas y al principio de la página siguiente, toma el encabezado de la anterior. Una página nativa no hereda el de una escaneada | #151, Desviaciones | Medirlo en la evaluación local |
+| 37 | EBI-135 | `calidad_unidad` cuenta como ilegibles las palabras con guion y sin dígitos | Tester de EBI-135; amplía el hallazgo 17 | Resolverlo con el 17 |
