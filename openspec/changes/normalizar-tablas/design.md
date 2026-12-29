@@ -26,8 +26,8 @@ S2-04.
   `fila_tabla`: es un bloque `encabezado` con su texto unido y el localizador `p. N, tabla T, encabezado`. Los bloques ya
   leídos conservan su localizador `p. N` hasta que el documento se vuelva a leer.
 - **Calidad.** `calidad_unidad(..., tabla_sin_estructura=True)` (S2-04c) en las páginas con una tabla sin estructura.
-- **Extracción.** `peticion_de_pagina` recibe por bloque `texto_extraccion` si existe y `texto` si no. La verificación
-  de la cita usa siempre `texto`.
+- **Extracción.** `peticion_de_pagina` recibe por bloque `texto_extraccion` si existe y `texto` si no. La cita se
+  verifica contra `texto` y, si no aparece, contra los pares enviados (Decisions, «Cita con encabezados»).
 - **Prompt.** No cambia: ni su texto ni su versión (P24). Solo cambia el contenido de las filas de tabla en la petición.
   Una instrucción sobre los pares iría en EBI-136 (Sprint 3).
 - **Fábricas** (`backend/tests/fabricas/pdf.py`): `tabla_sint(variante: VarianteTabla) -> bytes`, con
@@ -61,6 +61,15 @@ S2-04.
   con las celdas unidas por ` | `, o, si el HTML no da celdas, su texto sin etiquetas. La página lleva
   `tabla_sin_estructura`. Una tabla `sin_encabezado` sí tiene estructura: sus filas son `fila_tabla` con
   `texto_extraccion` nulo.
+- **Cita con encabezados** (29-dic, tras la evaluación local de #151). El prompt pide copiar la fila entera y la fila
+  llega en pares, así que el modelo los copia; al verificar solo contra `texto`, `S1-06-extraccion` bajó al 87,5 % de
+  citas verificadas. Regla nueva, en `dominio`:
+  - primero se busca la cita en `texto`, como hasta ahora: si aparece, nada cambia;
+  - si no, se busca en los pares de una fila o de varias seguidas de la misma página, con la misma normalización. Una
+    cita que mezcla pares con texto de fuera de la tabla se descarta;
+  - `texto_literal` son las celdas cuyos pares toca la cita, unidas por ` | `, tomadas de `texto`. La huella, el
+    fragmento citado y el localizador salen de ese literal, así que dos celdas de una fila siguen siendo dos requisitos;
+  - no se reconstruyen pares alterados: un encabezado cambiado o que no es el de la celda descarta la propuesta.
 - **Comprobaciones locales** (rutina de la fila `S2-04-ocr`, ampliada aquí). Las escribe Fabián a mano, mirando las
   páginas escaneadas, en la tabla de `docs/spikes/ocr-comprobaciones.md` antes de la ventana HITL-4 de esta historia.
   Usan dos tipos nuevos, con las mismas columnas:
