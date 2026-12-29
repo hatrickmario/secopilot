@@ -1,0 +1,81 @@
+{
+  "$defs": {
+    "CategoriaRequisito": {
+      "enum": [
+        "juridica",
+        "financiera",
+        "tecnica",
+        "experiencia",
+        "equipo_de_trabajo",
+        "documental"
+      ],
+      "description": "De qué trata el requisito (PRD §2).",
+      "title": "CategoriaRequisito"
+    },
+    "RolDocumento": {
+      "enum": [
+        "pliego",
+        "anexo_tecnico",
+        "formato",
+        "estudio_previo",
+        "adenda",
+        "cuestionario",
+        "otro"
+      ],
+      "description": "Qué es un documento de una licitación (FR-06).",
+      "title": "RolDocumento"
+    },
+    "VersionDocumento": {
+      "enum": [
+        "proyecto",
+        "definitivo",
+        "unica"
+      ],
+      "description": "Si es un proyecto, el definitivo o el documento no tiene versiones.",
+      "title": "VersionDocumento"
+    }
+  },
+  "type": "object",
+  "description": "Lo que devuelve el modelo para un documento; `rol` nulo es que no basta la información.",
+  "title": "SalidaClasificacion",
+  "properties": {
+    "rol": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RolDocumento"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "version": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VersionDocumento"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "categorias": {
+      "type": "array",
+      "title": "Categorias",
+      "items": {
+        "$ref": "#/$defs/CategoriaRequisito"
+      }
+    },
+    "motivo": {
+      "type": "string",
+      "title": "Motivo"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "rol",
+    "version",
+    "categorias",
+    "motivo"
+  ]
+}

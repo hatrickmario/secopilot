@@ -12,6 +12,7 @@ class CondicionPublicacion(StrEnum):
 
     sin_documentos_vigentes = "sin_documentos_vigentes"
     documentos_en_proceso = "documentos_en_proceso"
+    documentos_sin_clasificar = "documentos_sin_clasificar"
     requisitos_pendientes = "requisitos_pendientes"
     # Solo aparece sola: alguien escribió en el borrador mientras se comprobaban las demás.
     cambios_concurrentes = "cambios_concurrentes"
@@ -34,24 +35,30 @@ def condiciones_incumplidas(
     *,
     hay_pendientes: bool,
     contenedores: Collection[UUID] = (),
+    con_rol_fijado: Collection[UUID] = (),
 ) -> list[CondicionPublicacion]:
     """Las condiciones que no se cumplen; vacía si se puede publicar.
 
     `trabajos` son los de la versión vigente de la licitación. Hay documentos en proceso si queda algún trabajo por
     terminar, también de validación, o si algún documento sigue en cola porque le falta el trabajo. Un documento
     cuya lectura o extracción falló no impide publicar. `contenedores` son los ZIP: no son documentos vigentes (cuentan
-    sus hijos), pero mientras no se han expandido siguen en proceso.
+    sus hijos), pero mientras no se han expandido siguen en proceso. Un documento `sin_clasificar` impide publicar;
+    `con_rol_fijado` son los que tienen rol del usuario.
     """
     todos = list(trabajos)
     activos = any(t.estado in (EstadoTrabajo.pendiente, EstadoTrabajo.en_curso) for t in todos)
-    en_proceso = any(
-        estado_documento(t for t in todos if t.unidad_id == d) in _EN_PROCESO for d in (*documentos, *contenedores)
-    )
+    estados = {
+        d: estado_documento((t for t in todos if t.unidad_id == d), rol_fijado=d in con_rol_fijado)
+        for d in (*documentos, *contenedores)
+    }
+    en_proceso = any(estado in _EN_PROCESO for estado in estados.values())
     incumplidas = []
     if not documentos:
         incumplidas.append(CondicionPublicacion.sin_documentos_vigentes)
     if activos or en_proceso:
         incumplidas.append(CondicionPublicacion.documentos_en_proceso)
+    if EstadoDocumento.sin_clasificar in estados.values():
+        incumplidas.append(CondicionPublicacion.documentos_sin_clasificar)
     if hay_pendientes:
         incumplidas.append(CondicionPublicacion.requisitos_pendientes)
     return incumplidas

@@ -4,12 +4,16 @@ El original se guarda tal cual; aquí solo se decide si se admite (extensión, f
 """
 
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
+from typing import ClassVar, NamedTuple, TypedDict
 from uuid import UUID
 
+from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
+from secopilot.dominio.requisitos import CategoriaRequisito
+from secopilot.dominio.trabajos import TipoPropietario
 
 # La firma de cada formato se busca en los primeros `VENTANA_FIRMA` bytes (design.md de `adjuntar-pdf`).
 VENTANA_FIRMA = 1024
@@ -55,6 +59,125 @@ class TipoContenido(StrEnum):
     zip = "zip"
 
 
+class RolDocumento(StrEnum):
+    """Qué es un documento de una licitación (FR-06)."""
+
+    pliego = "pliego"
+    anexo_tecnico = "anexo_tecnico"
+    formato = "formato"
+    estudio_previo = "estudio_previo"
+    adenda = "adenda"
+    cuestionario = "cuestionario"
+    otro = "otro"
+
+
+class VersionDocumento(StrEnum):
+    """Si es un proyecto, el definitivo o el documento no tiene versiones."""
+
+    proyecto = "proyecto"
+    definitivo = "definitivo"
+    unica = "unica"
+
+
+class Vigencia(StrEnum):
+    """Si el documento rige. `retirado` solo lo deja retirarlo (S2-08)."""
+
+    vigente = "vigente"
+    sustituido = "sustituido"
+    retirado = "retirado"
+
+
+def efectivo[T](sistema: T | None, usuario: T | None) -> T | None:
+    """El valor que vale: manda el del usuario si lo hay (S2-plan §4.7)."""
+    return sistema if usuario is None else usuario
+
+
+class ValorDoble[T](NamedTuple):
+    """El valor del sistema y el del usuario de un campo."""
+
+    sistema: T | None
+    usuario: T | None
+
+
+class CorreccionClasificacion(TypedDict, total=False):
+    """Los campos que administración corrige; una clave ausente no cambia y `None` borra la corrección."""
+
+    rol: RolDocumento | None
+    version: VersionDocumento | None
+    categorias: list[CategoriaRequisito] | None
+    vigencia: Vigencia | None
+
+
+@dataclass(frozen=True)
+class Clasificacion:
+    """Rol, versión, categorías y vigencia de un documento de licitación. La vigencia del sistema no se guarda.
+
+    Cada campo es `None` mientras el documento no está clasificado y el usuario no lo ha fijado.
+    """
+
+    rol_sistema: RolDocumento | None = None
+    rol_usuario: RolDocumento | None = None
+    version_sistema: VersionDocumento | None = None
+    version_usuario: VersionDocumento | None = None
+    categorias_sistema: tuple[CategoriaRequisito, ...] | None = None
+    categorias_usuario: tuple[CategoriaRequisito, ...] | None = None
+    vigencia_usuario: Vigencia | None = None
+
+    def _campo[T](self, sistema: T | None, usuario: T | None) -> ValorDoble[T] | None:
+        # El modelo no clasifica sin rol: tener rol del sistema es estar clasificado.
+        clasificado = self.rol_sistema is not None
+        return ValorDoble(sistema, usuario) if clasificado or usuario is not None else None
+
+    @property
+    def rol(self) -> ValorDoble[RolDocumento] | None:
+        return self._campo(self.rol_sistema, self.rol_usuario)
+
+    @property
+    def version(self) -> ValorDoble[VersionDocumento] | None:
+        return self._campo(self.version_sistema, self.version_usuario)
+
+    @property
+    def categorias(self) -> ValorDoble[tuple[CategoriaRequisito, ...]] | None:
+        return self._campo(self.categorias_sistema, self.categorias_usuario)
+
+    @property
+    def vigencia(self) -> ValorDoble[Vigencia] | None:
+        """El del sistema es `vigente` en cuanto el documento tiene rol (FR-06)."""
+        if (self.rol_sistema, self.rol_usuario, self.vigencia_usuario) == (None, None, None):
+            return None
+        return ValorDoble(Vigencia.vigente, self.vigencia_usuario)
+
+
+def corregir_clasificacion(actual: Clasificacion, cambios: CorreccionClasificacion) -> Clasificacion:
+    """La clasificación con los valores del usuario de `cambios`; los del sistema no se tocan."""
+    categorias = actual.categorias_usuario
+    if "categorias" in cambios:
+        nuevas = cambios["categorias"]
+        categorias = None if nuevas is None else tuple(dict.fromkeys(nuevas))
+    return replace(
+        actual,
+        rol_usuario=cambios.get("rol", actual.rol_usuario),
+        version_usuario=cambios.get("version", actual.version_usuario),
+        categorias_usuario=categorias,
+        vigencia_usuario=cambios.get("vigencia", actual.vigencia_usuario),
+    )
+
+
+@dataclass(frozen=True)
+class ResultadoClasificacion:
+    """El resultado de la etapa `clasificacion`: `cerrar` escribe los valores del sistema (ADR-008 §3.7)."""
+
+    causa_retirado: ClassVar[str] = CAUSA_DOCUMENTO_RETIRADO
+
+    tipo_propietario: TipoPropietario
+    owner_id: OwnerId
+    ambito_id: UUID
+    documento_id: UUID
+    rol: RolDocumento
+    version: VersionDocumento | None
+    categorias: tuple[CategoriaRequisito, ...]
+
+
 @dataclass(frozen=True)
 class RechazadoZip:
     """Una entrada de un ZIP que no se convirtió en documento; `existente_id` solo en `duplicado`."""
@@ -78,6 +201,7 @@ class Documento:
     origen_zip_id: UUID | None = None  # el ZIP adjuntado del que sale
     ruta_interna: str | None = None
     formato: Formato = Formato.pdf
+    clasificacion: Clasificacion = Clasificacion()
 
 
 @dataclass(frozen=True)
