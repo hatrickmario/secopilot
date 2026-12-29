@@ -72,8 +72,13 @@ S2-04.
     una celda suelta (`1,5`) no diría qué mide a la validación, a la valoración ni a quien revisa;
   - si la cita no cubre filas enteras, la huella sale del literal y de los pares citados: dos requisitos de una misma
     fila siguen siendo dos. Si las cubre, sale del literal, como en una cita sin encabezados;
-  - si los mismos pares están en filas con distinto `texto`, no se sabe cuál se cita y la propuesta se descarta. Si el
-    `texto` es el mismo, vale la primera. El bloque, el localizador y el fragmento son los de la primera fila citada.
+  - si los mismos pares están en varios sitios, primero valen los que cubren filas enteras (una fila con una celda vacía
+    puede ser parte de otra más larga). Si aun así el `texto` normalizado de las filas es distinto, no se sabe cuál se
+    cita y la propuesta se descarta; si es el mismo, vale la primera. El bloque, el localizador y el fragmento son los de
+    la primera fila citada;
+  - límites: un valor que contiene ` | ` cuenta como varios trozos, y una cita puede acabar en uno de ellos. Dos
+    requisitos de una misma fila se ven con el mismo texto, y la validación y la valoración reciben las celdas sin
+    encabezados, como antes de este change.
 - **Comprobaciones locales** (rutina de la fila `S2-04-ocr`, ampliada aquí). Las escribe Fabián a mano, mirando las
   páginas escaneadas, en la tabla de `docs/spikes/ocr-comprobaciones.md` antes de la ventana HITL-4 de esta historia.
   Usan dos tipos nuevos, con las mismas columnas:
