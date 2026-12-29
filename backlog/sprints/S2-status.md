@@ -4,11 +4,11 @@ Objetivo: cualquier proceso del dataset entra completo en el borrador: ZIP, todo
 proyecto y definitivo, adendas cargadas al crear y la ficha completa de SECOP II (`S2-plan.md`).
 Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) el 26-dic.
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
-Actualizado: 2026-12-24, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
+Actualizado: 2026-12-28, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: Fabián evalúa y aprueba EBI-48 (#148) con `make ocr`: filas `S2-04-ocr` (sola, sobre una base nueva) y
-`S1-06-extraccion`. EBI-135 espera a que se fusione y a las comprobaciones de tipo `celda` e `identificador` que escribe
-Fabián en `docs/spikes/ocr-comprobaciones.md`. Un ingeniero lanza `make e2e-navegador` para
+Próxima acción: el run sigue con EBI-135 (lote 1), en curso; necesita `make grabar` con la autorización de MJ. Antes de su
+HITL-4, Fabián escribe las comprobaciones de tipo `celda` e `identificador` en `docs/spikes/ocr-comprobaciones.md`. Un
+ingeniero lanza `make e2e-navegador` para
 EBI-153 y EBI-154.
 
 ## Historias
@@ -31,8 +31,8 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 1 | 10 | EBI-140 · Marcas de agua | `marcas-de-agua` | 5 | merged | [#141](https://github.com/hatrickmario/secopilot/pull/141) | HITL-4 de Fabián (23-dic), sin regresión |
 | 1 | 11 | S2-04c · EBI-155 · Calidad de lectura | `calidad-lectura` | 5 | merged | [#142](https://github.com/hatrickmario/secopilot/pull/142) | HITL-4 de Fabián (23-dic), sin regresión; falta medir `FIJACION DE INDICADORES.pdf` desde S2-04 |
 | 1 | 12 | S2-03 · EBI-47 · DOCX, XLSX y HTML | `leer-docx-xlsx-html` | 8 | merged | [#145](https://github.com/hatrickmario/secopilot/pull/145) | HITL-4 de Fabián (24-dic), sin regresión; formatos 3 de 3 |
-| 1 | 13 | S2-04 · EBI-48 · OCR en segundo plano | `ocr-segundo-plano` | 8 | awaiting-human | [#148](https://github.com/hatrickmario/secopilot/pull/148) | HITL-4 de Fabián: `make ocr`, filas `S2-04-ocr` y `S1-06-extraccion` |
-| 1 | 14 | EBI-135 · Normalizar tablas | `normalizar-tablas` | 8 | todo | — | HITL-4; `make grabar` (agente) |
+| 1 | 13 | S2-04 · EBI-48 · OCR en segundo plano | `ocr-segundo-plano` | 8 | merged | [#148](https://github.com/hatrickmario/secopilot/pull/148) | HITL-4 de Fabián (28-dic), 9 de 9 y sin regresión; medido en CPU, no en el Mac de referencia |
+| 1 | 14 | EBI-135 · Normalizar tablas | `normalizar-tablas` | 8 | in-progress | — | HITL-4; `make grabar` (agente) |
 | 1 | 15 | S2-05 · EBI-78 · Clasificar documentos | `clasificar-documentos` | 8 | todo | — | HITL-4; `make grabar` (agente); fila `S2-05-clasificacion` |
 | 1 | 16 | S2-06 · EBI-79 · Precedencia y avisos | `precedencia-documentos` | 5 | todo | — | — |
 | 1 | 17 | S2-08 · EBI-84 · Agregar, retirar, reemplazar y reintentar | `operar-documentos` | 8 | todo | — | — |
@@ -58,6 +58,9 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 
 - 23-dic, MJ: autoriza `make grabar` para EBI-145, una vez y solo lo que falta. Lanzada en su Mac; la grabación de
   experiencia no se repite.
+- 28-dic, Fabián (#148): el límite de hilos con OCR (hallazgo 29) se acepta por ahora y va en una historia nueva que limite
+  cuántas lecturas con OCR se reclaman a la vez; la caché del OCR (30) se resuelve en S2-08; las cajas desplazadas (34) se
+  corrigen antes de que la interfaz resalte zonas.
 
 ## Pendiente de decidir
 
@@ -73,7 +76,6 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 
 - Qué historia lleva el localizador a `Cita` (hallazgo 22): S2-09 o una nueva, porque cambia el contrato.
 
-- Reparto de hilos con OCR (hallazgo 29): reservar hilos para los documentos sin OCR en una historia nueva o aceptarlo.
 
 ## Pendiente para el close
 
