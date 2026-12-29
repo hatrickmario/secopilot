@@ -85,6 +85,3 @@ E2E (G3, del dev): el flujo de administración pasa por `clasificacion` con la g
   los que no tienen ninguna letra ni cifra. Si el primer bloque pasa él solo de 6.000 caracteres, se trunca.
 - El avance (`…/avance`) deriva el estado con el rol del usuario, como el listado de documentos.
 - Pruebas de S1: `test_cola_worker.py` limita `etapas` en dos pruebas que usaban el contenedor por defecto.
-- Sin resolver: `test_fallo_del_modelo_al_clasificar[no-es-json]` exige `esquema_incumplido` y el cliente del modelo
-  da `json_invalido` para un texto que no es JSON (spec `cliente-modelo`). No se cambió la causa; la prueba es del
-  tester.
