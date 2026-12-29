@@ -174,9 +174,10 @@ def publicar(
     owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
     contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
 ) -> Licitacion:
-    """Exige documentos, ninguno en proceso y ningún requisito pendiente. Publicada, es de solo lectura.
+    """Exige documentos, ninguno en proceso ni `sin_clasificar` y ningún requisito pendiente.
 
-    Desde ese momento la ven las empresas. Un documento que no se pudo leer no impide publicar.
+    Publicada, es de solo lectura y desde ese momento la ven las empresas. Un documento que no se pudo leer no impide
+    publicar.
     """
     try:
         licitacion = publicar_licitacion(contenedor, licitacion_id, owner_id=owner_id)

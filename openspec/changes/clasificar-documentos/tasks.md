@@ -73,10 +73,16 @@ E2E (G3, del dev): el flujo de administración pasa por `clasificacion` con la g
 - El `PATCH` no escribe con `escribir_en_borrador`: usa `RepositorioDocumentos.corregir`, que como `corregir_ficha`
   exige el borrador, escribe y sube `version_cambios` en una sola operación. Con dos pasos, borrar un rol podía quedar
   escrito en una licitación ya publicada.
-- `sin_clasificar` deja de contar el fallo con rol del usuario solo si además la extracción ya está encolada. Si no lo
-  está (el latido venció y agotó los intentos después de fijar el rol), sigue `sin_clasificar` y repetir el `PATCH` la
-  encola.
-- Si el rol se fija mientras la clasificación está en cola y después falla, el cierre del trabajo encola la extracción.
+- `sin_clasificar` deja de contar el fallo con rol del usuario solo si además la extracción ya está encolada: nunca
+  queda `procesado` un documento cuyos requisitos no se han pedido.
+- Si el rol se fija mientras la clasificación está en cola o en curso y después falla, lo encola el cierre del trabajo
+  (`cerrar`) y, si agota los intentos por latido vencido, `reencolar_vencidos`, en la misma transacción. El puerto
+  `AlmacenTrabajos.reencolar_vencidos` recibe para ello una función que propone esa extracción.
+- Si la clasificación ya había fallado, el `PATCH` encola la extracción en otra transacción que la que guarda el rol.
+  Si el proceso cae o el encolado falla entre las dos, el rol queda guardado y el documento sigue `sin_clasificar`
+  (bloquea la publicación); repetir el `PATCH` con el rol la encola, y no la duplica.
+- El `PATCH` admite el documento ZIP contenedor, como cualquier otro de la licitación: guarda sus valores del usuario y
+  no encola nada, porque un ZIP no se clasifica. Queda para S2-06, que calcula la vigencia.
 - Borrar (`null`) el rol fijado de un documento cuya clasificación falló lo devuelve a `sin_clasificar` y bloquea la
   publicación. La extracción ya encolada o hecha y sus requisitos se conservan; volver a fijarlo no los duplica.
 - El cierre de una `clasificacion` en una licitación ya publicada es `descartado`, como el de una `extraccion`.
