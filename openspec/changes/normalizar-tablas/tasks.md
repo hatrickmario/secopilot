@@ -1,6 +1,6 @@
 ## 1. Tareas
 
-- [ ] 1.1 `lectores/tablas.py`: `normalizar_tabla` y `tabla_desde_html` (100 % de ramas en las reglas)
+- [x] 1.1 `lectores/tablas.py`: `normalizar_tabla` y `tabla_desde_html` (100 % de ramas en las reglas)
 - [ ] 1.2 `lectores/pdf.py`: celdas por centro de carácter, normalización, continuación entre páginas y tablas giradas
   sin `/Rotate`
 - [ ] 1.3 Las tablas del OCR (S2-04) pasan por `tabla_desde_html` y `normalizar_tabla`

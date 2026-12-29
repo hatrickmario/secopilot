@@ -11,7 +11,7 @@ La codificación es la que declare el archivo (BOM o `meta`); sin declaración, 
 import itertools
 import re
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, NamedTuple
 from xml.etree.ElementTree import Element
 
 import html5lib
@@ -327,22 +327,37 @@ def _tramos(secciones: list[list[BloqueLeido]]) -> Iterator[list[BloqueLeido]]:
         yield from por_caracteres(seccion)
 
 
-def filas_de_tablas(fragmento: str) -> list[list[str]]:
-    """El texto de las celdas de cada `tr` del fragmento, en orden; lo de una tabla anidada va en sus propias filas.
+class CeldaHtml(NamedTuple):
+    """Una celda `td` o `th` de un fragmento, con sus `colspan` y `rowspan` sin interpretar."""
+
+    texto: str
+    es_th: bool
+    colspan: str
+    rowspan: str
+
+
+def celdas_de_tablas(fragmento: str) -> list[list[CeldaHtml]]:
+    """Las celdas de cada `tr` del fragmento, en orden; lo de una tabla anidada va en sus propias filas.
 
     Para las tablas que devuelve el OCR (EBI-48), con los mismos topes de anidación y de elementos que la página.
     """
     analizador: Any = html5lib.HTMLParser(tree=_Constructor, namespaceHTMLElements=False)
     raiz: Element = analizador.parse(fragmento)
     return [
-        [_texto(c, sin=frozenset({"table"})) for c in fila if _etiqueta(c) in ("td", "th")]
+        [
+            CeldaHtml(
+                _texto(c, sin=frozenset({"table"})), _etiqueta(c) == "th", c.get("colspan", ""), c.get("rowspan", "")
+            )
+            for c in fila
+            if _etiqueta(c) in ("td", "th")
+        ]
         for fila in raiz.iter()
         if _etiqueta(fila) == "tr"
     ]
 
 
 def texto_de_fragmento(fragmento: str) -> str:
-    """El texto visible de un fragmento, con los mismos topes que `filas_de_tablas` (EBI-48)."""
+    """El texto visible de un fragmento, con los mismos topes que `celdas_de_tablas` (EBI-48)."""
     analizador: Any = html5lib.HTMLParser(tree=_Constructor, namespaceHTMLElements=False)
     raiz: Element = analizador.parse(fragmento)
     return _texto(raiz)
