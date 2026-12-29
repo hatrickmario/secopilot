@@ -311,6 +311,16 @@ def test_la_fila_cubierta_entera_gana_a_la_que_contiene_los_mismos_pares() -> No
     assert _citado("Requisito: Poliza | Valor: 10", bloques) == (bloques[1].texto, bloques[1].localizador)
 
 
+def test_el_mismo_valor_en_columnas_distintas_es_ambiguo_aunque_el_texto_normalizado_coincida() -> None:
+    bloques = _filas(
+        ("SINT liquidez | 5 | ", "Indicador: SINT liquidez | Minimo: 5"),
+        ("SINT liquidez |  | 5", "Indicador: SINT liquidez | Maximo: 5"),
+    )
+
+    assert _citado("Indicador: SINT liquidez", bloques) is None
+    assert _citado("Maximo: 5", bloques) == ("SINT liquidez |  | 5", bloques[1].localizador)
+
+
 def test_las_filas_que_solo_difieren_en_mayusculas_no_son_ambiguas() -> None:
     bloques = _filas(
         ("Liquidez | 1,5", "Indicador: Liquidez | Valor: 1,5"),
