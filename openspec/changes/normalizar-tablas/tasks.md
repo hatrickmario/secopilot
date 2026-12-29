@@ -35,9 +35,11 @@ extracción usa `ClienteSimulado`.
 - `normalizar-tablas:tabla-sin-estructura`
 - `normalizar-tablas:cita-de-una-fila-de-tabla`
 - `normalizar-tablas:cita-con-la-etiqueta-del-encabezado`
+- `normalizar-tablas:cita-con-un-encabezado-que-no-es-el-de-la-celda`
 
 Unitarias (dev): tabla de casos de `normalizar_tabla` (orientaciones, vacías, partidos, combinadas, sin encabezado,
-columnas incoherentes) y de `tabla_desde_html` (`colspan`, `rowspan`, HTML roto). Las pruebas de `leer-pdf` siguen en
+columnas incoherentes), de `tabla_desde_html` (`colspan`, `rowspan`, HTML roto) y de la cita con encabezados
+(`test_requisitos_dominio.py`). Las pruebas de `leer-pdf` siguen en
 verde; si alguna fila de la fábrica de S1 cambia de texto, el PR lo explica.
 
 Integración (G2) y E2E (G3) del dev: en verde con las grabaciones nuevas. Comprobación local (ingeniero):
@@ -107,4 +109,9 @@ Integración (G2) y E2E (G3) del dev: en verde con las grabaciones nuevas. Compr
 - **Interfaz:** `TablaNormalizada` añade `registros`, `lineas_encabezado` y `campos` (de qué fila o columna sale cada
   cosa), y `lectores.pdf.paginas_con_tabla_girada` cuenta las páginas con la señal para la evaluación local.
 - **Comprobaciones locales:** un `identificador` sin «Junto a» (la n.º 14 de S0-05) se sigue contando con las de S0-05.
+- **Cita con encabezados, filas sin alinear:** los pares se alinean con las celdas partiendo `texto` y
+  `texto_extraccion` por ` | `. Si no casan, o si un par sin encabezado no es el primero (no se distingue del resto de un
+  valor con ` | `), la fila se cita y se guarda entera; en esa fila una cita que solo toque un encabezado no se descarta.
+- **Cita con encabezados, valores repetidos:** la huella sale del literal, así que el mismo valor citado en dos filas de
+  una página es un solo requisito, con el localizador del primero que se propone.
 - **Contact set:** se actualiza también `docs/adr/ADR-008-backend-api.md`.

@@ -373,7 +373,7 @@ def test_una_empresa_no_ve_lo_que_no_esta_validado_y_los_requisitos_se_filtran_y
     assert _requisitos(contenedor, publicada, documento_id=uuid4()) == ([], 0)
 
 
-def test_el_modelo_recibe_los_pares_de_una_fila_y_la_cita_se_verifica_contra_el_literal() -> None:
+def test_el_modelo_recibe_los_pares_de_una_fila_y_de_la_cita_se_guarda_el_literal() -> None:
     enviados: list[str] = []
 
     class _Espia(ClienteSimulado):
@@ -382,7 +382,7 @@ def test_el_modelo_recibe_los_pares_de_una_fila_y_la_cita_se_verifica_contra_el_
             return super().completar(peticion, intento)
 
     cliente = ClienteValidado(
-        _Espia([_salida(_propuesta("liquidez | 1,50"), _propuesta("Minimo: 1,50"))]),
+        _Espia([_salida(_propuesta("liquidez | 1,50"), _propuesta("Minimo: 1,50"), _propuesta("Maximo: 1,50"))]),
         concurrencia_max=1,
         precios=RAIZ / "prompts" / "precios.yaml",
     )
@@ -394,4 +394,7 @@ def test_el_modelo_recibe_los_pares_de_una_fila_y_la_cita_se_verifica_contra_el_
     (enviado,) = enviados
     assert "\nIndicador | Minimo\nIndicador: liquidez | Minimo: 1,50\n" in enviado
     requisitos, _ = _requisitos(contenedor, licitacion_id)
-    assert [(r.texto_literal, r.localizador) for r in requisitos] == [("liquidez | 1,50", "p. 1, tabla 1, fila 1")]
+    assert sorted((r.texto_literal, r.localizador) for r in requisitos) == [
+        ("1,50", "p. 1, tabla 1, fila 1"),
+        ("liquidez | 1,50", "p. 1, tabla 1, fila 1"),
+    ]

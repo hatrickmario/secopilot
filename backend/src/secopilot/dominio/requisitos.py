@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import ClassVar
 from uuid import UUID
 
-from secopilot.dominio.bloques import Bloque
+from secopilot.dominio.bloques import Bloque, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import TipoPropietario
 
@@ -192,6 +192,59 @@ def bloque_de_cita(cita: str, bloques: Sequence[Bloque]) -> UUID | None:
     return encontrado
 
 
+def _celdas_y_pares(texto: str, pares: str) -> list[tuple[str, str]] | None:
+    """Cada celda con texto de la fila junto a su par; `None` si no se pueden alinear sin ambigüedad.
+
+    Un par es `encabezado: valor`, o el valor solo si su columna no tiene encabezado. Fuera de la primera posición, un
+    valor solo no se distingue del resto de un valor que lleva el separador: no se adivina.
+    """
+    celdas = [celda for celda in texto.split(" | ") if celda]
+    partes = pares.split(" | ")
+    if len(celdas) != len(partes):
+        return None
+    alineadas = list(zip(celdas, partes, strict=True))
+    if all(par.endswith(f": {celda}") or (i == 0 and par == celda) for i, (celda, par) in enumerate(alineadas)):
+        return alineadas
+    return None
+
+
+def _cita_en_pares(cita: str, bloques: Sequence[Bloque]) -> tuple[UUID, str] | None:
+    """La fila del primer par citado y las celdas cuyo valor toca la cita, si está en los pares de filas seguidas.
+
+    Son los pares que recibió el modelo. `None` si la cita no está, sale de esas filas o solo toca encabezados. De una
+    fila que no se puede alinear (`_celdas_y_pares`) se toca y se guarda la fila entera.
+    """
+    buscada = normalizar(cita)
+    trozos: list[str] = []
+    valores: list[tuple[int, int, UUID, str]] = []  # inicio y fin en el texto de pares, fila y celda
+    largo, union = 0, ""
+    for bloque in bloques:
+        if not normalizar(bloque.texto):
+            continue
+        if bloque.tipo is not TipoBloque.fila_tabla or bloque.texto_extraccion is None:
+            union = "\n" if trozos else ""  # ninguna cita normalizada lleva un salto de línea: no lo cruza
+            continue
+        alineadas = _celdas_y_pares(bloque.texto, bloque.texto_extraccion)
+        for celda, par in alineadas or [(bloque.texto, bloque.texto_extraccion)]:
+            trozo = normalizar(par)
+            if not trozo:
+                continue
+            trozos.append(union + trozo)
+            largo += len(union) + len(trozo)
+            union = " "
+            if valor := normalizar(celda):
+                desde = largo - len(valor) if alineadas else largo - len(trozo)
+                valores.append((desde, largo, bloque.id, celda))
+    inicio = "".join(trozos).find(buscada)
+    if inicio < 0:
+        return None
+    fin = inicio + len(buscada)
+    citados = [(fila, celda) for desde, hasta, fila, celda in valores if desde < fin and hasta > inicio]
+    if not citados:
+        return None
+    return citados[0][0], " | ".join(celda for _, celda in citados)
+
+
 def fragmento_de_cita(bloque_id: UUID, bloques: Sequence[Bloque]) -> str:
     """El bloque donde empieza la cita, el anterior y el siguiente de su página, uno por línea (FR-30)."""
     posicion = next(i for i, b in enumerate(bloques) if b.id == bloque_id)
@@ -210,7 +263,9 @@ def verificar_propuesta(
 ) -> Requisito | CausaDescarte:
     """El requisito, si su tipo y su categoría existen y su cita está en la página citada; si no, por qué se descarta.
 
-    `bloques` son los de la página citada, en orden.
+    La cita se busca en el texto de la página y, si no aparece, en los pares `encabezado: valor` de sus filas de tabla:
+    entonces el literal del requisito son las celdas citadas, no lo que copió el modelo. `bloques` son los de la página
+    citada, en orden.
     """
     if tipo not in TipoRequisito:
         return CausaDescarte.tipo_desconocido
@@ -218,7 +273,10 @@ def verificar_propuesta(
         return CausaDescarte.categoria_desconocida
     bloque_id = bloque_de_cita(texto_literal, bloques)
     if bloque_id is None:
-        return CausaDescarte.cita_no_verificada
+        en_pares = _cita_en_pares(texto_literal, bloques) if normalizar(texto_literal) else None
+        if en_pares is None:
+            return CausaDescarte.cita_no_verificada
+        bloque_id, texto_literal = en_pares
     return Requisito(
         id=requisito_id,
         documento_id=documento_id,
