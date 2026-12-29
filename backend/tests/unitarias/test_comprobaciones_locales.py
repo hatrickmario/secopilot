@@ -1052,7 +1052,8 @@ def test_las_comprobaciones_de_ocr_del_repositorio_tienen_las_del_archivo_de_la_
     archivo = Path(modulo._ruta_de_ocr(fila.archivo))
 
     assert archivo.name == "FIJACION DE INDICADORES.pdf"
-    assert len(modulo._comprobaciones_de(archivo.name)) == 9
+    # 9 del spike S0-05 y 17 de celda e identificador de EBI-135 (filas 16 a 32).
+    assert len(modulo._comprobaciones_de(archivo.name)) == 26
 
 
 def _comprobaciones_de_tabla(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *filas: str) -> None:
