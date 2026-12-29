@@ -1,6 +1,6 @@
 """Etapa `lectura` (FR-05): del original en S3 a los bloques con localizador.
 
-La etapa no escribe nada: devuelve el `ResultadoLectura` y `cerrar` lo guarda en la transacción que comprueba el token
+Los bloques no se escriben aquí (solo el avance y la caché del OCR, `servicios.ocr`): la etapa devuelve el `ResultadoLectura` y `cerrar` lo guarda en la transacción que comprueba el token
 de reclamo, así que un trabajo reencolado por latido vencido no deja bloques (ADR-008 §3.7).
 """
 
@@ -21,12 +21,13 @@ from secopilot.dominio.documentos import (
 )
 from secopilot.dominio.trabajos import Ambito, Trabajo
 from secopilot.dominio.zip import ResultadoExpansion
-from secopilot.lectores.comun import BloqueLeido, Lectura, LecturaFallida
+from secopilot.lectores.comun import BloqueLeido, Lectura, LecturaFallida, Unidad
 from secopilot.lectores.docx import leer_docx
 from secopilot.lectores.html import leer_html_proceso
 from secopilot.lectores.pdf import leer_pdf
 from secopilot.lectores.xlsx import leer_xlsx
 from secopilot.servicios.etapas import EtapaFallida
+from secopilot.servicios.ocr import leer_paginas_sin_texto
 from secopilot.servicios.zip import expandir_documento
 
 if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría un ciclo
@@ -72,15 +73,21 @@ def calidad_de_pagina(bloques: Sequence[BloqueLeido]) -> float | None:
 def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectura:
     """Lee el documento del trabajo, de una licitación o del repositorio de una empresa. `EtapaFallida` si el documento se retiró o no se puede abrir; los fallos de S3 se propagan."""
     documento, original = _documento_y_original(contenedor, trabajo)
-    return _leer_original(trabajo, documento.formato, original)
+    return _leer_original(contenedor, trabajo, documento, original)
 
 
-def _leer_original(trabajo: Trabajo, formato: Formato, original: bytes) -> ResultadoLectura:
+def _leer_original(
+    contenedor: "Contenedor", trabajo: Trabajo, documento: Documento | DocumentoEmpresa, original: bytes
+) -> ResultadoLectura:
+    formato = documento.formato
     ambito_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
     try:
         lectura = LECTORES[formato](original)
     except LecturaFallida as fallo:
         raise EtapaFallida(fallo.causa) from None
+    tiempos, con_ocr = None, formato is Formato.pdf and contenedor.motor_ocr is not None
+    if con_ocr:
+        lectura, tiempos = leer_paginas_sin_texto(contenedor, trabajo, documento.huella_sha256, original, lectura)
     bloques = tuple(
         Bloque(
             id=uuid4(),
@@ -97,7 +104,8 @@ def _leer_original(trabajo: Trabajo, formato: Formato, original: bytes) -> Resul
         for b in unidad.bloques
     )
     # Solo un PDF puede traer páginas sin texto que leer, y solo su calidad se mide: en los demás es 1 (S2-plan §4.3).
-    calidades = tuple(calidad_de_pagina(u.bloques) if formato is Formato.pdf else 1.0 for u in lectura.unidades)
+    # Una página que tras el OCR sigue sin palabras vale 0 (S2-plan §4.4); sin motor, no tiene calidad.
+    calidades = tuple(1.0 if formato is not Formato.pdf else _calidad(u, con_ocr) for u in lectura.unidades)
     return ResultadoLectura(
         tipo_propietario=trabajo.tipo_propietario,
         owner_id=propietario,
@@ -107,7 +115,13 @@ def _leer_original(trabajo: Trabajo, formato: Formato, original: bytes) -> Resul
             len(lectura.unidades), tuple(u.numero for u in lectura.unidades if u.requiere_ocr), calidades=calidades
         ),
         bloques=bloques,
+        ocr=tiempos,
     )
+
+
+def _calidad(unidad: Unidad, con_ocr: bool) -> float | None:
+    calidad = calidad_de_pagina(unidad.bloques)
+    return 0.0 if calidad is None and unidad.requiere_ocr and con_ocr else calidad
 
 
 def etapa_lectura(contexto: Any, trabajo: Trabajo) -> ResultadoLectura | ResultadoExpansion:
@@ -119,4 +133,4 @@ def etapa_lectura(contexto: Any, trabajo: Trabajo) -> ResultadoLectura | Resulta
     documento, original = _documento_y_original(contenedor, trabajo)
     if documento.tipo_contenido is TipoContenido.zip:
         return expandir_documento(contenedor, trabajo, documento, original)
-    return _leer_original(trabajo, documento.formato, original)
+    return _leer_original(contenedor, trabajo, documento, original)

@@ -410,3 +410,17 @@ def test_leer_otros_formatos_rellena_lo_que_habia_y_baja_borrando_antes_los_dato
     for borrado in ("vinculos_fijados", "vinculos", "trabajos"):
         assert bajar.index(f"DELETE FROM {borrado} WHERE") < bajar.index("DELETE FROM documentos")  # noqa: S608
     assert bajar.index("DELETE FROM documentos") < bajar.index("MODIFY caja_x0 DOUBLE NOT NULL")
+
+
+def test_el_ocr_anade_dos_tablas_y_columnas_nulas_en_lecturas() -> None:
+    subir = _ddl("0019:0020")
+    bajar = _ddl("0020:0019", bajar=True)
+
+    assert "CREATE TABLE ocr_paginas" in subir
+    assert "PRIMARY KEY (owner_id, huella_sha256, pagina, version_motor)" in subir
+    assert "FOREIGN KEY(documento_id) REFERENCES documentos (id) ON DELETE CASCADE" in subir
+    for columna in ("ocr_segundos", "ocr_paginas", "ocr_paralelo"):
+        assert re.search(rf"ADD COLUMN {columna} \w+(?! NOT NULL)\b", subir)
+        assert f"DROP COLUMN {columna}" in bajar
+    assert "DROP TABLE ocr_paginas" in bajar
+    assert "DROP TABLE progreso_ocr" in bajar

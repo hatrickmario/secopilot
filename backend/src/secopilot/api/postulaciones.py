@@ -232,6 +232,7 @@ async def cargar(
                     x.documento.estado,
                     x.documento.lectura,
                     x.documento.causa_fallo,
+                    paginas_ocr=x.documento.paginas_ocr,
                     umbral_calidad=contenedor.umbrales.calidad_lectura_umbral,
                 ).model_dump(),
                 existente=x.existente,

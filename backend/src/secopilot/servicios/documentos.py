@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import BinaryIO
 from uuid import UUID
 
-from secopilot.dominio.bloques import Bloque, ResumenLectura
+from secopilot.dominio.bloques import AvanceOcr, Bloque, ResumenLectura
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
 from secopilot.dominio.documentos import (
     Causa,
@@ -52,6 +52,7 @@ class DocumentoConEstado:
     requisitos_descartados: int | None = None
     paginas_sin_extraer: tuple[int, ...] | None = None
     rechazados: tuple[RechazadoZip, ...] | None = None  # solo en un ZIP ya expandido
+    paginas_ocr: AvanceOcr | None = None  # solo si la lectura tiene páginas de OCR y hay motor
 
 
 def rechazados_de(
@@ -105,8 +106,10 @@ def listar_documentos(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: 
     lecturas = contenedor.bloques.resumenes(licitacion_id, owner_id=owner_id)
     extracciones = contenedor.requisitos.resumenes(licitacion_id, owner_id=owner_id)
     rechazos = contenedor.documentos.rechazados(licitacion_id, owner_id=owner_id)
+    documentos = contenedor.documentos.listar(licitacion_id, owner_id=owner_id)
+    avances = contenedor.ocr.progresos([d.id for d in documentos], owner_id=owner_id)
     resultado: list[DocumentoConEstado] = []
-    for documento in contenedor.documentos.listar(licitacion_id, owner_id=owner_id):
+    for documento in documentos:
         propios = [t for t in trabajos if t.unidad_id == documento.id]
         extraccion = extracciones.get(documento.id)
         estado = estado_documento(propios)
@@ -119,6 +122,7 @@ def listar_documentos(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: 
                 extraccion.descartados if extraccion is not None else None,
                 extraccion.paginas_sin_extraer if extraccion is not None else None,
                 rechazados_de(documento, estado, rechazos),
+                avances.get(documento.id),
             )
         )
     return resultado

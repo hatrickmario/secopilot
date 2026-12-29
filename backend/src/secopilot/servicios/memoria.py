@@ -9,10 +9,10 @@ from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta
-from typing import BinaryIO, assert_never
+from typing import Any, BinaryIO, assert_never
 from uuid import UUID, uuid4
 
-from secopilot.dominio.bloques import Bloque, ResultadoLectura, ResumenLectura
+from secopilot.dominio.bloques import AvanceOcr, Bloque, ResultadoLectura, ResumenLectura, TiemposOcr
 from secopilot.dominio.cuentas import CuentaExistente, OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.cumplimiento import (
     OrigenResultado,
@@ -172,6 +172,46 @@ class BloqueRepositorioMemoria:
                 documento_id: x.resumen
                 for documento_id, x in self._lecturas.items()
                 if (x.ambito_id, x.owner_id) == (ambito_id, owner_id)
+            }
+
+    def tiempos_ocr(self, documento_ids: Collection[UUID], *, ambito_id: UUID, owner_id: OwnerId) -> list[TiemposOcr]:
+        with self._cerrojo:
+            propias = [self._propia(d, ambito_id, owner_id) for d in documento_ids]
+        return [x.ocr for x in propias if x is not None and x.ocr is not None]
+
+
+class OcrRepositorioMemoria:
+    """`RepositorioOcr` sobre diccionarios."""
+
+    def __init__(self) -> None:
+        self._cerrojo = threading.RLock()
+        self._cache: dict[tuple[OwnerId, str, str, int], dict[str, Any]] = {}
+        self._avances: dict[UUID, tuple[OwnerId, AvanceOcr]] = {}
+
+    def cache(self, huella_sha256: str, version_motor: str, pagina: int, *, owner_id: OwnerId) -> dict[str, Any] | None:
+        with self._cerrojo:
+            return self._cache.get((owner_id, huella_sha256, version_motor, pagina))
+
+    def guardar_cache(
+        self, huella_sha256: str, version_motor: str, pagina: int, resultado: dict[str, Any], *, owner_id: OwnerId
+    ) -> None:
+        with self._cerrojo:
+            self._cache[(owner_id, huella_sha256, version_motor, pagina)] = resultado
+
+    def empezar(self, documento_id: UUID, total: int, *, owner_id: OwnerId) -> None:
+        with self._cerrojo:
+            self._avances[documento_id] = (owner_id, AvanceOcr(0, total))
+
+    def avanzar(self, documento_id: UUID, hechas: int, *, owner_id: OwnerId) -> None:
+        with self._cerrojo:
+            propietario, avance = self._avances.get(documento_id, (None, None))
+            if propietario == owner_id and avance is not None:
+                self._avances[documento_id] = (owner_id, replace(avance, hechas=hechas))
+
+    def progresos(self, documento_ids: Collection[UUID], *, owner_id: OwnerId) -> dict[UUID, AvanceOcr]:
+        with self._cerrojo:
+            return {
+                d: self._avances[d][1] for d in documento_ids if d in self._avances and self._avances[d][0] == owner_id
             }
 
 

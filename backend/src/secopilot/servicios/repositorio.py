@@ -55,8 +55,10 @@ def listar_documentos(contenedor: Contenedor, *, owner_id: OwnerId) -> list[Docu
     )
     lecturas = contenedor.bloques.resumenes(owner_id, owner_id=owner_id)  # el ámbito de la lectura es la empresa
     rechazos = contenedor.documentos_empresa.rechazados(owner_id=owner_id)
+    documentos = contenedor.documentos_empresa.listar(owner_id=owner_id)
+    avances = contenedor.ocr.progresos([d.id for d in documentos], owner_id=owner_id)
     resultado: list[DocumentoConEstado] = []
-    for documento in contenedor.documentos_empresa.listar(owner_id=owner_id):
+    for documento in documentos:
         propios = [t for t in trabajos if t.unidad_id == documento.id]
         estado = estado_documento(propios)
         causa = None
@@ -73,6 +75,7 @@ def listar_documentos(contenedor: Contenedor, *, owner_id: OwnerId) -> list[Docu
                 lecturas.get(documento.id),
                 causa,
                 rechazados=rechazados_de(documento, estado, rechazos),
+                paginas_ocr=avances.get(documento.id),
             )
         )
     return resultado

@@ -1,0 +1,15 @@
+[project]
+name = "secopilot-ocr"
+version = "0.1.0"
+description = "Servidor local de OCR de SECOPilot: PaddleOCR-VL 1.6 sobre llama-server (ADR-006, S2-04)."
+readme = "README.md"
+requires-python = "==3.12.*"
+# Las versiones del spike S0-05 (`docs/spikes/ocr.md`). Fuera del lock del backend (ADR-008 §3.11).
+dependencies = [
+    "paddlepaddle==3.3.1",
+    "paddleocr[doc-parser]==3.8.0",
+]
+
+[tool.uv]
+package = false
+required-version = "==0.13.12"

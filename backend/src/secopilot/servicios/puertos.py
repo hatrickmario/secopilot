@@ -6,10 +6,10 @@ vive en `persistencia`. Los puertos solo hablan con tipos de `dominio`, nunca co
 
 from collections.abc import Collection, Iterator, Sequence
 from datetime import datetime
-from typing import BinaryIO, Protocol
+from typing import Any, BinaryIO, Protocol
 from uuid import UUID
 
-from secopilot.dominio.bloques import Bloque, ResumenLectura
+from secopilot.dominio.bloques import AvanceOcr, Bloque, ResumenLectura, TiemposOcr
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.cumplimiento import RequisitoFijado, ResultadoAnalisis
 from secopilot.dominio.documentos import Documento, DocumentoEmpresa, RechazadoZip
@@ -403,6 +403,36 @@ class RepositorioBloques(Protocol):
 
     def resumenes(self, ambito_id: UUID, *, owner_id: OwnerId) -> dict[UUID, ResumenLectura]:
         """El resumen de cada documento leído de la licitación, por `documento_id`."""
+        ...
+
+    def tiempos_ocr(self, documento_ids: Collection[UUID], *, ambito_id: UUID, owner_id: OwnerId) -> list[TiemposOcr]:
+        """Los tiempos de OCR de las lecturas de esos documentos que usaron el motor."""
+        ...
+
+
+class RepositorioOcr(Protocol):
+    """Caché y avance del OCR (S2-plan §4.5): toda operación filtra por `owner_id`. Cada método es atómico."""
+
+    def cache(self, huella_sha256: str, version_motor: str, pagina: int, *, owner_id: OwnerId) -> dict[str, Any] | None:
+        """El resultado guardado de esa página, o `None`."""
+        ...
+
+    def guardar_cache(
+        self, huella_sha256: str, version_motor: str, pagina: int, resultado: dict[str, Any], *, owner_id: OwnerId
+    ) -> None:
+        """Guarda el resultado de la página; si ya había uno (dos lecturas a la vez), gana el último."""
+        ...
+
+    def empezar(self, documento_id: UUID, total: int, *, owner_id: OwnerId) -> None:
+        """Deja el avance del documento en 0 de `total`, también si ya tenía uno."""
+        ...
+
+    def avanzar(self, documento_id: UUID, hechas: int, *, owner_id: OwnerId) -> None:
+        """Fija las páginas hechas del documento."""
+        ...
+
+    def progresos(self, documento_ids: Collection[UUID], *, owner_id: OwnerId) -> dict[UUID, AvanceOcr]:
+        """El avance de cada uno de esos documentos que tenga OCR."""
         ...
 
 

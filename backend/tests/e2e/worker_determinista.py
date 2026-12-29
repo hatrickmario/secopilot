@@ -1,4 +1,4 @@
-"""Worker de G3: el de `secopilot.trabajos.worker`, con el embebedor y el reordenador deterministas.
+"""Worker de G3: el de `secopilot.trabajos.worker`, con el embebedor, el reordenador y el OCR deterministas.
 
 `Contenedor.desde_config()` usa bge-m3 y bge-reranker, que necesitan el extra `modelos` (sentence-transformers y
 torch) y descargan los pesos. En G3 no hay ninguno de los dos, y las pruebas usan los deterministas (ADR-008 §3.11),
@@ -13,6 +13,7 @@ import threading
 from secopilot.config import Config
 from secopilot.ia.embebedor import EmbebedorDeterminista
 from secopilot.ia.reordenador import ReordenadorDeterminista
+from secopilot.lectores.ocr import MotorOcrDeterminista
 from secopilot.persistencia.indice import IndiceFragmentosQdrant
 from secopilot.servicios.valorador import ValoradorModelo
 from secopilot.trabajos import worker
@@ -24,6 +25,7 @@ def main() -> None:
     for senal in (signal.SIGINT, signal.SIGTERM):
         signal.signal(senal, lambda *_: parar.set())
     contenedor, _ = worker.preparar_worker()
+    contenedor.motor_ocr = MotorOcrDeterminista()  # como `SECOPILOT_MOTOR_OCR=determinista`
     contenedor.indice = IndiceFragmentosQdrant.desde_config(Config(), EmbebedorDeterminista())
     contenedor.valorador = ValoradorModelo(ReordenadorDeterminista())
     try:

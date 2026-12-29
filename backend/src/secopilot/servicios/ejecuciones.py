@@ -97,4 +97,9 @@ def consultar_ejecucion(contenedor: Contenedor, licitacion_id: UUID, ejecucion_i
     por_estado = contenedor.requisitos.recuento_validacion(
         validados, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION
     )
-    return componer_registro(ejecucion, llamadas, trabajos, por_estado)
+    tiempos = contenedor.bloques.tiempos_ocr(
+        [t.unidad_id for t in trabajos if t.etapa is Etapa.lectura],
+        ambito_id=licitacion_id,
+        owner_id=OWNER_ADMINISTRACION,
+    )
+    return componer_registro(ejecucion, llamadas, trabajos, por_estado, tiempos_ocr=tiempos)

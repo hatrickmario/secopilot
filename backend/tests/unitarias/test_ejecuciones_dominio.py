@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+from secopilot.dominio.bloques import TiemposOcr
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.ejecuciones import (
     Ejecucion,
@@ -183,3 +184,13 @@ def test_la_siguiente_version_es_la_ultima_mas_uno_y_la_primera_es_uno() -> None
     assert siguiente_version(None) == 1
     assert siguiente_version(0) == 1
     assert siguiente_version(4) == 5
+
+
+def test_los_tiempos_de_ocr_son_la_media_por_pagina_y_el_maximo_en_paralelo() -> None:
+    tiempos = [TiemposOcr(3.0, 2, 1), TiemposOcr(9.0, 2, 2)]
+
+    registro = componer_registro(_ejecucion(), [], [], tiempos_ocr=tiempos)
+
+    assert (registro.ocr_segundos_por_pagina, registro.ocr_paginas_en_paralelo) == (3.0, 2)
+    sin = componer_registro(_ejecucion(), [], [])
+    assert (sin.ocr_segundos_por_pagina, sin.ocr_paginas_en_paralelo) == (None, None)
