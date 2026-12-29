@@ -120,7 +120,9 @@ def extraer_requisitos(
     sin_extraer: list[int] = []
     for pagina, bloques in paginas.items():
         try:
-            respuesta = modelo.completar_json(peticion_de_pagina(sistema, pagina, [b.texto for b in bloques]))
+            respuesta = modelo.completar_json(
+                peticion_de_pagina(sistema, pagina, [b.texto_extraccion or b.texto for b in bloques])
+            )
         except FalloModelo as fallo:
             if fallo.causa != CAUSA_RECHAZO:
                 raise

@@ -1,6 +1,7 @@
 """G2: la etapa `lectura` contra la cola real (MariaDB) y Versity: `cerrar` escribe los bloques con el token (EBI-66)."""
 
 import io
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -209,6 +210,31 @@ def test_el_resultado_de_cerrar_reemplaza_el_anterior_y_respeta_al_propietario(
     assert contenedor.bloques.resumen(
         documento_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION
     ) == ResumenLectura(3, (2,))
+
+
+def test_un_texto_de_extraccion_de_mas_de_64_kb_se_guarda_y_se_lee_entero(
+    fabrica_cola: sessionmaker[Session],
+) -> None:
+    contenedor = _contenedor(fabrica_cola, Reloj())
+    licitacion_id = _licitacion(contenedor)
+    (documento_id,) = _adjuntar(contenedor, licitacion_id, ("SINT-a.pdf", pliego_sint()))
+    largo = "SINT Indicador: ñandú | " * 4000  # más que un `TEXT` de MariaDB (65 535 bytes)
+    fila = replace(_bloque(documento_id, 1, 0), tipo=TipoBloque.fila_tabla, texto_extraccion=largo)
+    trabajo = contenedor.trabajos.reclamar({Etapa.lectura})
+    assert trabajo is not None
+    assert trabajo.token_reclamo is not None
+    resultado = _resultado(licitacion_id, documento_id, fila)
+    assert (
+        contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho, None, (), resultado)
+        is Cierre.escrito
+    )
+
+    (leido,), _ = contenedor.bloques.listar(
+        documento_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION, limite=50
+    )
+
+    assert len(largo.encode()) > 65_535
+    assert leido.texto_extraccion == largo
 
 
 def test_un_fallo_al_insertar_los_bloques_deja_el_trabajo_sin_cerrar(fabrica_cola: sessionmaker[Session]) -> None:

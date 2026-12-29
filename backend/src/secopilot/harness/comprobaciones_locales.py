@@ -54,7 +54,8 @@ PLIEGO_Y_OTRO = re.compile(r"El pliego de (\S+) y, desde S2-04, `([^`]+)`")
 PAGINAS_ESPERADAS = re.compile(r"(\d+) páginas leídas, (\d+) marcadas")
 # La licitación de S1-11b es la del pliego que extrae S1-06 (decisión de MJ en el PR #76).
 FILA_DEL_PLIEGO = "S1-06-extraccion"
-# Las comprobaciones del spike S0-05, con su texto ya versionado: la rutina de OCR solo informa de sus números.
+# Las comprobaciones del spike S0-05 y las de celda e identificador, con su texto ya versionado: la rutina de OCR solo
+# informa de sus números.
 COMPROBACIONES_OCR = Path(__file__).resolve().parents[4] / "docs" / "spikes" / "ocr-comprobaciones.md"
 VENTANA_ASOCIACION = 300  # caracteres entre las dos partes de una comprobación, como en el spike
 
@@ -733,36 +734,89 @@ def _normalizar_ocr(texto: str) -> str:
     return " ".join(unicodedata.normalize("NFC", texto).split()).casefold()
 
 
-def _comprobaciones_de(archivo: str) -> list[tuple[int, int, str, str]]:
-    """(número, página, texto, ancla) de las comprobaciones de S0-05 sobre ese archivo."""
+@dataclass(frozen=True)
+class _Comprobacion:
+    """Una fila de la tabla del spike S0-05, ampliada con los tipos `celda` e `identificador` (EBI-135)."""
+
+    numero: int
+    pagina: int
+    tipo: str
+    texto: str
+    ancla: str
+
+    @property
+    def grupo(self) -> str:
+        """Con qué recuento se informa. Un `identificador` sin «Junto a» es una comprobación de S0-05."""
+        if self.tipo == "celda":
+            return "de celda"
+        return "de identificador" if self.tipo == "identificador" and self.ancla else "de S0-05"
+
+
+def _comprobaciones_de(archivo: str) -> list[_Comprobacion]:
+    """Las comprobaciones de la tabla sobre ese archivo."""
     encontradas = []
     for linea in COMPROBACIONES_OCR.read_text(encoding="utf-8").splitlines():
         celdas = [c.strip() for c in linea.strip().strip("|").split("|")]
         if len(celdas) == 6 and celdas[0].isdigit() and celdas[1] == archivo:
             ancla = celdas[5].strip("`").strip("—")
-            encontradas.append((int(celdas[0]), int(celdas[2]), celdas[4].strip("`"), ancla))
+            encontradas.append(_Comprobacion(int(celdas[0]), int(celdas[2]), celdas[3], celdas[4].strip("`"), ancla))
     return encontradas
 
 
-def _acierta(texto_pagina: str, buscado: str, ancla: str) -> bool:
-    texto, objetivo = _normalizar_ocr(texto_pagina), _normalizar_ocr(buscado)
+def _sin_acentos(texto: str) -> str:
+    """Sin acentos ni diéresis; la eñe se queda."""
+    descompuesto = unicodedata.normalize("NFD", texto)
+    return unicodedata.normalize("NFC", descompuesto.replace("\u0301", "").replace("\u0308", ""))
+
+
+def _cerca(texto: str, objetivo: str, ancla: str) -> bool:
     if not ancla:
         return objetivo in texto
-    anclas = [m.start() for m in re.finditer(re.escape(_normalizar_ocr(ancla)), texto)]
+    anclas = [m.start() for m in re.finditer(re.escape(ancla), texto)]
     return any(
         abs(a - m.start()) <= VENTANA_ASOCIACION for m in re.finditer(re.escape(objetivo), texto) for a in anclas
     )
 
 
+def _acierta(comprobacion: _Comprobacion, bloques: Sequence[Bloque], plano: Callable[[str], str]) -> bool:
+    """Si se cumple en los bloques de su página, comparando los textos tras `plano`."""
+    de_pagina = [b for b in bloques if b.pagina == comprobacion.pagina]
+    buscado, ancla = plano(comprobacion.texto), plano(comprobacion.ancla)
+    if comprobacion.grupo == "de celda":  # el par, en la fila que contiene el ancla
+        return any(
+            ancla in plano(b.texto) and buscado in [plano(par) for par in (b.texto_extraccion or "").split(" | ")]
+            for b in de_pagina
+        )
+    if comprobacion.grupo == "de identificador":
+        return any(ancla in plano(b.texto) and buscado in plano(b.texto) for b in de_pagina)
+    return _cerca(plano(" ".join(b.texto for b in de_pagina)), buscado, ancla)
+
+
 def _resumen_aciertos(archivo: str, bloques: Sequence[Bloque]) -> str:
+    """Los aciertos por grupo, con los números de las que fallan y de las que solo aciertan sin tildes."""
     comprobaciones = _comprobaciones_de(archivo)
-    fallan = [
-        str(numero)
-        for numero, pagina, texto, ancla in comprobaciones
-        if not _acierta(" ".join(b.texto for b in bloques if b.pagina == pagina), texto, ancla)
-    ]
-    aciertos = len(comprobaciones) - len(fallan)
-    return f"comprobaciones de S0-05: {aciertos} de {len(comprobaciones)}; fallan: {', '.join(fallan) or 'ninguna'}"
+    fallan: set[int] = set()
+    solo_sin_tildes: list[str] = []
+    for comprobacion in comprobaciones:
+        if _acierta(comprobacion, bloques, _normalizar_ocr):
+            continue
+        if _acierta(comprobacion, bloques, lambda t: _sin_acentos(_normalizar_ocr(t))):
+            solo_sin_tildes.append(str(comprobacion.numero))
+        else:
+            fallan.add(comprobacion.numero)
+    partes: list[str] = []
+    for grupo in ("de S0-05", "de celda", "de identificador"):
+        propias = [c.numero for c in comprobaciones if c.grupo == grupo]
+        if not propias and grupo != "de S0-05":
+            continue
+        malas = [str(n) for n in propias if n in fallan]
+        partes.append(
+            f"{'comprobaciones ' if grupo == 'de S0-05' else ''}{grupo}: {len(propias) - len(malas)} de "
+            f"{len(propias)}; fallan: {', '.join(malas) or 'ninguna'}"
+        )
+    if solo_sin_tildes:
+        partes.append(f"aciertan solo sin tildes: {', '.join(solo_sin_tildes)}")
+    return "; ".join(partes)
 
 
 def _ruta_de_ocr(celda: str) -> str:
@@ -775,8 +829,8 @@ def rutina_ocr(contexto: Contexto, fila: Fila) -> str:
     """S2-04-ocr: adjunta el archivo y, leído, informa de la calidad por página, los tiempos y los aciertos de S0-05.
 
     Necesita un worker con el motor de OCR real (`make ocr`). Los tiempos y las páginas en paralelo son de toda la
-    ejecución y no cuentan las páginas servidas desde la caché. Las comprobaciones de celda e identificador llegan con
-    EBI-135. Si la licitación ya se publicó sin el archivo (en una pasada completa la publica S1-11b), se dice que no se
+    ejecución y no cuentan las páginas servidas desde la caché. Las comprobaciones de celda e identificador (EBI-135)
+    se informan aparte. Si la licitación ya se publicó sin el archivo (en una pasada completa la publica S1-11b), se dice que no se
     pudo medir y la fila no falla.
     """
     relativo = _ruta_de_ocr(fila.archivo)

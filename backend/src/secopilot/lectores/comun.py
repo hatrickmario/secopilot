@@ -89,6 +89,7 @@ class BloqueLeido:
     caja: Caja | None = None
     orden: int = 0
     seccion: str | None = None
+    texto_extraccion: str | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,8 @@ class Unidad:
     numero: int
     requiere_ocr: bool
     bloques: list[BloqueLeido]
+    tabla_sin_estructura: bool = False
+    encabezado_final: tuple[str, ...] | None = None  # el de su última tabla, por si sigue en la página siguiente
 
 
 @dataclass(frozen=True)

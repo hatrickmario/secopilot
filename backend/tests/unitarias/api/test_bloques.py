@@ -71,6 +71,7 @@ def test_administracion_y_empresa_leen_los_bloques_de_una_licitacion_publicada()
             "caja",
             "localizador",
             "seccion",
+            "texto_extraccion",
         }
         assert len(primero["caja"]) == 4
 

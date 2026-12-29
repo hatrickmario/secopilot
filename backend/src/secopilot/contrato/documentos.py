@@ -197,7 +197,9 @@ class Bloque(BaseModel):
         "en una página leída por OCR, las marcas de agua van primero."
     )
     tipo: TipoBloque
-    texto: str = Field(description="Las celdas de una fila de tabla van unidas con ` | `.")
+    texto: str = Field(
+        description="El texto literal; las celdas de una fila de tabla van unidas con ` | `. La cita se verifica contra él."
+    )
     caja: list[float] | None = Field(
         min_length=4,
         max_length=4,
@@ -205,9 +207,14 @@ class Bloque(BaseModel):
     )
     localizador: str = Field(
         description="Dónde está: `p. 12`, `párrafo 12`, `tabla 2, fila 3`, `nota 4`, `Hoja1!B3`, `pregunta 3.2`, o el "
-        "encabezado de su sección (`inicio` antes del primero)."
+        "encabezado de su sección (`inicio` antes del primero). En una tabla de PDF, `p. 12, tabla 1, fila 3` (fila de "
+        "datos, desde 1) y `p. 12, tabla 1, encabezado`; los documentos leídos antes conservan `p. 12`."
     )
     seccion: str | None = Field(description="El encabezado de la sección de una `pregunta`; `null` en lo demás.")
+    texto_extraccion: str | None = Field(
+        description="Solo en una `fila_tabla` de PDF cuya tabla tiene encabezado: pares `encabezado: valor` separados "
+        "por ` | `, que es lo que recibe el modelo; `null` en lo demás."
+    )
 
     @classmethod
     def desde_dominio(cls, bloque: BloqueDominio) -> "Bloque":
@@ -221,6 +228,7 @@ class Bloque(BaseModel):
             caja=list(bloque.caja) if bloque.caja is not None else None,
             localizador=bloque.localizador,
             seccion=bloque.seccion,
+            texto_extraccion=bloque.texto_extraccion,
         )
 
 

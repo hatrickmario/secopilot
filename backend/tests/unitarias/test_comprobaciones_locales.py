@@ -16,6 +16,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from secopilot.api.app import crear_app
+from secopilot.contrato.documentos import Bloque
+from secopilot.dominio.bloques import TipoBloque
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
 from secopilot.harness import comprobaciones_locales as modulo
 from secopilot.harness.comprobaciones_locales import (
@@ -1052,3 +1054,75 @@ def test_las_comprobaciones_de_ocr_del_repositorio_tienen_las_del_archivo_de_la_
     assert archivo.name == "FIJACION DE INDICADORES.pdf"
     # 9 del spike S0-05 y 17 de celda e identificador de EBI-135 (filas 16 a 32).
     assert len(modulo._comprobaciones_de(archivo.name)) == 26
+
+
+def _comprobaciones_de_tabla(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *filas: str) -> None:
+    tabla = "| # | Archivo | Página | Tipo | Debe aparecer | Junto a |\n|---|---|---|---|---|---|\n"
+    (tmp_path / "comprobaciones.md").write_text(tabla + "\n".join(filas) + "\n", encoding="utf-8")
+    monkeypatch.setattr(modulo, "COMPROBACIONES_OCR", tmp_path / "comprobaciones.md")
+
+
+def _bloque_sint(texto: str, pares: str | None = None, pagina: int = 1) -> Bloque:
+    return Bloque(
+        id=uuid4(),
+        documento_id=uuid4(),
+        pagina=pagina,
+        orden=0,
+        tipo=TipoBloque.fila_tabla,
+        texto=texto,
+        caja=None,
+        localizador=f"p. {pagina}",
+        seccion=None,
+        texto_extraccion=pares,
+    )
+
+
+def test_las_celdas_se_buscan_en_los_pares_de_su_fila(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _comprobaciones_de_tabla(
+        tmp_path,
+        monkeypatch,
+        "| 1 | SINT-a.pdf | 1 | celda | `Liquidez: 1,7` | `SINT-MC-032` |",
+        "| 2 | SINT-a.pdf | 1 | celda | `Liquidez: 1,7` | `SINT-MC-033` |",  # es de otra fila
+        "| 3 | SINT-a.pdf | 1 | celda | `Deuda: 4` | `SINT-MC-032` |",  # «40» no es «4»
+    )
+    bloques = [
+        _bloque_sint("SINT-MC-032 | 1,7 | 40", "Proceso: SINT-MC-032 | Liquidez: 1,7 | Deuda: 40"),
+        _bloque_sint("SINT-MC-033 | 2", "Proceso: SINT-MC-033 | Liquidez: 2"),
+    ]
+
+    resumen = modulo._resumen_aciertos("SINT-a.pdf", bloques)
+
+    assert "de celda: 1 de 3; fallan: 2, 3" in resumen
+
+
+def test_un_identificador_va_en_el_mismo_bloque_que_su_nombre(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _comprobaciones_de_tabla(
+        tmp_path,
+        monkeypatch,
+        "| 1 | SINT-a.pdf | 1 | identificador | `900.1` | `SINT NIT` |",
+        "| 2 | SINT-a.pdf | 1 | identificador | `900.2` | `SINT NIT` |",
+        "| 3 | SINT-a.pdf | 1 | identificador | `900.2` | — |",  # como la n.º 14 de S0-05
+    )
+    bloques = [_bloque_sint("SINT NIT 900.1"), _bloque_sint("SINT otro 900.2")]
+
+    resumen = modulo._resumen_aciertos("SINT-a.pdf", bloques)
+
+    assert "comprobaciones de S0-05: 1 de 1; fallan: ninguna" in resumen
+    assert "de identificador: 1 de 2; fallan: 2" in resumen
+
+
+def test_las_tildes_no_hacen_fallar_y_se_cuentan_aparte(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _comprobaciones_de_tabla(
+        tmp_path,
+        monkeypatch,
+        "| 1 | SINT-a.pdf | 1 | norma | `SINT articulo` | — |",
+        "| 2 | SINT-a.pdf | 1 | celda | `Mínimo: 1` | `SINT fila` |",
+        "| 3 | SINT-a.pdf | 1 | norma | `SINT año` | — |",  # la eñe no es una tilde
+    )
+    bloques = [_bloque_sint("SINT artículo"), _bloque_sint("SINT fila | 1", "Minimo: 1"), _bloque_sint("SINT ano")]
+
+    resumen = modulo._resumen_aciertos("SINT-a.pdf", bloques)
+
+    assert "comprobaciones de S0-05: 1 de 2; fallan: 3" in resumen
+    assert "de celda: 1 de 1; fallan: ninguna" in resumen
+    assert "solo sin tildes: 1, 2" in resumen

@@ -1,5 +1,6 @@
 """`secopilot.lectores.pdf.leer_pdf`: bloques por línea y por fila de tabla, con página, caja y orden (FR-05)."""
 
+import hashlib
 from collections.abc import Callable
 from io import BytesIO
 from textwrap import wrap
@@ -10,9 +11,11 @@ from reportlab.lib.pdfencrypt import StandardEncryption
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 
+from secopilot.ia.extraccion import peticion_de_pagina
+from secopilot.lectores import tablas
 from secopilot.lectores.comun import BloqueLeido, Caja, LecturaFallida
-from secopilot.lectores.pdf import leer_pdf
-from tests.fabricas.pdf import pdf_ilegible, pliego_sint
+from secopilot.lectores.pdf import leer_pdf, paginas_con_tabla_girada
+from tests.fabricas.pdf import VarianteTabla, pdf_ilegible, pliego_sint, pliego_sint_s1, tabla_sint
 
 TABLA = [
     ["SINT-celda-a1", "SINT-celda-b1", "SINT-celda-c1"],
@@ -123,7 +126,7 @@ def test_pdf_cifrado() -> None:
 
 
 def test_un_error_inesperado_al_leer_una_pagina_no_es_lectura_fallida(monkeypatch: pytest.MonkeyPatch) -> None:
-    def _rota(pagina: object) -> None:
+    def _rota(pagina: object, previo: object) -> None:
         raise RuntimeError("bug")
 
     monkeypatch.setattr("secopilot.lectores.pdf._leer_pagina", _rota)
@@ -134,7 +137,7 @@ def test_un_error_inesperado_al_leer_una_pagina_no_es_lectura_fallida(monkeypatc
 def test_un_error_de_parseo_de_pdfminer_al_leer_una_pagina_es_ilegible(monkeypatch: pytest.MonkeyPatch) -> None:
     from pdfminer.pdfparser import PDFSyntaxError
 
-    def _rota(pagina: object) -> None:
+    def _rota(pagina: object, previo: object) -> None:
         raise PDFSyntaxError("roto")
 
     monkeypatch.setattr("secopilot.lectores.pdf._leer_pagina", _rota)
@@ -923,3 +926,184 @@ def test_en_una_marca_hay_un_espacio_solo_si_el_hueco_supera_media_anchura(hueco
         lienzo.drawString(stringWidth("A", "Helvetica", 36) * (1 + hueco), 0, "B")
 
     assert _marcas(_pdf(dibujar)) == [esperada]
+
+
+def _rejilla_sint(lienzo: Canvas, filas: list[list[str]], equis: list[float], arriba: float = 600) -> None:
+    lienzo.setFont("Helvetica", 10)
+    for i in range(len(filas) + 1):
+        lienzo.line(equis[0], arriba - 24 * i, equis[-1], arriba - 24 * i)
+    for x in equis:
+        lienzo.line(x, arriba, x, arriba - 24 * len(filas))
+    for i, fila in enumerate(filas):
+        for j, texto in enumerate(fila):
+            lienzo.drawString(equis[j] + 6, arriba - 24 * i - 16, texto)
+
+
+def test_una_columna_de_numeracion_sin_borde_no_se_mezcla_con_la_celda_de_al_lado() -> None:
+    (pagina,) = leer_pdf(tabla_sint(VarianteTabla.numero_de_fila)).unidades
+
+    filas = [b.texto for b in pagina.bloques if b.tipo == "fila_tabla"]
+
+    assert filas[0] == "1 | SINT garantia de seriedad | SINT poliza"
+
+
+def test_un_encabezado_combinado_se_repite_solo_en_las_filas_de_encabezado() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 10)
+        for y in (600, 576, 552, 528, 504):
+            lienzo.line(72, y, 472, y)
+        for x in (72, 472):
+            lienzo.line(x, 600, x, 504)
+        lienzo.line(172, 600, 172, 504)
+        lienzo.line(322, 576, 322, 528)
+        lienzo.drawString(78, 584, "SINT Nombre")
+        lienzo.drawString(250, 584, "SINT Rango de valores permitidos")  # cruza el borde que falta
+        for y, fila in ((560, ["", "SINT min", "SINT max"]), (536, ["SINT liquidez", "1", "2"])):
+            for x, texto in zip((78, 178, 328), fila, strict=True):
+                lienzo.drawString(x, y, texto)
+        lienzo.drawString(178, 512, "SINT nota que ocupa las dos columnas de la derecha")
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).unidades
+
+    assert [(b.tipo, b.texto) for b in pagina.bloques] == [
+        (
+            "encabezado",
+            "SINT Nombre | SINT Rango de valores permitidos SINT min | SINT Rango de valores permitidos SINT max",
+        ),
+        ("fila_tabla", "SINT liquidez | 1 | 2"),
+        ("fila_tabla", " | SINT nota que ocupa las dos columnas de la derecha | "),
+    ]
+
+
+def test_la_continuacion_solo_es_la_primera_tabla_de_la_pagina_siguiente() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        _rejilla_sint(lienzo, [["SINT Item", "SINT Minimo"], ["1", "2"]], [72, 222, 372])
+        lienzo.showPage()
+        lienzo.drawString(72, 700, "SINT pagina sin tabla")
+        lienzo.showPage()
+        _rejilla_sint(lienzo, [["3", "4"]], [72, 222, 372])
+
+    _, _, ultima = leer_pdf(_pdf(dibujar)).unidades
+
+    assert [b.texto_extraccion for b in ultima.bloques if b.tipo == "fila_tabla"] == [None]
+
+
+def test_la_pagina_con_la_senal_de_tabla_girada_se_cuenta() -> None:
+    assert paginas_con_tabla_girada(tabla_sint(VarianteTabla.girada_sin_rotate)) == [1]
+    for derecha in (VarianteTabla.celdas_verticales, VarianteTabla.encabezado_arriba):
+        assert paginas_con_tabla_girada(tabla_sint(derecha)) == []
+
+
+@pytest.mark.parametrize("giro", [90, 180, 270])
+def test_una_hoja_girada_entera_se_lee_en_la_orientacion_del_texto(giro: int) -> None:
+    ancho, alto = LETTER
+
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.translate(*{90: (ancho, 0), 180: (ancho, alto), 270: (0, alto)}[giro])
+        lienzo.rotate(giro)
+        lienzo.setFont("Helvetica", 10)
+        lienzo.drawString(72, 500, "SINT antes")
+        _rejilla_sint(lienzo, [["SINT Cargo", "SINT Cantidad"], ["SINT director", "2"]], [72, 222, 372], arriba=450)
+        lienzo.setFont("Helvetica", 10)
+        lienzo.drawString(72, 300, "SINT despues")
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).unidades
+
+    assert [b.texto for b in pagina.bloques] == [
+        "SINT antes",
+        "SINT Cargo | SINT Cantidad",
+        "SINT director | 2",
+        "SINT despues",
+    ]
+    assert all(b.caja is not None and 0 <= b.caja.x0 < b.caja.x1 <= ancho for b in pagina.bloques)
+
+
+def test_una_pagina_sin_tabla_pide_al_modelo_lo_mismo_que_antes_de_normalizar() -> None:
+    # Las huellas del contenido que daba el lector anterior (`c4fccc1`): así las grabaciones siguen valiendo.
+    huellas = [
+        hashlib.sha256(
+            peticion_de_pagina("S", u.numero, [b.texto_extraccion or b.texto for b in u.bloques])
+            .mensajes[0]
+            .contenido.encode()
+        ).hexdigest()
+        for u in leer_pdf(pliego_sint_s1()).unidades
+    ]
+
+    assert huellas == [
+        "ff5e9bf2f526618fed25255071f02c7f7e9fa3c85cd513c545702345725c98b5",
+        "0f0c67dea366af26192e47c7bf6722eee7258c4ad8b46eb1685f3740dc601fcf",
+        "8e22362dbd8767488117f47623030b32af35807b5b8a245f7d409334cc5a9abc",
+    ]
+
+
+def _rejilla_suelta(lienzo: Canvas, arriba: float, filas: int, columnas: int = 2) -> None:
+    for i in range(filas + 1):
+        lienzo.line(72, arriba - 24 * i, 72 + 150 * columnas, arriba - 24 * i)
+    for j in range(columnas + 1):
+        lienzo.line(72 + 150 * j, arriba, 72 + 150 * j, arriba - 24 * filas)
+
+
+def _escribir(lienzo: Canvas, arriba: float, filas: list[list[str]]) -> None:
+    for i, fila in enumerate(filas):
+        for j, texto in enumerate(fila):
+            lienzo.drawString(78 + 150 * j, arriba - 24 * i - 16, texto)
+
+
+def test_un_recuadro_vacio_no_consume_el_encabezado_que_se_hereda() -> None:
+    salida = BytesIO()
+    lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0)
+    lienzo.setFont("Helvetica", 10)
+    _rejilla_suelta(lienzo, 700, 2)
+    _escribir(lienzo, 700, [["SINT Indicador", "SINT Minimo"], ["SINT liquidez", "1,50"]])
+    lienzo.showPage()
+    lienzo.setFont("Helvetica", 10)
+    _rejilla_suelta(lienzo, 700, 1)  # recuadro con borde y sin texto
+    _rejilla_suelta(lienzo, 600, 1)
+    _escribir(lienzo, 600, [["SINT capital", "3,00"]])
+    lienzo.showPage()
+    lienzo.save()
+
+    segunda = leer_pdf(salida.getvalue()).unidades[1]
+
+    (fila,) = [b for b in segunda.bloques if b.tipo == "fila_tabla"]
+    assert fila.texto_extraccion == "SINT Indicador: SINT capital | SINT Minimo: 3,00"
+    assert fila.localizador == "p. 2, tabla 1, fila 1"
+
+
+def test_un_espacio_entre_palabras_sobre_el_borde_de_columna_no_parte_la_celda() -> None:
+    texto = "SINT garantia de"
+
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica", 10)
+        for y in (700, 676, 652):
+            lienzo.line(72, y, 372, y)
+        for x in (72, 372):
+            lienzo.line(x, 700, x, 652)
+        lienzo.line(222, 700, 222, 676)  # solo la primera fila tiene la columna
+        _escribir(lienzo, 700, [["SINT Requisito", "SINT Soporte"]])
+        antes = stringWidth("SINT garantia", "Helvetica", 10)
+        lienzo.drawString(222 - antes - 1, 660, texto)  # el espacio cae sobre x = 222
+
+    (pagina,) = leer_pdf(_pdf(dibujar)).unidades
+
+    assert pagina.bloques[-1].texto.strip(" |") == texto
+
+
+def test_la_caja_de_un_registro_transpuesto_es_la_de_su_columna() -> None:
+    (pagina,) = leer_pdf(tabla_sint(VarianteTabla.encabezado_izquierda)).unidades
+
+    primero, segundo = [b for b in pagina.bloques if b.tipo == "fila_tabla"]
+
+    assert _caja(primero) == pytest.approx(Caja(232, 150, 392, 222))
+    assert _caja(segundo) == pytest.approx(Caja(392, 150, 552, 222))
+
+
+def test_una_tabla_de_texto_nativo_sin_estructura_marca_su_pagina(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tablas, "PARES_MAX", 10)
+
+    (pagina,) = leer_pdf(tabla_sint(VarianteTabla.encabezado_arriba)).unidades
+
+    assert pagina.tabla_sin_estructura
+    assert pagina.encabezado_final is None
+    assert {b.tipo for b in pagina.bloques} == {"texto"}
+    assert any(b.texto == "SINT liquidez | SINT activo sobre pasivo | 1,50" for b in pagina.bloques)

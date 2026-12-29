@@ -342,9 +342,15 @@ def test_cada_fila_de_una_tabla_escaneada_es_un_bloque() -> None:
 
     _procesado(cliente, ruta, documento_id)
     bloques = _bloques(cliente, ruta, documento_id)
+    # Desde `normalizar-tablas` la fila de encabezado es un bloque `encabezado` y no una `fila_tabla`.
+    (encabezado,) = [b for b in bloques if b["tipo"] == "encabezado"]
+    assert (encabezado["pagina"], encabezado["localizador"]) == (2, "p. 2, tabla 1, encabezado")
+    assert all(celda in encabezado["texto"] for celda in FILAS[0].split(" | "))
+    assert len(encabezado["caja"]) == 4
     filas = [b for b in bloques if b["tipo"] == "fila_tabla"]
-    assert [(b["pagina"], b["texto"]) for b in filas] == [(2, fila) for fila in FILAS]
-    assert all(b["localizador"] == "p. 2" and len(b["caja"]) == 4 for b in filas)
+    assert [(b["pagina"], b["texto"]) for b in filas] == [(2, fila) for fila in FILAS[1:]]
+    assert [b["localizador"] for b in filas] == ["p. 2, tabla 1, fila 1", "p. 2, tabla 1, fila 2"]
+    assert all(len(b["caja"]) == 4 for b in filas)
     assert [b["texto"] for b in bloques if b["tipo"] == "texto"] == [TEXTOS[1], TEXTOS[2]]
 
 

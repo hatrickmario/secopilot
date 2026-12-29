@@ -41,7 +41,10 @@ class Requisito(BaseModel):
     )
     decidido_en: datetime | None = Field(default=None, description="Cuándo se confirmó o descartó.")
     motivo_descarte: str | None = Field(default=None, description="Solo para administración.")
-    huella: str = Field(description="SHA-256 del documento, la página y el texto literal normalizado.")
+    huella: str = Field(
+        description="SHA-256 del documento, la página, el texto literal normalizado y, si la cita no cubre filas "
+        "de tabla enteras, los pares citados."
+    )
 
     @classmethod
     def desde_dominio(cls, requisito: RequisitoDominio, documento_nombre: str) -> "Requisito":

@@ -34,6 +34,8 @@ class Bloque:
 
     `caja` es `(x0, top, x1, bottom)` en puntos, con el origen arriba a la izquierda, y solo la tiene un PDF.
     `localizador` dice dónde está en su formato (FR-05); `seccion`, el encabezado de una pregunta del cuestionario.
+    `texto_extraccion`, solo en una fila de tabla con encabezado, son sus pares `encabezado: valor`: lo que recibe el
+    modelo. La cita se verifica contra `texto` y, si no aparece, contra esos pares (`dominio.requisitos`).
     """
 
     id: UUID
@@ -45,6 +47,7 @@ class Bloque:
     caja: tuple[float, float, float, float] | None
     localizador: str
     seccion: str | None = None
+    texto_extraccion: str | None = None
 
 
 @dataclass(frozen=True)

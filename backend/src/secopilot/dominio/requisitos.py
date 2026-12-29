@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import ClassVar
 from uuid import UUID
 
-from secopilot.dominio.bloques import Bloque
+from secopilot.dominio.bloques import Bloque, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import TipoPropietario
 
@@ -169,9 +169,16 @@ def normalizar(texto: str) -> str:
     return " ".join(p for p in palabras if p.strip("|"))
 
 
-def huella_requisito(documento_id: UUID, pagina: int, texto_literal: str) -> str:
-    """SHA-256 del documento, la página y el texto literal normalizado."""
-    return hashlib.sha256(f"{documento_id}|{pagina}|{normalizar(texto_literal)}".encode()).hexdigest()
+def huella_requisito(documento_id: UUID, pagina: int, texto_literal: str, pares: str | None = None) -> str:
+    """SHA-256 del documento, la página y el texto literal normalizado.
+
+    `pares` son los pares citados, ya normalizados, de una cita que no cubre filas enteras: dos requisitos de una misma
+    fila tienen el mismo literal y siguen siendo dos.
+    """
+    base = f"{documento_id}|{pagina}|{normalizar(texto_literal)}"
+    if pares is not None:
+        base += f"\n{pares}"  # un texto normalizado no lleva saltos de línea
+    return hashlib.sha256(base.encode()).hexdigest()
 
 
 def bloque_de_cita(cita: str, bloques: Sequence[Bloque]) -> UUID | None:
@@ -192,6 +199,70 @@ def bloque_de_cita(cita: str, bloques: Sequence[Bloque]) -> UUID | None:
     return encontrado
 
 
+@dataclass(frozen=True)
+class _CitaEnPares:
+    """Las filas que cita una cita copiada de los pares."""
+
+    bloque_id: UUID  # el de la primera fila citada
+    textos: tuple[str, ...]
+    parte: str | None  # los pares citados, si no cubren filas enteras
+
+
+def _cita_en_pares(cita: str, bloques: Sequence[Bloque]) -> _CitaEnPares | None:
+    """Las filas cuyos pares, los que recibió el modelo, contienen la cita como uno o varios pares completos y seguidos.
+
+    Si está así en varios sitios, deciden los que cubren filas enteras. `None` si no está en ninguno, o si los que
+    deciden son filas con distintos pares normalizados.
+    """
+    buscada = normalizar(cita)
+    trozos: list[str] = []
+    filas: list[tuple[Bloque, int, int]] = []  # cada fila con el inicio y el fin de sus pares en `en_pares`
+    inicios: dict[int, int] = {}  # dónde empieza cada par y de qué fila es
+    finales: dict[int, int] = {}  # dónde acaba
+    largo, union = 0, ""
+    for bloque in bloques:
+        if not normalizar(bloque.texto):
+            continue
+        if bloque.tipo is not TipoBloque.fila_tabla or bloque.texto_extraccion is None:
+            union = "\n"  # ninguna cita normalizada lleva un salto de línea: no lo cruza
+            continue
+        pares = [par for trozo in bloque.texto_extraccion.split(" | ") if (par := normalizar(trozo))]
+        if not pares:
+            continue
+        desde = largo + len(union)
+        for par in pares:
+            trozos.append(union + par)
+            inicios[largo + len(union)] = len(filas)
+            largo += len(union) + len(par)
+            finales[largo] = len(filas)
+            union = " "
+        filas.append((bloque, desde, largo))
+
+    en_pares = "".join(trozos)
+    # La primera cita de cada clase (cubre filas enteras o no), con todos los pares de sus filas.
+    halladas: dict[bool, tuple[_CitaEnPares, str]] = {}
+    ambiguas: set[bool] = set()
+    # Solo se compara donde empieza un par y acabaría otro: un par cortado no vale.
+    for inicio, primera in inicios.items():
+        fin = inicio + len(buscada)
+        ultima = finales.get(fin)
+        if ultima is None or not en_pares.startswith(buscada, inicio):
+            continue
+        desde, hasta = filas[primera][1], filas[ultima][2]
+        pares_de_filas = en_pares[desde:hasta]  # y no su `texto`: normalizado, pierde la columna de cada valor
+        enteras = inicio == desde and fin == hasta
+        if enteras not in halladas:
+            textos = tuple(bloque.texto for bloque, _, _ in filas[primera : ultima + 1])
+            cita_en_pares = _CitaEnPares(filas[primera][0].id, textos, None if enteras else buscada)
+            halladas[enteras] = cita_en_pares, pares_de_filas
+        elif pares_de_filas != halladas[enteras][1]:
+            ambiguas.add(enteras)
+    deciden = True in halladas
+    if not halladas or deciden in ambiguas:
+        return None
+    return halladas[deciden][0]
+
+
 def fragmento_de_cita(bloque_id: UUID, bloques: Sequence[Bloque]) -> str:
     """El bloque donde empieza la cita, el anterior y el siguiente de su página, uno por línea (FR-30)."""
     posicion = next(i for i, b in enumerate(bloques) if b.id == bloque_id)
@@ -210,15 +281,21 @@ def verificar_propuesta(
 ) -> Requisito | CausaDescarte:
     """El requisito, si su tipo y su categoría existen y su cita está en la página citada; si no, por qué se descarta.
 
-    `bloques` son los de la página citada, en orden.
+    La cita se busca en el texto de la página y, si no aparece, en los pares `encabezado: valor` de sus filas de tabla:
+    entonces el literal del requisito es el texto de las filas citadas enteras, no lo que copió el modelo. `bloques` son
+    los de la página citada, en orden.
     """
     if tipo not in TipoRequisito:
         return CausaDescarte.tipo_desconocido
     if categoria not in CategoriaRequisito:
         return CausaDescarte.categoria_desconocida
     bloque_id = bloque_de_cita(texto_literal, bloques)
+    parte = None
     if bloque_id is None:
-        return CausaDescarte.cita_no_verificada
+        en_pares = _cita_en_pares(texto_literal, bloques)
+        if en_pares is None:
+            return CausaDescarte.cita_no_verificada
+        bloque_id, texto_literal, parte = en_pares.bloque_id, " | ".join(en_pares.textos), en_pares.parte
     return Requisito(
         id=requisito_id,
         documento_id=documento_id,
@@ -227,7 +304,7 @@ def verificar_propuesta(
         bloque_id=bloque_id,
         tipo=TipoRequisito(tipo),
         categoria=CategoriaRequisito(categoria),
-        huella=huella_requisito(documento_id, pagina, texto_literal),
+        huella=huella_requisito(documento_id, pagina, texto_literal, parte),
         fragmento_citado=fragmento_de_cita(bloque_id, bloques),
         localizador=next(b.localizador for b in bloques if b.id == bloque_id),
     )

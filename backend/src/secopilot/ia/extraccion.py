@@ -35,7 +35,10 @@ def cargar_sistema(directorio_prompts: Path) -> str:
 
 
 def peticion_de_pagina(sistema: str, pagina: int, textos: Sequence[str]) -> PeticionModelo:
-    """La petición de una página: los textos de sus bloques, en orden, uno por línea."""
+    """La petición de una página: los textos de sus bloques, en orden, uno por línea.
+
+    De una fila de tabla con encabezado llegan sus pares (`texto_extraccion`), no el literal.
+    """
     contenido = "\n".join(textos)
     return PeticionModelo(
         prompt_id=PROMPT_ID,
