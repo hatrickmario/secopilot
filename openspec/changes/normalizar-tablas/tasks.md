@@ -66,6 +66,7 @@ Integración (G2) y E2E (G3) del dev: en verde con las grabaciones nuevas. Compr
 
 - `Bloque`: campo `texto_extraccion`; localizador de fila de tabla `p. N, tabla T, fila F` y de encabezado
   `p. N, tabla T, encabezado`
+- `Requisito`: solo cambia la descripción de `huella`
 
 ## Desviaciones
 
@@ -109,9 +110,4 @@ Integración (G2) y E2E (G3) del dev: en verde con las grabaciones nuevas. Compr
 - **Interfaz:** `TablaNormalizada` añade `registros`, `lineas_encabezado` y `campos` (de qué fila o columna sale cada
   cosa), y `lectores.pdf.paginas_con_tabla_girada` cuenta las páginas con la señal para la evaluación local.
 - **Comprobaciones locales:** un `identificador` sin «Junto a» (la n.º 14 de S0-05) se sigue contando con las de S0-05.
-- **Cita con encabezados, filas sin alinear:** los pares se alinean con las celdas partiendo `texto` y
-  `texto_extraccion` por ` | `. Si no casan, o si un par sin encabezado no es el primero (no se distingue del resto de un
-  valor con ` | `), la fila se cita y se guarda entera; en esa fila una cita que solo toque un encabezado no se descarta.
-- **Cita con encabezados, valores repetidos:** la huella sale del literal, así que el mismo valor citado en dos filas de
-  una página es un solo requisito, con el localizador del primero que se propone.
 - **Contact set:** se actualiza también `docs/adr/ADR-008-backend-api.md`.

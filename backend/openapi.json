@@ -2025,7 +2025,7 @@
             "type": "string"
           },
           "huella": {
-            "description": "SHA-256 del documento, la página y el texto literal normalizado.",
+            "description": "SHA-256 del documento, la página, el texto literal normalizado y, si la cita no cubre filas de tabla enteras, los pares citados.",
             "title": "Huella",
             "type": "string"
           },

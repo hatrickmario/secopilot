@@ -394,7 +394,6 @@ def test_el_modelo_recibe_los_pares_de_una_fila_y_de_la_cita_se_guarda_el_litera
     (enviado,) = enviados
     assert "\nIndicador | Minimo\nIndicador: liquidez | Minimo: 1,50\n" in enviado
     requisitos, _ = _requisitos(contenedor, licitacion_id)
-    assert sorted((r.texto_literal, r.localizador) for r in requisitos) == [
-        ("1,50", "p. 1, tabla 1, fila 1"),
-        ("liquidez | 1,50", "p. 1, tabla 1, fila 1"),
-    ]
+    # `Maximo: 1,50` no estaba en la petición. Las otras dos citan la misma fila y son dos requisitos.
+    assert [(r.texto_literal, r.localizador) for r in requisitos] == [("liquidez | 1,50", "p. 1, tabla 1, fila 1")] * 2
+    assert len({r.huella for r in requisitos}) == 2

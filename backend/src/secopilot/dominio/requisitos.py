@@ -169,9 +169,16 @@ def normalizar(texto: str) -> str:
     return " ".join(p for p in palabras if p.strip("|"))
 
 
-def huella_requisito(documento_id: UUID, pagina: int, texto_literal: str) -> str:
-    """SHA-256 del documento, la página y el texto literal normalizado."""
-    return hashlib.sha256(f"{documento_id}|{pagina}|{normalizar(texto_literal)}".encode()).hexdigest()
+def huella_requisito(documento_id: UUID, pagina: int, texto_literal: str, pares: str | None = None) -> str:
+    """SHA-256 del documento, la página y el texto literal normalizado.
+
+    `pares` son los pares citados, ya normalizados, de una cita que no cubre filas enteras: dos requisitos de una misma
+    fila tienen el mismo literal y siguen siendo dos.
+    """
+    base = f"{documento_id}|{pagina}|{normalizar(texto_literal)}"
+    if pares is not None:
+        base += f"\n{pares}"  # un texto normalizado no lleva saltos de línea
+    return hashlib.sha256(base.encode()).hexdigest()
 
 
 def bloque_de_cita(cita: str, bloques: Sequence[Bloque]) -> UUID | None:
@@ -192,57 +199,59 @@ def bloque_de_cita(cita: str, bloques: Sequence[Bloque]) -> UUID | None:
     return encontrado
 
 
-def _celdas_y_pares(texto: str, pares: str) -> list[tuple[str, str]] | None:
-    """Cada celda con texto de la fila junto a su par; `None` si no se pueden alinear sin ambigüedad.
+@dataclass(frozen=True)
+class _CitaEnPares:
+    """Las filas que cita una cita copiada de los pares."""
 
-    Un par es `encabezado: valor`, o el valor solo si su columna no tiene encabezado. Fuera de la primera posición, un
-    valor solo no se distingue del resto de un valor que lleva el separador: no se adivina.
-    """
-    celdas = [celda for celda in texto.split(" | ") if celda]
-    partes = pares.split(" | ")
-    if len(celdas) != len(partes):
-        return None
-    alineadas = list(zip(celdas, partes, strict=True))
-    if all(par.endswith(f": {celda}") or (i == 0 and par == celda) for i, (celda, par) in enumerate(alineadas)):
-        return alineadas
-    return None
+    bloque_id: UUID  # el de la primera fila citada
+    textos: tuple[str, ...]
+    parte: str | None  # los pares citados, si no cubren filas enteras
 
 
-def _cita_en_pares(cita: str, bloques: Sequence[Bloque]) -> tuple[UUID, str] | None:
-    """La fila del primer par citado y las celdas cuyo valor toca la cita, si está en los pares de filas seguidas.
+def _cita_en_pares(cita: str, bloques: Sequence[Bloque]) -> _CitaEnPares | None:
+    """Las filas cuyos pares, los que recibió el modelo, contienen la cita como uno o varios pares completos y seguidos.
 
-    Son los pares que recibió el modelo. `None` si la cita no está, sale de esas filas o solo toca encabezados. De una
-    fila que no se puede alinear (`_celdas_y_pares`) se toca y se guarda la fila entera.
+    `None` si no está así en filas seguidas de la página, o si está en filas con distinto `texto`.
     """
     buscada = normalizar(cita)
     trozos: list[str] = []
-    valores: list[tuple[int, int, UUID, str]] = []  # inicio y fin en el texto de pares, fila y celda
+    filas: list[tuple[Bloque, int, int]] = []  # cada fila con el inicio y el fin de sus pares en `en_pares`
+    inicios: dict[int, int] = {}  # dónde empieza cada par y de qué fila es
+    finales: dict[int, int] = {}  # dónde acaba
     largo, union = 0, ""
     for bloque in bloques:
         if not normalizar(bloque.texto):
             continue
         if bloque.tipo is not TipoBloque.fila_tabla or bloque.texto_extraccion is None:
-            union = "\n" if trozos else ""  # ninguna cita normalizada lleva un salto de línea: no lo cruza
+            union = "\n"  # ninguna cita normalizada lleva un salto de línea: no lo cruza
             continue
-        alineadas = _celdas_y_pares(bloque.texto, bloque.texto_extraccion)
-        for celda, par in alineadas or [(bloque.texto, bloque.texto_extraccion)]:
-            trozo = normalizar(par)
-            if not trozo:
-                continue
-            trozos.append(union + trozo)
-            largo += len(union) + len(trozo)
+        pares = [par for trozo in bloque.texto_extraccion.split(" | ") if (par := normalizar(trozo))]
+        if not pares:
+            continue
+        desde = largo + len(union)
+        for par in pares:
+            trozos.append(union + par)
+            inicios[largo + len(union)] = len(filas)
+            largo += len(union) + len(par)
+            finales[largo] = len(filas)
             union = " "
-            if valor := normalizar(celda):
-                desde = largo - len(valor) if alineadas else largo - len(trozo)
-                valores.append((desde, largo, bloque.id, celda))
-    inicio = "".join(trozos).find(buscada)
-    if inicio < 0:
-        return None
-    fin = inicio + len(buscada)
-    citados = [(fila, celda) for desde, hasta, fila, celda in valores if desde < fin and hasta > inicio]
-    if not citados:
-        return None
-    return citados[0][0], " | ".join(celda for _, celda in citados)
+        filas.append((bloque, desde, largo))
+
+    en_pares = "".join(trozos)
+    hallada: _CitaEnPares | None = None
+    # Solo se compara donde empieza un par y acabaría otro: un par cortado no vale.
+    for inicio, primera in inicios.items():
+        fin = inicio + len(buscada)
+        ultima = finales.get(fin)
+        if ultima is None or not en_pares.startswith(buscada, inicio):
+            continue
+        textos = tuple(bloque.texto for bloque, _, _ in filas[primera : ultima + 1])
+        if hallada is None:
+            enteras = inicio == filas[primera][1] and fin == filas[ultima][2]
+            hallada = _CitaEnPares(filas[primera][0].id, textos, None if enteras else buscada)
+        elif textos != hallada.textos:
+            return None
+    return hallada
 
 
 def fragmento_de_cita(bloque_id: UUID, bloques: Sequence[Bloque]) -> str:
@@ -264,19 +273,20 @@ def verificar_propuesta(
     """El requisito, si su tipo y su categoría existen y su cita está en la página citada; si no, por qué se descarta.
 
     La cita se busca en el texto de la página y, si no aparece, en los pares `encabezado: valor` de sus filas de tabla:
-    entonces el literal del requisito son las celdas citadas, no lo que copió el modelo. `bloques` son los de la página
-    citada, en orden.
+    entonces el literal del requisito es el texto de las filas citadas enteras, no lo que copió el modelo. `bloques` son
+    los de la página citada, en orden.
     """
     if tipo not in TipoRequisito:
         return CausaDescarte.tipo_desconocido
     if categoria not in CategoriaRequisito:
         return CausaDescarte.categoria_desconocida
     bloque_id = bloque_de_cita(texto_literal, bloques)
+    parte = None
     if bloque_id is None:
-        en_pares = _cita_en_pares(texto_literal, bloques) if normalizar(texto_literal) else None
+        en_pares = _cita_en_pares(texto_literal, bloques)
         if en_pares is None:
             return CausaDescarte.cita_no_verificada
-        bloque_id, texto_literal = en_pares
+        bloque_id, texto_literal, parte = en_pares.bloque_id, " | ".join(en_pares.textos), en_pares.parte
     return Requisito(
         id=requisito_id,
         documento_id=documento_id,
@@ -285,7 +295,7 @@ def verificar_propuesta(
         bloque_id=bloque_id,
         tipo=TipoRequisito(tipo),
         categoria=CategoriaRequisito(categoria),
-        huella=huella_requisito(documento_id, pagina, texto_literal),
+        huella=huella_requisito(documento_id, pagina, texto_literal, parte),
         fragmento_citado=fragmento_de_cita(bloque_id, bloques),
         localizador=next(b.localizador for b in bloques if b.id == bloque_id),
     )
