@@ -9,7 +9,7 @@
 - [x] 1.6 `PATCH …/documentos/{d}` con `escribir_en_borrador`; al fijar el rol de un `sin_clasificar`, encolar su
   extracción. Regenerar `backend/openapi.json`
 - [x] 1.7 Fábrica `carpeta_proceso.py`
-- [ ] 1.8 Detenerse y pedir `make grabar PRUEBA=clasificar` a la sesión del run (S2-plan P7 y §4.11; commit
+- [x] 1.8 Detenerse y pedir `make grabar PRUEBA=clasificar` a la sesión del run (S2-plan P7 y §4.11; commit
   `Role: dev` solo en `backend/tests/grabaciones/**`); seguir con la grabación subida
 - [x] 1.9 Rutina `S2-05-clasificacion` en `harness/comprobaciones_locales.py`
 - [ ] 1.10 PR con `## Evaluación local` (HITL-4): fila `S2-05-clasificacion`
