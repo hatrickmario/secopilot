@@ -288,6 +288,7 @@ def test_descartar_con_motivo(cliente_admin: Any, contenedor: Any, id_admin: str
 
 @pytest.mark.fr("FR-01")
 @pytest.mark.scenario("publicar-licitacion:publicar-con-pendientes")
+@pytest.mark.scenario("clasificar-documentos:publicar-con-pendientes")
 def test_publicar_con_pendientes(cliente_admin: Any, contenedor: Any) -> None:
     licitacion_id = licitacion_con_requisitos(contenedor, cliente_admin, validaciones=[True, False, True])
 
@@ -299,6 +300,7 @@ def test_publicar_con_pendientes(cliente_admin: Any, contenedor: Any) -> None:
 
 @pytest.mark.fr("FR-01")
 @pytest.mark.scenario("publicar-licitacion:publicar-con-documentos-en-proceso")
+@pytest.mark.scenario("clasificar-documentos:publicar-con-documentos-en-proceso")
 def test_publicar_con_documentos_en_proceso(cliente_admin: Any, contenedor: Any) -> None:
     licitacion_id = licitacion_con_requisitos(contenedor, cliente_admin, validaciones=[True, True, True])
     subida = _adjuntar(cliente_admin, licitacion_id, _pliego_extra())
@@ -323,6 +325,7 @@ def test_publicar_con_varias_condiciones_en_el_orden_fijo(cliente_admin: Any, co
 
 @pytest.mark.fr("FR-01")
 @pytest.mark.scenario("publicar-licitacion:publicar-sin-documentos")
+@pytest.mark.scenario("clasificar-documentos:publicar-sin-documentos")
 def test_publicar_sin_documentos(cliente_admin: Any, contenedor: Any) -> None:
     licitacion_id = _borrador(cliente_admin)
 
