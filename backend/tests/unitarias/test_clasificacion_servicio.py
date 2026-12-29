@@ -4,15 +4,19 @@ import io
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
+from secopilot.api.app import crear_app
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
 from secopilot.dominio.documentos import Documento, RolDocumento
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion, LicitacionPublicada
 from secopilot.dominio.trabajos import Ambito, EstadoDocumento, EstadoTrabajo, Etapa, TipoPropietario, Trabajo
-from secopilot.ia.modelo import ClienteSimulado, ClienteValidado, PeticionModelo
+from secopilot.ia.clasificacion import cargar_sistema
+from secopilot.ia.extraccion import VERSION_PROMPT as VERSION_EXTRACCION
+from secopilot.ia.modelo import ClienteSimulado, ClienteValidado, FalloModelo, PeticionModelo
 from secopilot.lectores.ocr import MotorOcrDeterminista
 from secopilot.servicios.avance import obtener_avance_de
 from secopilot.servicios.contenedor import Contenedor
@@ -27,7 +31,10 @@ from secopilot.servicios.documentos import (
 from secopilot.servicios.publicacion import PublicacionNoPermitida, publicar_licitacion
 from secopilot.trabajos import cola
 from secopilot.trabajos.worker import drenar, procesar_siguiente
+from tests.fabricas.docx import docx_sint
+from tests.fabricas.html import pagina_proceso_sint
 from tests.fabricas.pdf import pliego_sint
+from tests.fabricas.zip import zip_sint
 from tests.rutas import RAIZ
 from tests.unitarias.publicar import publicar_en_almacen
 
@@ -70,6 +77,7 @@ class _Montaje:
         extracciones: Sequence[Any] = (REQUISITOS,),
         contenido: bytes | None = None,
         etapas: tuple[str, ...] = ("lectura", "clasificacion", "extraccion"),
+        nombre: str = "SINT-a.pdf",
     ) -> None:
         self.reloj = _Reloj()
         self.modelo = _Modelo(clasificaciones, extracciones)
@@ -84,7 +92,7 @@ class _Montaje:
         self.contenedor.licitaciones.crear(
             Licitacion(self.licitacion, "SINT-1", EstadoLicitacion.borrador, ficha, AHORA, None), owner_id=ADMIN
         )
-        archivo = ArchivoSubido("SINT-a.pdf", io.BytesIO(contenido or pliego_sint(1, LINEA)))
+        archivo = ArchivoSubido(nombre, io.BytesIO(contenido or pliego_sint(1, LINEA)))
         (guardado,) = adjuntar(self.contenedor, self.licitacion, [archivo], owner_id=ADMIN).guardados
         self.documento_id = guardado.documento.id
 
@@ -189,22 +197,71 @@ def test_sin_rol_del_usuario_una_clasificacion_fallida_no_encola_extraccion() ->
     assert montaje.condiciones() == ["documentos_sin_clasificar"]
 
 
-def test_si_el_latido_vence_tras_fijar_el_rol_sigue_sin_clasificar_hasta_repetirlo() -> None:
-    montaje = _Montaje()
-    montaje.paso()
+def _agotar_la_clasificacion(montaje: _Montaje, rol: RolDocumento | None) -> None:
+    """Deja sin latido todos los intentos de la clasificación; el rol se fija mientras está en curso."""
+    montaje.paso()  # lectura
     umbrales = montaje.contenedor.umbrales
     for _ in range(umbrales.intentos_max):
         assert cola.reclamar(montaje.contenedor, {Etapa.clasificacion}) is not None
-        montaje.rol(RolDocumento.pliego)
+        if rol is not None:
+            montaje.rol(rol)
         montaje.reloj.ahora += timedelta(seconds=umbrales.latido_vencimiento_s + 1)
         cola.reencolar_vencidos(montaje.contenedor)
+    (trabajo,) = montaje.trabajos(Etapa.clasificacion)
+    assert (trabajo.estado, trabajo.causa_fallo) == (EstadoTrabajo.fallido, "infraestructura:LatidoVencido")
 
-    assert montaje.documento().estado is EstadoDocumento.sin_clasificar
-    assert "documentos_sin_clasificar" in montaje.condiciones()
 
-    assert montaje.rol(RolDocumento.pliego).estado is EstadoDocumento.en_cola
+def test_si_el_latido_vence_tras_fijar_el_rol_se_encola_la_extraccion() -> None:
+    montaje = _Montaje()
+
+    _agotar_la_clasificacion(montaje, RolDocumento.pliego)
+
+    (extraccion,) = montaje.trabajos(Etapa.extraccion)
+    assert (extraccion.estado, extraccion.version_prompt) == (EstadoTrabajo.pendiente, VERSION_EXTRACCION)
+    assert montaje.documento().estado is EstadoDocumento.en_cola
     montaje.drenar()
     assert montaje.requisitos() == 1
+
+
+def test_si_el_latido_vence_sin_rol_no_se_encola_la_extraccion() -> None:
+    montaje = _Montaje()
+
+    _agotar_la_clasificacion(montaje, None)
+
+    assert montaje.trabajos(Etapa.extraccion) == []
+    assert montaje.documento().estado is EstadoDocumento.sin_clasificar
+
+
+def test_si_no_se_pudo_encolar_tras_guardar_el_rol_repetirlo_la_encola(monkeypatch: pytest.MonkeyPatch) -> None:
+    montaje = _Montaje([SIN_ROL])
+    montaje.drenar()
+
+    def caida(_: object) -> None:
+        raise RuntimeError("SINT")
+
+    with monkeypatch.context() as parche:
+        parche.setattr(montaje.contenedor.trabajos, "encolar", caida)
+        with pytest.raises(RuntimeError):
+            montaje.rol(RolDocumento.pliego)
+
+    assert montaje.documento().estado is EstadoDocumento.sin_clasificar
+    assert montaje.condiciones() == ["documentos_sin_clasificar"]
+    assert montaje.rol(RolDocumento.pliego).estado is EstadoDocumento.en_cola
+
+
+def test_si_el_documento_se_retira_al_corregirlo_da_documento_inexistente(monkeypatch: pytest.MonkeyPatch) -> None:
+    montaje = _Montaje()
+    documentos = montaje.contenedor.documentos
+    corregir = documentos.corregir
+
+    def corregir_y_retirar(documento_id: UUID, cambios: Any, **claves: Any) -> None:
+        corregir(documento_id, cambios, **claves)
+        documentos.eliminar(documento_id, licitacion_id=montaje.licitacion, owner_id=ADMIN)
+
+    monkeypatch.setattr(documentos, "corregir", corregir_y_retirar)
+
+    with pytest.raises(DocumentoInexistente):
+        montaje.rol(RolDocumento.otro)
 
 
 def test_sin_la_etapa_de_extraccion_activa_no_se_encola() -> None:
@@ -307,3 +364,89 @@ def test_un_documento_leido_antes_de_esta_etapa_no_bloquea_la_publicacion() -> N
     assert isinstance(documento.documento, Documento)
     assert documento.documento.clasificacion.rol is None
     assert montaje.condiciones() == ["requisitos_pendientes"]  # sin validación; nada por la clasificación
+
+
+def test_la_extraccion_que_encola_la_correccion_lleva_la_version_del_prompt_de_extraccion() -> None:
+    montaje = _Montaje([SIN_ROL])
+    montaje.drenar()
+
+    montaje.rol(RolDocumento.pliego)
+
+    (trabajo,) = montaje.trabajos(Etapa.extraccion)
+    assert trabajo.version_prompt == VERSION_EXTRACCION
+
+
+@pytest.mark.parametrize(
+    ("nombre", "contenido", "texto"),
+    [
+        ("SINT-a.docx", docx_sint(), "SINT Anexo tecnico del proceso"),
+        ("SINT-Index.html", pagina_proceso_sint(), "SINT Cuestionario del proceso"),
+    ],
+)
+def test_la_peticion_lleva_el_texto_de_un_docx_y_de_un_html(nombre: str, contenido: bytes, texto: str) -> None:
+    montaje = _Montaje(nombre=nombre, contenido=contenido)
+
+    montaje.drenar()
+
+    enviado = montaje.modelo.peticiones[0].mensajes[0].contenido
+    assert "<texto>\n" in enviado
+    assert texto in enviado
+
+
+def test_la_peticion_lleva_la_ruta_dentro_del_zip_y_el_prompt_de_sistema() -> None:
+    ruta = "SINT carpeta/SINT-b.pdf"
+    montaje = _Montaje(nombre="SINT-a.zip", contenido=zip_sint({ruta: pliego_sint(1, LINEA)}))
+
+    montaje.drenar()
+
+    peticion = montaje.modelo.peticiones[0]
+    assert peticion.mensajes[0].contenido.startswith(f"<nombre_archivo>\nSINT-a.zip/{ruta}\n</nombre_archivo>")
+    assert peticion.sistema == cargar_sistema(montaje.contenedor.directorio_prompts)
+
+
+def test_un_rechazo_del_modelo_deja_el_documento_sin_clasificar() -> None:
+    class _Rechaza:
+        def completar(self, peticion: PeticionModelo, intento: int = 0) -> Any:
+            raise FalloModelo("rechazo", prompt_id=peticion.prompt_id, huella="SINT")
+
+    montaje = _Montaje()
+    montaje.modelo.colas["clasificacion"] = _Rechaza()  # type: ignore[assignment]
+
+    montaje.drenar()
+
+    documento = montaje.documento()
+    assert (documento.estado, documento.causa_fallo) == (EstadoDocumento.sin_clasificar, "modelo:rechazo")
+    assert montaje.trabajos(Etapa.extraccion) == []
+
+
+def test_cada_clasificacion_se_escribe_solo_en_su_documento() -> None:
+    otro = {**PLIEGO, "rol": "adenda"}
+    montaje = _Montaje([PLIEGO, otro], [REQUISITOS, REQUISITOS])
+    archivo = ArchivoSubido("SINT-b.pdf", io.BytesIO(pliego_sint(1, "SINT otra linea")))
+    adjuntar(montaje.contenedor, montaje.licitacion, [archivo], owner_id=ADMIN)
+
+    montaje.drenar()
+
+    roles = {
+        x.documento.nombre: x.documento.clasificacion.rol_sistema  # type: ignore[union-attr]
+        for x in listar_documentos(montaje.contenedor, montaje.licitacion, owner_id=ADMIN)
+    }
+    assert roles == {"SINT-a.pdf": RolDocumento.pliego, "SINT-b.pdf": RolDocumento.adenda}
+
+
+def test_corregir_por_la_api_un_documento_de_otro_borrador_da_404() -> None:
+    montaje = _Montaje()
+    otra = uuid4()
+    ficha = FichaSecop("SINT-2", "SINT", None, None, None, None, None, None, "https://sint.invalid/2")
+    montaje.contenedor.licitaciones.crear(
+        Licitacion(otra, "SINT-2", EstadoLicitacion.borrador, ficha, AHORA, None), owner_id=ADMIN
+    )
+    montaje.contenedor.crear_cuenta("admin", "SINT-clave", "administracion")
+    cliente = TestClient(crear_app(montaje.contenedor), headers={"X-Requested-With": "secopilot-web"})
+    assert cliente.post("/api/v1/sesion", json={"usuario": "admin", "clave": "SINT-clave"}).status_code == 200
+
+    respuesta = cliente.patch(f"/api/v1/licitaciones/{otra}/documentos/{montaje.documento_id}", json={"rol": "otro"})
+
+    assert respuesta.status_code == 404
+    assert respuesta.json()["type"].endswith("documento-no-encontrado")
+    assert montaje.documento().documento.clasificacion.rol_usuario is None  # type: ignore[union-attr]

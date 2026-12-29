@@ -78,9 +78,37 @@ def reclamar(contenedor: Contenedor, etapas: Collection[Etapa]) -> Trabajo | Non
 
 @acceso_global
 def reencolar_vencidos(contenedor: Contenedor) -> int:
-    """Devuelve a `pendiente` los trabajos `en_curso` cuyo latido venció; cuenta como intento."""
+    """Devuelve a `pendiente` los trabajos `en_curso` cuyo latido venció; cuenta como intento.
+
+    Una `clasificacion` sin intentos propone su `extraccion`, como al cerrarla `fallido`.
+    """
     umbrales = contenedor.umbrales
-    return contenedor.trabajos.reencolar_vencidos(umbrales.latido_vencimiento_s, umbrales.intentos_max)
+    return contenedor.trabajos.reencolar_vencidos(
+        umbrales.latido_vencimiento_s,
+        umbrales.intentos_max,
+        lambda trabajo: _tras_clasificacion_fallida(contenedor, trabajo),
+    )
+
+
+def _siguiente(contenedor: Contenedor, trabajo: Trabajo, etapa: Etapa, unidad_id: UUID) -> NuevoTrabajo:
+    return NuevoTrabajo(
+        tipo_propietario=trabajo.tipo_propietario,
+        owner_id=trabajo.owner_id,
+        ambito=trabajo.ambito,
+        ambito_id=trabajo.ambito_id,
+        etapa=etapa,
+        unidad_id=unidad_id,
+        version_prompt=contenedor.etapas.version_prompt(etapa),  # la de su etapa, no la del anterior
+        version_ambito=trabajo.version_ambito,
+        traceparent=trabajo.traceparent,
+    )
+
+
+def _tras_clasificacion_fallida(contenedor: Contenedor, trabajo: Trabajo) -> list[NuevoTrabajo]:
+    """La `extraccion` que propone una `clasificacion` fallida; nada en las demás etapas."""
+    if trabajo.etapa is not Etapa.clasificacion or Etapa.extraccion not in contenedor.etapas.activas():
+        return []
+    return [_siguiente(contenedor, trabajo, Etapa.extraccion, trabajo.unidad_id)]
 
 
 def cerrar(
@@ -114,24 +142,9 @@ def cerrar(
             unidades = [(siguiente, trabajo.unidad_id)] if siguiente is not None else []
         if isinstance(resultado, ResultadoExtraccion) and Etapa.validacion in contenedor.etapas.activas():
             unidades += [(Etapa.validacion, requisito.id) for requisito in resultado.requisitos]
-    elif (estado, trabajo.etapa) == (EstadoTrabajo.fallido, Etapa.clasificacion) and (
-        Etapa.extraccion in contenedor.etapas.activas()
-    ):
-        unidades = [(Etapa.extraccion, trabajo.unidad_id)]
-    siguientes = [
-        NuevoTrabajo(
-            tipo_propietario=trabajo.tipo_propietario,
-            owner_id=trabajo.owner_id,
-            ambito=trabajo.ambito,
-            ambito_id=trabajo.ambito_id,
-            etapa=etapa,
-            unidad_id=unidad_id,
-            version_prompt=contenedor.etapas.version_prompt(etapa),  # la de su etapa, no la del anterior
-            version_ambito=trabajo.version_ambito,
-            traceparent=trabajo.traceparent,
-        )
-        for etapa, unidad_id in unidades
-    ]
+    siguientes = [_siguiente(contenedor, trabajo, etapa, unidad_id) for etapa, unidad_id in unidades]
+    if estado is EstadoTrabajo.fallido:
+        siguientes = _tras_clasificacion_fallida(contenedor, trabajo)
     try:
         cierre = contenedor.trabajos.cerrar(trabajo.id, trabajo.token_reclamo, estado, causa, siguientes, resultado)
     finally:

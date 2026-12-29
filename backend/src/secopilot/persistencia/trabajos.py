@@ -300,6 +300,9 @@ class AlmacenTrabajosSql:
             resultado, ResultadoLectura | ResultadoIndexacion | ResultadoValoracion
         ):
             licitacion_id = self._licitacion_de_requisitos(trabajo_id)
+        # Solo una `clasificacion` fallida encola otra etapa, y solo con rol del usuario (`_cerrar_una_vez`).
+        if estado is EstadoTrabajo.fallido and siguientes and self._etapa_de(trabajo_id) is not Etapa.clasificacion:
+            siguientes = ()
         return self._repetir_si_hay_interbloqueo(
             lambda: self._cerrar_una_vez(
                 trabajo_id, token_reclamo, estado, causa, siguientes, resultado, licitacion_id, ahora
@@ -387,6 +390,13 @@ class AlmacenTrabajosSql:
         with self._fabrica() as sesion:
             return sesion.execute(consulta).scalar_one_or_none()
 
+    def _etapa_de(self, trabajo_id: UUID) -> Etapa | None:
+        """La etapa del trabajo, que no cambia en su vida; en su propia sesión, como `_licitacion_de_requisitos`."""
+        consulta = select(TrabajoFila.etapa).where(TrabajoFila.id == trabajo_id)
+        with self._fabrica() as sesion:
+            etapa = sesion.execute(consulta).scalar_one_or_none()
+        return Etapa(etapa) if etapa is not None else None
+
     @staticmethod
     def _al_fallar(sesion: Session, fila: TrabajoFila, causa: str | None) -> None:
         """Lo que deja un trabajo que acaba `fallido`, por lo que sea.
@@ -437,8 +447,17 @@ class AlmacenTrabajosSql:
             )
             return int(resultado.rowcount)  # type: ignore[attr-defined]
 
-    def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
-        """Devuelve a `pendiente` los `en_curso` sin latido desde hace `vencimiento_s`; sin intentos, `fallido`."""
+    def reencolar_vencidos(
+        self,
+        vencimiento_s: int,
+        intentos_max: int,
+        tras_agotar: Callable[[Trabajo], Sequence[NuevoTrabajo]] | None = None,
+    ) -> int:
+        """Devuelve a `pendiente` los `en_curso` sin latido desde hace `vencimiento_s`; sin intentos, `fallido`.
+
+        Una `clasificacion` que acaba así encola, en la misma transacción, lo que dé `tras_agotar` si el documento
+        tiene rol del usuario, como `cerrar`.
+        """
         ahora = self._ahora()
         limite = ahora - timedelta(seconds=vencimiento_s)
         consulta = (
@@ -478,6 +497,10 @@ class AlmacenTrabajosSql:
                     fila.estado = EstadoTrabajo.fallido.value
                     fila.causa_fallo = "infraestructura:LatidoVencido"
                     self._al_fallar(sesion, fila, fila.causa_fallo)
+                    if fila.etapa == Etapa.clasificacion.value and tras_agotar is not None:
+                        for nuevo in tras_agotar(a_trabajo(fila)):
+                            if con_rol_del_usuario(sesion, nuevo.unidad_id, owner_id=nuevo.owner_id):
+                                insertar_trabajo(sesion, nuevo, self._ahora())
                     if fila.etapa in ETAPAS_DE_BORRADOR and estados.get(fila.ambito_id) is not None:
                         subir_version_cambios(sesion, fila.ambito_id)
                 else:

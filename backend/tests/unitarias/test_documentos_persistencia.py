@@ -314,3 +314,24 @@ def test_mirar_el_rol_del_usuario_bloquea_la_fila(rol: str | None) -> None:
 
     assert tiene is (rol is not None)
     assert _sql_de(sesion.consultas[0]).endswith("FOR UPDATE")
+
+
+def test_escribir_la_clasificacion_solo_toca_su_documento_y_su_propietario() -> None:
+    sesion = _Sesion()
+    resultado = ResultadoClasificacion(
+        tipo_propietario=TipoPropietario.administracion,
+        owner_id=OWNER_ADMINISTRACION,
+        ambito_id=uuid4(),
+        documento_id=uuid4(),
+        rol=RolDocumento.pliego,
+        version=None,
+        categorias=(),
+    )
+
+    escribir_clasificacion(sesion, resultado)  # type: ignore[arg-type]
+
+    (consulta,) = sesion.consultas
+    condiciones = str(consulta.compile(dialect=MariaDBDialect())).split("WHERE")[1]
+    assert "documentos.id = " in condiciones
+    assert "documentos.owner_id = " in condiciones
+    assert resultado.documento_id in consulta.compile(dialect=MariaDBDialect()).params.values()

@@ -486,7 +486,11 @@ class AlmacenTrabajosMemoria:
         if isinstance(resultado, ResultadoExpansion) and estado is EstadoTrabajo.hecho:
             omitidos = self._escribir_expansion(resultado)
             siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
-        if estado is EstadoTrabajo.fallido and siguientes and not self._con_rol_del_usuario(siguientes[0].unidad_id):
+        if (
+            estado is EstadoTrabajo.fallido
+            and siguientes
+            and not (trabajo.etapa is Etapa.clasificacion and self._con_rol_del_usuario(siguientes[0].unidad_id))
+        ):
             siguientes = ()
         self._trabajos[trabajo.id] = replace(
             trabajo, estado=estado, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=self._ahora()
@@ -577,7 +581,12 @@ class AlmacenTrabajosMemoria:
         )
         return repositorio is not None and not repositorio.existe(resultado.documento_id, resultado.owner_id)
 
-    def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
+    def reencolar_vencidos(
+        self,
+        vencimiento_s: int,
+        intentos_max: int,
+        tras_agotar: Callable[[Trabajo], Sequence[NuevoTrabajo]] | None = None,
+    ) -> int:
         with self._cerrojo:
             ahora = self._ahora()
             limite = ahora - timedelta(seconds=vencimiento_s)
@@ -596,6 +605,10 @@ class AlmacenTrabajosMemoria:
                         else:
                             estado, causa = EstadoTrabajo.fallido, "infraestructura:LatidoVencido"
                             self._al_fallar(trabajo, causa)
+                            if trabajo.etapa is Etapa.clasificacion and tras_agotar is not None:
+                                for nuevo in tras_agotar(trabajo):
+                                    if self._con_rol_del_usuario(nuevo.unidad_id):
+                                        self._insertar(nuevo)
                 self._trabajos[trabajo.id] = replace(
                     trabajo,
                     estado=estado,

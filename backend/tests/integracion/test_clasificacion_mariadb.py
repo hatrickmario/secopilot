@@ -19,6 +19,7 @@ from secopilot.persistencia.requisitos import RequisitoRepositorio
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import DocumentoConEstado, corregir_documento, listar_documentos
 from secopilot.servicios.publicacion import publicar_licitacion
+from secopilot.trabajos import cola
 from secopilot.trabajos.worker import drenar, procesar_siguiente
 from tests.fabricas.pdf import pliego_sint
 from tests.integracion.test_lectura_mariadb import _adjuntar, _licitacion
@@ -108,3 +109,30 @@ def test_en_una_publicada_no_se_corrige(fabrica_cola: sessionmaker[Session]) -> 
 
     clasificacion = _documento(contenedor, licitacion_id).documento.clasificacion  # type: ignore[union-attr]
     assert clasificacion.rol_usuario is None
+
+
+def test_cada_clasificacion_se_escribe_solo_en_su_documento(fabrica_cola: sessionmaker[Session]) -> None:
+    contenedor, licitacion_id, _ = _montaje(fabrica_cola, PLIEGO, {**PLIEGO, "rol": "adenda"})
+    _adjuntar(contenedor, licitacion_id, ("SINT-b.pdf", pliego_sint(1, "SINT otra linea")))
+
+    drenar(contenedor, etapas={"lectura", "clasificacion"})
+
+    documentos = listar_documentos(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    roles = {x.documento.nombre: x.documento.clasificacion.rol_sistema for x in documentos}  # type: ignore[union-attr]
+    assert sorted(str(rol) for rol in roles.values()) == ["adenda", "pliego"]
+
+
+def test_un_latido_vencido_sin_intentos_con_rol_fijado_encola_la_extraccion(
+    fabrica_cola: sessionmaker[Session],
+) -> None:
+    contenedor, licitacion_id, documento_id = _montaje(fabrica_cola)
+    assert procesar_siguiente(contenedor)  # lectura
+    contenedor.umbrales = contenedor.umbrales.model_copy(update={"intentos_max": 1, "latido_vencimiento_s": -1})
+    assert cola.reclamar(contenedor, {Etapa.clasificacion}) is not None
+    corregir_documento(
+        contenedor, licitacion_id, documento_id, {"rol": RolDocumento.pliego}, owner_id=OWNER_ADMINISTRACION
+    )
+
+    assert cola.reencolar_vencidos(contenedor) == 1
+
+    assert _extracciones(contenedor, licitacion_id) == [EstadoTrabajo.pendiente]

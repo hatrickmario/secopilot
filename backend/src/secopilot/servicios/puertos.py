@@ -4,7 +4,7 @@ Cada puerto es un `Protocol`. G1 prueba los servicios con la implementación en 
 vive en `persistencia`. Los puertos solo hablan con tipos de `dominio`, nunca con filas de SQLAlchemy.
 """
 
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from datetime import datetime
 from typing import Any, BinaryIO, Protocol
 from uuid import UUID
@@ -130,10 +130,17 @@ class AlmacenTrabajos(Protocol):
         """
         ...
 
-    def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
+    def reencolar_vencidos(
+        self,
+        vencimiento_s: int,
+        intentos_max: int,
+        tras_agotar: Callable[[Trabajo], Sequence[NuevoTrabajo]] | None = None,
+    ) -> int:
         """Los `en_curso` sin latido desde hace más de `vencimiento_s` vuelven a `pendiente`, sin token.
 
-        Si ya agotaron `intentos_max` pasan a `fallido` con la causa `infraestructura:LatidoVencido`.
+        Si ya agotaron `intentos_max` pasan a `fallido` con la causa `infraestructura:LatidoVencido`; una
+        `clasificacion` que acaba así encola, en la misma transacción, lo que dé `tras_agotar` si el documento tiene rol
+        del usuario, como `cerrar`.
         Devuelve cuántos trató.
         """
         ...

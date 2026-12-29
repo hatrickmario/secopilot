@@ -158,9 +158,11 @@ def corregir_documento(
     # Después de guardar: así, el cierre de una clasificación que falle a la vez ve el rol, o aquí se ve su fallo.
     if correccion.get("rol") is not None:
         _encolar_extraccion_si_fallo(contenedor, licitacion_id, documento_id, borrador.version_extraccion, owner_id)
-    return next(
-        x for x in listar_documentos(contenedor, licitacion_id, owner_id=owner_id) if x.documento.id == documento_id
-    )
+    documentos = listar_documentos(contenedor, licitacion_id, owner_id=owner_id)
+    corregido = next((x for x in documentos if x.documento.id == documento_id), None)
+    if corregido is None:  # se retiró mientras se corregía
+        raise DocumentoInexistente(documento_id)
+    return corregido
 
 
 def _encolar_extraccion_si_fallo(
