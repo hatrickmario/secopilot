@@ -532,7 +532,7 @@ def test_cita_de_una_fila_de_tabla() -> None:
 @pytest.mark.fr("FR-07")
 @pytest.mark.scenario("normalizar-tablas:cita-con-la-etiqueta-del-encabezado")
 def test_cita_con_la_etiqueta_del_encabezado() -> None:
-    """La cita copia pares de la petición: se guarda el literal de las celdas, sin los encabezados."""
+    """La cita copia pares completos de la petición: se guarda el literal de la fila entera."""
     un_par = _pares(ENCABEZADOS[1:2], INDICADORES[0][1:2])
     otro_par_de_la_misma_fila = _pares(ENCABEZADOS[2:], INDICADORES[0][2:])
     fila_entera = _pares(ENCABEZADOS, INDICADORES[1])
@@ -545,12 +545,14 @@ def test_cita_con_la_etiqueta_del_encabezado() -> None:
         assert cita in enviado, "el modelo recibió los pares que luego copia"
     assert sorted((r["texto_literal"], r["localizador"]) for r in lectura.requisitos) == sorted(
         [
-            (INDICADORES[0][1], "p. 1, tabla 1, fila 1"),
-            (INDICADORES[0][2], "p. 1, tabla 1, fila 1"),
+            (_unidas(INDICADORES[0]), "p. 1, tabla 1, fila 1"),
+            (_unidas(INDICADORES[0]), "p. 1, tabla 1, fila 1"),
             (_unidas(INDICADORES[1]), "p. 1, tabla 1, fila 2"),
-            (_unidas(INDICADORES[2][1:]), "p. 1, tabla 1, fila 3"),
+            (_unidas(INDICADORES[2]), "p. 1, tabla 1, fila 3"),
         ]
     )
+    huellas_fila_1 = {r["huella"] for r in lectura.requisitos if r["localizador"] == "p. 1, tabla 1, fila 1"}
+    assert len(huellas_fila_1) == 2, "dos pares distintos de una fila son dos requisitos"
     assert lectura.documento["requisitos_descartados"] == 0
 
 
@@ -559,12 +561,14 @@ def test_cita_con_la_etiqueta_del_encabezado() -> None:
 def test_cita_con_un_encabezado_que_no_es_el_de_la_celda() -> None:
     de_otra_columna = _pares(ENCABEZADOS[2:], INDICADORES[0][1:2])
     alterado = _pares(["SINT Formulas"], INDICADORES[2][1:2])
+    cortado = "SINT Minimo: 1,5"
     literal = INDICADORES[1][1]
-    citas = [de_otra_columna, alterado, literal]
+    citas = [de_otra_columna, alterado, cortado, literal]
     lectura = _leer(_tabla("encabezado_arriba"), [{"requisitos": [_propuesta(c) for c in citas]}])
 
     (enviado,) = lectura.enviados
     assert de_otra_columna not in enviado, "ese par no estaba en la petición"
     assert alterado not in enviado, "ese par no estaba en la petición"
+    assert f"{cortado}0" in enviado, "la cita corta el valor de un par que sí estaba"
     assert [r["texto_literal"] for r in lectura.requisitos] == [literal]
-    assert lectura.documento["requisitos_descartados"] == 2
+    assert lectura.documento["requisitos_descartados"] == 3
