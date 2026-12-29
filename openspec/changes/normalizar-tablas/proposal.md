@@ -18,8 +18,9 @@ celda. El autor decidió estandarizar el tratamiento de tablas en el Sprint 2, i
   Quita columnas vacías, une encabezados partidos, reconoce el encabezado arriba, abajo, a la izquierda o a la derecha
   (un registro por fila), hereda el encabezado de la página anterior en una tabla que continúa y separa el número de
   fila de la celda de al lado.
-- Cada fila de tabla es un bloque `fila_tabla` con `texto` (el literal de sus celdas, contra el que se verifica la cita)
-  y `texto_extraccion` (pares `encabezado: valor`), que es lo que recibe el modelo.
+- Cada fila de tabla es un bloque `fila_tabla` con `texto` (el literal de sus celdas) y `texto_extraccion` (pares
+  `encabezado: valor`), que es lo que recibe el modelo. La cita se verifica contra `texto` y, si no aparece, contra los
+  pares; el requisito guarda siempre el literal.
 - Una tabla entera girada en una hoja sin `/Rotate` queda con un registro por fila; las tablas que solo llevan las
   celdas en vertical siguen como están.
 - Una tabla cuya estructura no se recupera no se adivina: la página lleva `tabla_sin_estructura` y la marca «Lectura
