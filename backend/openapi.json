@@ -99,7 +99,7 @@
             "type": "string"
           },
           "localizador": {
-            "description": "Dónde está: `p. 12`, `párrafo 12`, `tabla 2, fila 3`, `nota 4`, `Hoja1!B3`, `pregunta 3.2`, o el encabezado de su sección (`inicio` antes del primero).",
+            "description": "Dónde está: `p. 12`, `párrafo 12`, `tabla 2, fila 3`, `nota 4`, `Hoja1!B3`, `pregunta 3.2`, o el encabezado de su sección (`inicio` antes del primero). En una tabla de PDF, `p. 12, tabla 1, fila 3` (fila de datos, desde 1) y `p. 12, tabla 1, encabezado`; los documentos leídos antes conservan `p. 12`.",
             "title": "Localizador",
             "type": "string"
           },
@@ -126,9 +126,21 @@
             "title": "Seccion"
           },
           "texto": {
-            "description": "Las celdas de una fila de tabla van unidas con ` | `.",
+            "description": "El texto literal; las celdas de una fila de tabla van unidas con ` | `. La cita se verifica contra él.",
             "title": "Texto",
             "type": "string"
+          },
+          "texto_extraccion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en una `fila_tabla` de PDF cuya tabla tiene encabezado: pares `encabezado: valor` separados por ` | `, que es lo que recibe el modelo; `null` en lo demás.",
+            "title": "Texto Extraccion"
           },
           "tipo": {
             "$ref": "#/components/schemas/TipoBloque"
@@ -143,7 +155,8 @@
           "texto",
           "caja",
           "localizador",
-          "seccion"
+          "seccion",
+          "texto_extraccion"
         ],
         "title": "Bloque",
         "type": "object"

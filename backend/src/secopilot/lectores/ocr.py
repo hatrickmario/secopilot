@@ -19,7 +19,7 @@ import httpx
 import pypdfium2  # type: ignore[import-untyped]  # no publica tipos
 
 from secopilot.lectores.comun import Caja, LecturaFallida
-from secopilot.lectores.html import filas_de_tablas, texto_de_fragmento
+from secopilot.lectores.html import texto_de_fragmento
 
 DPI = 300
 PUNTOS_POR_PULGADA = 72
@@ -126,15 +126,6 @@ def _png(pdf: Any, indice: int) -> bytes | None:
     salida = BytesIO()
     imagen.save(salida, format="PNG")
     return salida.getvalue()
-
-
-def filas_de_tabla(html: str) -> list[str]:
-    """Cada `<tr>` con sus celdas unidas por ` | `, sin las filas vacías (EBI-135 lo sustituye)."""
-    try:
-        filas = filas_de_tablas(html)
-    except LecturaFallida:
-        raise OcrNoDisponible("tabla fuera de los topes") from None
-    return [" | ".join(celdas) for celdas in filas if any(celdas)]
 
 
 def texto_de_tabla(html: str) -> str:

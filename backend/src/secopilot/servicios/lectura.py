@@ -65,9 +65,10 @@ def _documento_y_original(contenedor: "Contenedor", trabajo: Trabajo) -> tuple[D
     return documento, b"".join(trozos)
 
 
-def calidad_de_pagina(bloques: Sequence[BloqueLeido]) -> float | None:
+def calidad_de_pagina(bloques: Sequence[BloqueLeido], *, tabla_sin_estructura: bool = False) -> float | None:
     """La calidad del texto de la página, sin sus marcas de agua (EBI-140); `None` si no le queda texto."""
-    return calidad_unidad("\n".join(b.texto for b in bloques if b.tipo != TipoBloque.marca_agua))
+    texto = "\n".join(b.texto for b in bloques if b.tipo != TipoBloque.marca_agua)
+    return calidad_unidad(texto, tabla_sin_estructura=tabla_sin_estructura)
 
 
 def leer_documento(contenedor: "Contenedor", trabajo: Trabajo) -> ResultadoLectura:
@@ -99,6 +100,7 @@ def _leer_original(
             caja=(b.caja.x0, b.caja.y0, b.caja.x1, b.caja.y1) if b.caja is not None else None,
             localizador=b.localizador,
             seccion=b.seccion,
+            texto_extraccion=b.texto_extraccion,
         )
         for unidad in lectura.unidades
         for b in unidad.bloques
@@ -120,7 +122,7 @@ def _leer_original(
 
 
 def _calidad(unidad: Unidad, con_ocr: bool) -> float | None:
-    calidad = calidad_de_pagina(unidad.bloques)
+    calidad = calidad_de_pagina(unidad.bloques, tabla_sin_estructura=unidad.tabla_sin_estructura)
     return 0.0 if calidad is None and unidad.requiere_ocr and con_ocr else calidad
 
 

@@ -85,6 +85,7 @@ class BloqueFila(Base):
     # El valor por defecto solo lo usa una fila insertada sin él (todas las de antes son de PDF): `a_bloque` lo deriva.
     localizador: Mapped[str] = mapped_column(String(255), server_default="")
     seccion: Mapped[str | None] = mapped_column(TEXTO_LARGO)
+    texto_extraccion: Mapped[str | None] = mapped_column(TEXTO_LARGO)  # los pares de una fila de tabla (EBI-135)
 
 
 def _a_caja(fila: BloqueFila) -> tuple[float, float, float, float] | None:
@@ -104,6 +105,7 @@ def a_bloque(fila: BloqueFila) -> Bloque:
         caja=_a_caja(fila),
         localizador=fila.localizador or f"p. {fila.pagina}",
         seccion=fila.seccion,
+        texto_extraccion=fila.texto_extraccion,
     )
 
 
@@ -131,6 +133,7 @@ def valores_de_bloques(resultado: ResultadoLectura) -> list[dict[str, object]]:
             "caja_bottom": b.caja[3] if b.caja is not None else None,
             "localizador": b.localizador,
             "seccion": b.seccion,
+            "texto_extraccion": b.texto_extraccion,
         }
         for b in resultado.bloques
     ]

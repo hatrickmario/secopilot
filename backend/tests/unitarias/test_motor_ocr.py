@@ -13,6 +13,7 @@ from reportlab.pdfgen.canvas import Canvas
 from secopilot.lectores import ocr
 from secopilot.lectores.comun import Caja, LecturaFallida
 from secopilot.lectores.pdf import leer_pdf
+from secopilot.lectores.tablas import Celda, tabla_desde_html
 from tests.fabricas.ocr import ocr_respuesta_sint
 from tests.fabricas.pdf import pliego_sint
 
@@ -153,19 +154,28 @@ def test_la_pagina_se_guarda_y_se_recupera_como_json(monkeypatch: pytest.MonkeyP
     assert ocr.pagina_desde_json(ocr.pagina_a_json(pagina)) == pagina
 
 
-def test_filas_de_una_tabla_en_html() -> None:
+def test_celdas_de_una_tabla_en_html_con_otra_dentro() -> None:
     html = (
         "<table><tr><th>SINT a</th><th> SINT\n b </th></tr><tr><td></td><td></td></tr>"
         "<tr><td>SINT c<br>d</td><td><table><tr><td>SINT dentro</td></tr></table></td></tr></table>"
     )
 
-    assert ocr.filas_de_tabla(html) == ["SINT a | SINT b", "SINT c d | ", "SINT dentro"]
+    celdas = tabla_desde_html(html)
+
+    assert celdas is not None
+    assert [[c.texto for c in fila] for fila in celdas] == [
+        ["SINT a", "SINT b"],
+        ["", ""],
+        ["SINT c d", ""],
+        ["SINT dentro"],
+    ]
 
 
 def test_una_tabla_demasiado_anidada_es_ocr_no_disponible() -> None:
-    assert ocr.filas_de_tabla("<div>" * 400 + "<table><tr><td>SINT</td></tr></table>") == ["SINT"]
+    assert tabla_desde_html("<div>" * 400 + "<table><tr><td>SINT</td></tr></table>") == [[Celda("SINT")]]
+    assert tabla_desde_html("<div>" * 600) is None
     with pytest.raises(ocr.OcrNoDisponible):
-        ocr.filas_de_tabla("<div>" * 600)
+        ocr.texto_de_tabla("<div>" * 600)
 
 
 def _pdf(ancho: float, alto: float) -> bytes:

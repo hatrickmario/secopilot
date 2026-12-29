@@ -9,13 +9,13 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from secopilot.dominio.bloques import TiemposOcr, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import Trabajo
-from secopilot.lectores import comun, ocr
+from secopilot.lectores import comun, ocr, tablas
 from secopilot.lectores.comun import BloqueLeido, Lectura, LecturaFallida, Unidad
 from secopilot.servicios.etapas import EtapaFallida
 
@@ -47,28 +47,67 @@ class ControlOcr:
                     self._dentro -= 1
 
 
-def _bloques(pagina: ocr.PaginaOcr, numero: int, desde: int) -> list[BloqueLeido]:
-    """Los bloques de la página, numerados desde `desde`: texto y una `fila_tabla` por fila.
+@dataclass(frozen=True)
+class _DePagina:
+    """Lo que sale de una página del motor."""
 
-    Van en el orden de lectura del motor; si no lo da para todos, de arriba abajo. Una tabla sin filas va como texto.
+    bloques: list[BloqueLeido]
+    tabla_sin_estructura: bool = False
+    encabezado_final: tuple[str, ...] | None = None
+
+
+def _sin_estructura(html: str, celdas: list[list[tablas.Celda]] | None) -> list[str]:
+    """Las líneas de una tabla que no se reconoce: una por fila o, sin celdas, su texto sin etiquetas."""
+    if celdas is None:
+        return [ocr.texto_de_tabla(html)]
+    return [tablas.SEPARADOR_CELDAS.join(c.texto for c in fila) for fila in celdas if any(c.texto for c in fila)]
+
+
+def _bloques(
+    pagina: ocr.PaginaOcr, numero: int, desde: int, encabezado_previo: tuple[str, ...] | None
+) -> _DePagina:
+    """Los bloques de la página, numerados desde `desde`: el texto y los de cada tabla (`lectores.tablas`).
+
+    Van en el orden de lectura del motor; si no lo da para todos, de arriba abajo. La primera tabla puede heredar
+    `encabezado_previo`. Una tabla sin estructura va como texto y deja la página marcada.
     """
-    encontrados = [(b.orden, b.caja, b.texto, TipoBloque.texto) for b in pagina.bloques]
-    for tabla in pagina.tablas:
-        filas = ocr.filas_de_tabla(tabla.html)
-        if filas:
-            encontrados += [(tabla.orden, tabla.caja, fila, TipoBloque.fila_tabla) for fila in filas]
-        else:
-            encontrados.append((tabla.orden, tabla.caja, ocr.texto_de_tabla(tabla.html), TipoBloque.texto))
-    utiles = [(orden, caja, " ".join(texto.split()), tipo) for orden, caja, texto, tipo in encontrados]
-    utiles = [e for e in utiles if e[2]]
-    if all(e[0] is not None for e in utiles):
-        utiles.sort(key=lambda e: e[0] or 0)  # estable: las filas de una tabla conservan su orden
-    else:
-        utiles.sort(key=lambda e: (e[1].y0, e[1].x0))
-    return [
-        BloqueLeido(texto, tipo, f"p. {numero}", caja, posicion)
-        for posicion, (_, caja, texto, tipo) in enumerate(utiles, start=desde)
+    encontrados: list[tuple[int | None, comun.Caja, str | ocr.TablaOcr]] = [
+        (b.orden, b.caja, texto) for b in pagina.bloques if (texto := " ".join(b.texto.split()))
     ]
+    encontrados += [(t.orden, t.caja, t) for t in pagina.tablas]
+    if all(e[0] is not None for e in encontrados):
+        encontrados.sort(key=lambda e: e[0] or 0)  # estable
+    else:
+        encontrados.sort(key=lambda e: (e[1].y0, e[1].x0))
+    bloques: list[BloqueLeido] = []
+    sin_estructura, previo, final, numero_de_tabla = False, encabezado_previo, None, 0
+
+    def anadir(texto: str, tipo: TipoBloque, caja: comun.Caja, sitio: str = "", extraccion: str | None = None) -> None:
+        localizador = f"p. {numero}, {sitio}" if sitio else f"p. {numero}"
+        bloques.append(
+            BloqueLeido(texto, tipo, localizador, caja, desde + len(bloques), texto_extraccion=extraccion)
+        )
+
+    for _, caja, contenido in encontrados:
+        if isinstance(contenido, str):
+            anadir(contenido, TipoBloque.texto, caja)
+            continue
+        celdas = tablas.tabla_desde_html(contenido.html)
+        normalizada = None if celdas is None else tablas.normalizar_tabla(celdas, encabezado_previo=previo)
+        if normalizada is None:
+            lineas = [linea for linea in _sin_estructura(contenido.html, celdas) if linea]
+            for linea in lineas:
+                anadir(linea, TipoBloque.texto, caja)
+            if lineas:
+                sin_estructura, previo, final, numero_de_tabla = True, None, None, numero_de_tabla + 1
+            continue
+        if not normalizada.filas and not normalizada.lineas_encabezado:
+            continue  # una tabla sin texto
+        numero_de_tabla += 1
+        for b in tablas.bloques_de_tabla(normalizada, numero_de_tabla):
+            anadir(b.texto, b.tipo, caja, b.sitio, b.texto_extraccion)
+        previo, final = None, tablas.encabezado_para_seguir(normalizada)
+    return _DePagina(bloques, sin_estructura, final)
 
 
 def _de_la_cache(datos: dict[str, object] | None) -> ocr.PaginaOcr | None:
@@ -97,6 +136,7 @@ def leer_paginas_sin_texto(
     previos = [b for u in lectura.unidades for b in u.bloques]
     total_bloques, total_texto = len(previos), sum(len(b.texto) for b in previos)
     leidas: dict[int, Unidad] = {}
+    por_numero = {u.numero: u for u in lectura.unidades}
     segundos, reconocidas, paralelo = 0.0, 0, 0
     for hechas, unidad in enumerate(pendientes, start=1):
         numero = unidad.numero
@@ -112,20 +152,27 @@ def leer_paginas_sin_texto(
                         segundos += time.perf_counter() - inicio
                     reconocidas, paralelo, nueva = reconocidas + 1, max(paralelo, en_paralelo), True
             desde = max((b.orden + 1 for b in unidad.bloques), default=0)
-            bloques = [] if pagina is None else _bloques(pagina, numero, desde)
+            anterior = leidas.get(numero - 1) or por_numero.get(numero - 1)
+            previo = None if anterior is None else anterior.encabezado_final
+            leida = _DePagina([]) if pagina is None else _bloques(pagina, numero, desde, previo)
         except ocr.OcrNoDisponible:
             raise EtapaFallida(CAUSA_OCR_NO_DISPONIBLE) from None
         except LecturaFallida as fallo:
             raise EtapaFallida(fallo.causa) from None
-        total_bloques += len(bloques)
-        total_texto += sum(len(b.texto) for b in bloques)
+        total_bloques += len(leida.bloques)
+        total_texto += sum(len(b.texto) + len(b.texto_extraccion or "") for b in leida.bloques)
         if total_bloques > comun.BLOQUES_MAX or total_texto > comun.TEXTO_TOTAL_MAX:
             raise EtapaFallida(ocr.CAUSA_ILEGIBLE)
         if nueva and pagina is not None:  # solo se guarda lo que ya se sabe convertir en bloques
             contenedor.ocr.guardar_cache(
                 huella_sha256, motor.version, numero, ocr.pagina_a_json(pagina), owner_id=propietario
             )
-        leidas[numero] = replace(unidad, bloques=[*unidad.bloques, *bloques])
+        leidas[numero] = replace(
+            unidad,
+            bloques=[*unidad.bloques, *leida.bloques],
+            tabla_sin_estructura=leida.tabla_sin_estructura,
+            encabezado_final=leida.encabezado_final,
+        )
         contenedor.ocr.avanzar(documento_id, hechas, owner_id=propietario)
     tiempos = TiemposOcr(segundos, reconocidas, paralelo) if reconocidas else None
     return Lectura([leidas.get(u.numero, u) for u in lectura.unidades]), tiempos

@@ -1,5 +1,6 @@
 """La fase de OCR de la etapa `lectura` (EBI-48): semáforo, caché, avance, calidad, orden y latido."""
 
+import hashlib
 import io
 import threading
 import time
@@ -416,3 +417,79 @@ def test_dos_documentos_en_dos_hilos_respetan_el_semaforo_del_ocr(maximo: int) -
 
     assert len(vistos) == 2
     assert max(vistos) == maximo
+
+
+def _con_tablas(*htmls: str) -> ocr.PaginaOcr:
+    return ocr.PaginaOcr([], [ocr.TablaOcr(h, Caja(72, 400 + 10 * i, 540, 600), i) for i, h in enumerate(htmls)])
+
+
+TABLA_HTML = "<table><tr><th>Indicador</th><th>Minimo</th></tr><tr><td>liquidez</td><td>1,50</td></tr></table>"
+
+
+def test_una_tabla_del_motor_sale_normalizada_con_sus_pares() -> None:
+    contenedor, empresa, documento_id = _leer(_Motor(_con_tablas(TABLA_HTML)), pliego_sint(1, paginas_sin_texto=(1,)))
+
+    bloques = _bloques(contenedor, documento_id, empresa)
+
+    assert [(b.tipo, b.localizador, b.texto_extraccion) for b in bloques] == [
+        ("encabezado", "p. 1, tabla 1, encabezado", None),
+        ("fila_tabla", "p. 1, tabla 1, fila 1", "Indicador: liquidez | Minimo: 1,50"),
+    ]
+
+
+def test_una_pagina_en_cache_se_normaliza_al_volver_a_leerla() -> None:
+    motor = _Motor(_con_tablas(TABLA_HTML))
+    contenedor, empresa = _contenedor(motor), OwnerId(uuid4())
+    contenido = pliego_sint(1, paginas_sin_texto=(1,))
+    huella = hashlib.sha256(contenido).hexdigest()
+    contenedor.ocr.guardar_cache(huella, motor.version, 1, ocr.pagina_a_json(motor.respuesta), owner_id=empresa)
+    documento_id = _cargar(contenedor, contenido, empresa)
+    worker.drenar(contenedor)
+
+    bloques = _bloques(contenedor, documento_id, empresa)
+
+    assert motor.llamadas == 0
+    assert bloques[-1].texto_extraccion == "Indicador: liquidez | Minimo: 1,50"
+
+
+def test_solo_la_primera_tabla_de_la_pagina_siguiente_hereda_el_encabezado() -> None:
+    suelta = "<table><tr><td>{}</td><td>2,00</td></tr></table>"
+
+    class _PorPagina(_Motor):
+        def reconocer(self, entrada: ocr.EntradaOcr) -> ocr.PaginaOcr:
+            if entrada.numero_pagina == 1:
+                return _con_tablas(TABLA_HTML)
+            if entrada.numero_pagina == 2:
+                return _con_tablas(suelta.format("cobertura"), suelta.format("capital"))
+            return _con_tablas(suelta.format("deuda"))
+
+    contenedor, empresa, documento_id = _leer(_PorPagina(), pliego_sint(3, paginas_sin_texto=(1, 2, 3)))
+
+    filas = [b for b in _bloques(contenedor, documento_id, empresa) if b.tipo == TipoBloque.fila_tabla]
+
+    assert [b.texto_extraccion for b in filas] == [
+        "Indicador: liquidez | Minimo: 1,50",
+        "Indicador: cobertura | Minimo: 2,00",
+        None,
+        None,  # la última tabla de la página 2 no tiene encabezado que pasar
+    ]
+
+
+def test_la_primera_tabla_por_ocr_hereda_el_encabezado_de_una_pagina_con_texto() -> None:
+    motor = _Motor(_con_tablas("<table><tr><td>cobertura</td><td>2,00</td></tr></table>"))
+    nativa = pliego_sint(2, tabla=[["Indicador", "Minimo"], ["liquidez", "1,50"]], paginas_sin_texto=(2,))
+    contenedor, empresa, documento_id = _leer(motor, nativa)
+
+    ultima = _bloques(contenedor, documento_id, empresa)[-1]
+
+    assert (ultima.pagina, ultima.texto_extraccion) == (2, "Indicador: cobertura | Minimo: 2,00")
+
+
+def test_una_tabla_sin_estructura_marca_la_calidad_de_la_pagina() -> None:
+    html = "<table><tr><td>SINT</td><td>uno</td><td>dos</td><td>tres</td></tr><tr><td>SINT</td></tr></table>"
+    contenedor, empresa, documento_id = _leer(_Motor(_con_tablas(html)), pliego_sint(1, paginas_sin_texto=(1,)))
+
+    lectura = contenedor.bloques.resumen(documento_id, ambito_id=empresa, owner_id=empresa)
+
+    assert lectura is not None and lectura.calidades == (0.5,)
+    assert [b.tipo for b in _bloques(contenedor, documento_id, empresa)] == [TipoBloque.texto, TipoBloque.texto]

@@ -221,6 +221,11 @@ def pares(encabezados: Sequence[str], fila: Sequence[str]) -> str | None:
     return SEPARADOR_CELDAS.join(partes) or None
 
 
+def encabezado_para_seguir(tabla: TablaNormalizada) -> tuple[str, ...] | None:
+    """El encabezado que hereda una tabla que sigue en la página siguiente: solo el de columnas."""
+    return tuple(tabla.encabezados) or None if tabla.orientacion in ("arriba", "abajo") else None
+
+
 def bloques_de_tabla(tabla: TablaNormalizada, numero: int) -> list[BloqueDeTabla]:
     """El bloque `encabezado` (si la tabla lo trae) y un `fila_tabla` por registro, con `sitio` en la tabla `numero`."""
     bloques: list[BloqueDeTabla] = []
