@@ -1,13 +1,13 @@
 ## 1. Tareas
 
 - [x] 1.1 `lectores/tablas.py`: `normalizar_tabla` y `tabla_desde_html` (100 % de ramas en las reglas)
-- [ ] 1.2 `lectores/pdf.py`: celdas por centro de carácter, normalización, continuación entre páginas y tablas giradas
+- [x] 1.2 `lectores/pdf.py`: celdas por centro de carácter, normalización, continuación entre páginas y tablas giradas
   sin `/Rotate`
 - [x] 1.3 Las tablas del OCR (S2-04) pasan por `tabla_desde_html` y `normalizar_tabla`
 - [x] 1.4 `Bloque.texto_extraccion` (migración en `bloques`) y localizador de fila de tabla; regenerar
   `backend/openapi.json`
 - [x] 1.5 `tabla_sin_estructura` a la calidad de la página (S2-04c)
-- [ ] 1.6 La petición de extracción usa `texto_extraccion`; el prompt y su versión no cambian (P24)
+- [x] 1.6 La petición de extracción usa `texto_extraccion`; el prompt y su versión no cambian (P24)
 - [x] 1.7 Fábricas `tabla_sint` y las tablas HTML de OCR
 - [ ] 1.8 La sesión del run regraba con `make grabar PRUEBA=…` las pruebas afectadas y su cascada (P7), borra las
   huérfanas y comprueba que G1 pasa; G3, en la CI

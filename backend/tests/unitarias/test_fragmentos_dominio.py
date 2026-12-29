@@ -169,3 +169,16 @@ def test_el_mismo_documento_de_dos_propietarios_no_comparte_ids() -> None:
     """El id lleva el propietario: un punto nunca pisa el de otra empresa (FR-27), aunque coincida el documento."""
     otra = trocear([_bloque(1, 0, "uno")], tipo_propietario=TipoPropietario.empresa, owner_id=OwnerId(uuid4()))
     assert _trocear(_bloque(1, 0, "uno"))[0].id != otra[0].id
+
+
+def test_el_encabezado_de_una_tabla_de_pdf_es_un_hijo_como_sus_filas() -> None:
+    encabezado = Bloque(
+        uuid4(), DOC, 1, 1, TipoBloque.encabezado, "x | y", (0.0, 0.0, 1.0, 1.0), "p. 1, tabla 1, encabezado"
+    )
+
+    hijos = _trocear(_bloque(1, 0, "uno"), encabezado, _bloque(1, 2, "a | b", TipoBloque.fila_tabla))
+
+    assert [h.texto for h in hijos] == ["uno", "x | y", "a | b"]
+    assert [h.texto for h in _trocear(_bloque(1, 0, "uno"), _bloque(1, 1, "Titulo", TipoBloque.encabezado))] == [
+        "uno\nTitulo"
+    ]

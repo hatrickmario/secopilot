@@ -109,8 +109,15 @@ def _partir(linea: str) -> list[str]:
     return partes
 
 
+def _es_de_tabla(bloque: Bloque) -> bool:
+    return bloque.tipo is TipoBloque.encabezado and bloque.localizador.endswith(", encabezado")
+
+
 def _hijos_de_pagina(bloques: Iterable[Bloque]) -> list[str]:
-    """Los textos de los hijos de una página: filas de tabla sueltas y grupos de líneas hasta el tamaño máximo."""
+    """Los textos de los hijos de una página: filas de tabla sueltas y grupos de líneas hasta el tamaño máximo.
+
+    El encabezado de una tabla de PDF va suelto, como antes de normalizar, cuando era una fila más.
+    """
     hijos: list[str] = []
     grupo: list[str] = []
     tamano = 0
@@ -126,7 +133,7 @@ def _hijos_de_pagina(bloques: Iterable[Bloque]) -> list[str]:
         texto = bloque.texto.strip()
         if not texto:
             continue
-        if bloque.tipo is TipoBloque.fila_tabla:
+        if bloque.tipo is TipoBloque.fila_tabla or _es_de_tabla(bloque):
             cerrar_grupo()
             hijos.append(texto)
             continue
