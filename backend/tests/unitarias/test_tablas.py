@@ -292,3 +292,10 @@ def test_sin_celdas_no_hay_filas_y_un_rowspan_baja_varias_filas() -> None:
     assert normalizar_tabla([]) == TablaNormalizada([], [], "sin_encabezado")
     html = "<table><tr><td rowspan=3>a</td><td>b</td></tr><tr><td>c</td></tr><tr><td>d</td></tr></table>"
     assert _textos(html) == [["a", "b"], ["a", "c"], ["a", "d"]]
+
+
+def test_una_esquina_vacia_no_es_rotulo_y_solo_se_hereda_un_encabezado_de_columnas() -> None:
+    assert _normal("|Minimo", "liquidez|1,50").orientacion == "sin_encabezado"
+    assert tablas.encabezado_para_seguir(_normal(*INDICADORES)) == ("Indicador", "Minimo")
+    lateral = _normal("Minimo|1,50|0,70", "Indicador|liquidez|endeudamiento", "Puntaje|10|20")
+    assert tablas.encabezado_para_seguir(lateral) is None
