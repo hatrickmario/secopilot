@@ -9,8 +9,9 @@
 - [x] 1.5 `tabla_sin_estructura` a la calidad de la página (S2-04c)
 - [x] 1.6 La petición de extracción usa `texto_extraccion`; el prompt y su versión no cambian (P24)
 - [x] 1.7 Fábricas `tabla_sint` y las tablas HTML de OCR
-- [ ] 1.8 La sesión del run regraba con `make grabar PRUEBA=…` las pruebas afectadas y su cascada (P7), borra las
-  huérfanas y comprueba que G1 pasa; G3, en la CI
+- [x] 1.8 La sesión del run regraba con `make grabar PRUEBA=…` las pruebas afectadas y su cascada (P7), borra las
+  huérfanas y comprueba que G1 pasa; G3, en la CI. Cerrada sin regrabar: ninguna grabación sale de una página con
+  tabla, así que ninguna petición grabada cambia y no hay huérfanas
 - [x] 1.9 Rutina de la fila `S2-04-ocr`: lee los tipos `celda` e `identificador` de `docs/spikes/ocr-comprobaciones.md`
   (los escribe Fabián antes de la ventana HITL-4) y normaliza las tildes
 - [ ] 1.10 PR con `## Evaluación local`: `S1-06-extraccion` frente al 16-dic (propuestas por página, % de citas
@@ -71,9 +72,24 @@ Integración (G2) y E2E (G3) del dev: en verde con las grabaciones nuevas. Compr
 - **Orden de prueba:** las marcas (`<th>` o negrita) en la fila de arriba y en la columna de la izquierda mandan sobre la
   regla de los números; después, arriba, abajo, izquierda y derecha. Un año (`2025`) cuenta como rótulo salvo que la
   celda contigua sea otro año.
-- **Continuación:** se prueba arriba y abajo y, sin encabezado y con las mismas columnas, se hereda antes de mirar a la
-  izquierda o a la derecha. Solo la primera tabla de la página siguiente inmediata. No se hereda el encabezado de una
-  tabla transpuesta.
+- **Negrita:** sin `<th>`, una línea con algún número no es encabezado (un año sí vale en la fila de arriba). Una primera
+  columna solo en negrita no gana a unos rótulos de arriba reconocibles por los números; la prioridad de la izquierda
+  queda para `<th>` o para cuando arriba no hay encabezado. Una fila de cierre en negrita no es encabezado abajo si la
+  primera fila es toda de rótulos.
+- **Encabezado abajo sin marcas:** exige dos filas de datos o más y alguna columna con número en todas ellas; si no, la
+  tabla es `sin_encabezado` y tampoco se prueban los lados.
+- **Continuación:** con un encabezado heredable (mismo número de columnas, contando o sin contar las vacías) se hereda
+  antes que cualquier otra regla, salvo que la primera fila vaya marcada como encabezado (`<th>` o negrita sin números)
+  o repita el heredado. Límite: una tabla nueva sin marcas, del mismo ancho, al principio de la página siguiente toma
+  el encabezado anterior. Solo la primera tabla con texto o sin estructura de la página siguiente inmediata; un recuadro
+  vacío no cuenta. No se hereda el encabezado de una tabla transpuesta. Si la continuación trae una columna vacía, sus
+  rótulos salen por los índices que quedan, y a la página que la sigue solo pasan esos.
+- **Límite conocido, dos filas sin marcas:** `Indicador|Valor`, `Liquidez|No aplica`, `Endeudamiento|0,5` une las dos
+  primeras como encabezado partido. El design lo pide y la aceptación lo fija (`encabezado_partido`); no hay evidencia
+  que distinga los dos casos.
+- **Tabla girada:** `_giro_de_tabla` exige además que la mayoría del texto de dentro de las tablas vaya girado igual que
+  el de fuera.
+- **Tabla anidada en el HTML del OCR:** la que lleva otra dentro queda sin estructura, con todo su texto en un bloque.
 - **Encabezado a un lado sin marcas:** no se une más de una columna, y no se transpone si la primera fila no tiene ningún
   número, si la tabla tiene una sola fila o si la columna contigua es toda de números (una lista de nombres y cifras sin
   encabezado se queda como está).
