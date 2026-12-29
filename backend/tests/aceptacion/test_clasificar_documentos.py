@@ -28,6 +28,7 @@ from tests.aceptacion.conftest import (
     EMPRESA_SINT_A,
 )
 from tests.fabricas.pdf import pliego_sint, pliego_sint_s1
+from tests.fabricas.zip import zip_sint
 from tests.rutas import RAIZ
 
 CHANGE = "clasificar-documentos"
@@ -258,7 +259,8 @@ def test_clasificar_el_juego_sintetico() -> None:
     carpeta = fabrica.carpeta_proceso_sint()
     assert [nombre for nombre, _ in carpeta] == NOMBRES_CARPETA
     assert sorted(fabrica.CLASIFICACION_ESPERADA) == sorted(NOMBRES_CARPETA)
-    # Sin `extraccion`: solo se piden clasificaciones al modelo. `SINT-pliego.pdf` deja la grabación que usa G3.
+    # Sin `extraccion`: solo se piden clasificaciones al modelo. `SINT-pliego.pdf` y `SINT-lote.zip` dejan las
+    # grabaciones que usa G3 (`tests/e2e/test_flujo_empresa.py` y `test_flujo_administracion.py`).
     montaje = _Montaje(reproducir=True, etapas=("lectura", "clasificacion"))
     montaje.adjuntar(*carpeta, ("SINT-pliego.pdf", pliego_sint_s1()))
     montaje.drenar()
@@ -279,6 +281,36 @@ def test_clasificar_el_juego_sintetico() -> None:
             assert valor == _valor(valor["sistema"]), f"{nombre}: {valor}"
     obtenidos = {n: (documentos[n]["rol"]["efectivo"], documentos[n]["version"]["efectivo"]) for n in NOMBRES_CARPETA}
     assert {n: obtenidos[n] for n in ESPERADOS_DEL_ESCENARIO} == ESPERADOS_DEL_ESCENARIO, obtenidos
+    _clasificar_el_lote_de_g3()
+
+
+def _clasificar_el_lote_de_g3() -> None:
+    """El ZIP de `test_flujo_administracion.py`, con sus nombres y sus fábricas, y el mismo motor de OCR.
+
+    Va en otro borrador: en el anterior, el pliego del ZIP sería un duplicado del suelto.
+    """
+    lote = zip_sint(
+        {
+            "SINT-pliego.pdf": pliego_sint_s1(),
+            "SINT-escaneado.pdf": pliego_sint(1, paginas_sin_texto=(1,)),
+            "SINT-anexos.rar": b"Rar!\x1a\x07\x00 SINT",
+        }
+    )
+    montaje = _Montaje(reproducir=True, etapas=("lectura", "clasificacion"))
+    montaje.procesar("SINT-lote.zip", lote)
+
+    documentos = {d["nombre"]: d for d in montaje.documentos()}
+
+    assert sorted(documentos) == ["SINT-lote.zip", "SINT-lote.zip/SINT-escaneado.pdf", "SINT-lote.zip/SINT-pliego.pdf"]
+    pliego = documentos["SINT-lote.zip/SINT-pliego.pdf"]
+    _procesado(pliego)
+    assert _campo(pliego, "rol")["sistema"] == "pliego"
+    # Sin texto, el modelo puede no dar rol; lo que no puede faltar es su respuesta.
+    escaneado = documentos["SINT-lote.zip/SINT-escaneado.pdf"]
+    assert escaneado["estado"] in {"procesado", "sin_clasificar"}, escaneado["estado"]
+    assert "grabacion_faltante" not in (escaneado["causa_fallo"] or ""), escaneado["causa_fallo"]
+    if escaneado["estado"] == "procesado":
+        assert _campo(escaneado, "rol")["sistema"] in ROLES
 
 
 @pytest.mark.fr("FR-06")
