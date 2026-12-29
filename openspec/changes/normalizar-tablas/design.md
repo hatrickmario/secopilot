@@ -67,8 +67,10 @@ S2-04.
   - primero se busca la cita en `texto`, como hasta ahora: si aparece, nada cambia;
   - si no, se busca en los pares de una fila o de varias seguidas de la misma página, con la misma normalización. Una
     cita que mezcla pares con texto de fuera de la tabla se descarta;
-  - `texto_literal` son las celdas cuyos pares toca la cita, unidas por ` | `, tomadas de `texto`. La huella, el
-    fragmento citado y el localizador salen de ese literal, así que dos celdas de una fila siguen siendo dos requisitos;
+  - `texto_literal` son las celdas cuyo valor toca la cita, enteras y unidas por ` | `, tomadas de `texto`, también si
+    son de filas distintas. Una cita que solo toca encabezados se descarta;
+  - el bloque, el localizador y el fragmento citado son los de la fila del primer par citado, aunque el mismo valor se
+    repita en otra. La huella sale del literal, así que dos celdas distintas de una fila son dos requisitos;
   - no se reconstruyen pares alterados: un encabezado cambiado o que no es el de la celda descarta la propuesta.
 - **Comprobaciones locales** (rutina de la fila `S2-04-ocr`, ampliada aquí). Las escribe Fabián a mano, mirando las
   páginas escaneadas, en la tabla de `docs/spikes/ocr-comprobaciones.md` antes de la ventana HITL-4 de esta historia.
