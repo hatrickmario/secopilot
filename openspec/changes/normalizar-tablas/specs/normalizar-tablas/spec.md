@@ -71,8 +71,8 @@ Una tabla cuya estructura no se recupera SHALL no adivinarse: la página SHALL l
 ### Requirement: La cita sigue siendo literal
 
 La extracción SHALL enviar al modelo los pares `encabezado: valor`. SHALL verificar la cita contra el texto literal de
-las celdas y, si no aparece, contra los pares enviados. El requisito SHALL guardar siempre el texto literal de las
-celdas, sin los encabezados (FR-07).
+las celdas y, si no aparece, contra los pares enviados. El requisito SHALL guardar siempre texto literal del documento,
+sin los encabezados añadidos (FR-07).
 
 #### Scenario: Cita de una fila de tabla
 
@@ -81,9 +81,9 @@ celdas, sin los encabezados (FR-07).
 
 #### Scenario: Cita con la etiqueta del encabezado
 
-- **WHEN** el modelo devuelve una cita que copia uno o varios pares `encabezado: valor` de una fila enviada
-- **THEN** la cita se verifica y el requisito guarda el texto literal de esas celdas, sin los encabezados, con el
-  localizador de la fila
+- **WHEN** el modelo devuelve una cita que copia uno o varios pares `encabezado: valor` completos de una fila enviada
+- **THEN** la cita se verifica y el requisito guarda el texto literal de la fila entera, sin los encabezados, con su
+  localizador
 
 #### Scenario: Cita con un encabezado que no es el de la celda
 

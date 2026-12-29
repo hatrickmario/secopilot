@@ -65,13 +65,15 @@ S2-04.
   llega en pares, así que el modelo los copia; al verificar solo contra `texto`, `S1-06-extraccion` bajó al 87,5 % de
   citas verificadas. Regla nueva, en `dominio`:
   - primero se busca la cita en `texto`, como hasta ahora: si aparece, nada cambia;
-  - si no, se busca en los pares de una fila o de varias seguidas de la misma página, con la misma normalización. Una
-    cita que mezcla pares con texto de fuera de la tabla se descarta;
-  - `texto_literal` son las celdas cuyo valor toca la cita, enteras y unidas por ` | `, tomadas de `texto`, también si
-    son de filas distintas. Una cita que solo toca encabezados se descarta;
-  - el bloque, el localizador y el fragmento citado son los de la fila del primer par citado, aunque el mismo valor se
-    repita en otra. La huella sale del literal, así que dos celdas distintas de una fila son dos requisitos;
-  - no se reconstruyen pares alterados: un encabezado cambiado o que no es el de la celda descarta la propuesta.
+  - si no, se busca en los pares enviados, con la misma normalización. La cita tiene que ser uno o varios pares
+    completos y seguidos, de una fila o de varias filas seguidas de la página. Un par cortado (`Valor: 1` donde pone
+    `Valor: 10`), un encabezado solo, alterado o de otra celda, y una mezcla con texto de fuera de la tabla se descartan;
+  - `texto_literal` es el `texto` de la fila entera (o de las filas, unidas por ` | `), que es lo que pide el prompt:
+    una celda suelta (`1,5`) no diría qué mide a la validación, a la valoración ni a quien revisa;
+  - si la cita no cubre filas enteras, la huella sale del literal y de los pares citados: dos requisitos de una misma
+    fila siguen siendo dos. Si las cubre, sale del literal, como en una cita sin encabezados;
+  - si los mismos pares están en filas con distinto `texto`, no se sabe cuál se cita y la propuesta se descarta. Si el
+    `texto` es el mismo, vale la primera. El bloque, el localizador y el fragmento son los de la primera fila citada.
 - **Comprobaciones locales** (rutina de la fila `S2-04-ocr`, ampliada aquí). Las escribe Fabián a mano, mirando las
   páginas escaneadas, en la tabla de `docs/spikes/ocr-comprobaciones.md` antes de la ventana HITL-4 de esta historia.
   Usan dos tipos nuevos, con las mismas columnas:
