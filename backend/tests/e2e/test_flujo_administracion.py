@@ -24,7 +24,7 @@ CODIGO = "CO1.NTC.10633812"
 CSRF = {"X-Requested-With": "secopilot-web"}
 ESPERA_PROCESO_S = 180
 SONDEO_S = 1.0
-ETAPAS_LICITACION = {"lectura", "extraccion", "validacion"}
+ETAPAS_LICITACION = {"lectura", "clasificacion", "extraccion", "validacion"}
 
 
 def _esperar_fin(cliente: httpx.Client, licitacion_id: str) -> dict[str, Any]:
@@ -81,9 +81,18 @@ def test_flujo_de_administracion_de_punta_a_punta(aplicacion: Aplicacion) -> Non
         assert documento["estado"] == "en_cola"
 
         avance = _esperar_fin(cliente, licitacion["id"])
-        assert {e["etapa"] for e in avance["etapas"]} >= ETAPAS_LICITACION
-        assert all(e["fallido"] == 0 for e in avance["etapas"]), avance
         documentos = cliente.get(f"{ruta}/documentos").json()["elementos"]
+        # El modelo puede no dar rol al escaneado, que solo tiene nombre: administración se lo fija antes de publicar.
+        for dudoso in [d for d in documentos if d["estado"] == "sin_clasificar"]:
+            assert dudoso["nombre"].endswith("SINT-escaneado.pdf"), dudoso
+            fijado = cliente.patch(f"{ruta}/documentos/{dudoso['id']}", json={"rol": "otro"}, headers=CSRF)
+            assert fijado.status_code == 200, fijado.text
+            avance = _esperar_fin(cliente, licitacion["id"])
+            documentos = cliente.get(f"{ruta}/documentos").json()["elementos"]
+        assert {e["etapa"] for e in avance["etapas"]} >= ETAPAS_LICITACION
+        # El único fallo admisible es el de esa clasificación sin rol.
+        fallidos = [(e["etapa"], f["causa"]) for e in avance["etapas"] for f in e["fallidos"]]
+        assert set(fallidos) <= {("clasificacion", "clasificacion:informacion_insuficiente")}, avance
         assert sorted((d["nombre"], d["estado"]) for d in documentos) == [
             ("SINT-lote.zip", "procesado"),
             ("SINT-lote.zip/SINT-escaneado.pdf", "procesado"),
