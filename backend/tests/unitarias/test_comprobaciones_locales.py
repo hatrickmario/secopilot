@@ -1126,3 +1126,93 @@ def test_las_tildes_no_hacen_fallar_y_se_cuentan_aparte(tmp_path: Path, monkeypa
     assert "comprobaciones de S0-05: 1 de 2; fallan: 3" in resumen
     assert "de celda: 1 de 1; fallan: ninguna" in resumen
     assert "solo sin tildes: 1, 2" in resumen
+
+
+CARPETA_SINT = f"{CODIGO}/1-Pliegos"
+FILA_CLASIFICACION = (
+    f"| S2-05-clasificacion | S2-05 | administración | Los 2 archivos de `{CARPETA_SINT}/` (1 PDF e `Index.html`) "
+    "| Adjuntar y esperar | `SINT-pliego.pdf`: pliego, definitivo; `Index.html`: cuestionario. Se informa el resto |\n"
+)
+
+
+def _por_nombre(respuestas: dict[str, dict[str, Any] | str]) -> Contenedor:
+    """Un contenedor que clasifica cada archivo según su nombre y nada más."""
+
+    class PorNombre(ClienteSimulado):
+        def completar(self, peticion: PeticionModelo, intento: int = 0) -> Any:
+            (nombre,) = [n for n in respuestas if f"\n{n}\n" in peticion.mensajes[0].contenido]
+            return ClienteSimulado([respuestas[nombre]]).completar(peticion, intento)
+
+    contenedor = Contenedor.en_memoria(etapas={"lectura", "clasificacion"})
+    contenedor.cliente_modelo = ClienteValidado(
+        PorNombre([]), concurrencia_max=1, precios=RAIZ / "prompts/precios.yaml"
+    )
+    contenedor.crear_cuenta("admin", "SINT-clave-admin", "administracion")
+    return contenedor
+
+
+def _rol(rol: str | None, version: str | None = "unica") -> dict[str, Any]:
+    return {"rol": rol, "version": version, "categorias": [], "motivo": "SINT"}
+
+
+def _comprobar_clasificacion(raiz: Path, contenedor: Contenedor) -> modulo.Resultado:
+    contexto = Contexto(raiz, ENTORNO, _fabrica_cliente(contenedor))
+    return comprobar(leer_filas(TABLA + FILA_CLASIFICACION), contexto)[-1]
+
+
+@pytest.fixture
+def raiz_clasificacion(raiz: Path) -> Path:
+    (raiz / CARPETA_SINT / "Index.html").write_bytes(pagina_proceso_sint())
+    return raiz
+
+
+def test_la_rutina_de_clasificacion_informa_del_rol_y_la_version_de_cada_archivo(
+    raiz_clasificacion: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    contenedor = _por_nombre({"SINT-pliego.pdf": _rol("pliego", "definitivo"), "Index.html": _rol("cuestionario")})
+    worker(contenedor)
+
+    resultado = _comprobar_clasificacion(raiz_clasificacion, contenedor)
+
+    assert resultado.estado == "ok", resultado.detalle
+    assert resultado.detalle == (
+        "2 archivos; Index.html: cuestionario, unica; SINT-pliego.pdf: pliego, definitivo; como se esperaba: 2 de 2"
+    )
+
+
+def test_la_rutina_de_clasificacion_falla_si_un_archivo_esperado_no_coincide(
+    raiz_clasificacion: Path, worker: Callable[[Contenedor], None]
+) -> None:
+    contenedor = _por_nombre({"SINT-pliego.pdf": _rol("pliego", "proyecto"), "Index.html": _rol(None, None)})
+    worker(contenedor)
+
+    resultado = _comprobar_clasificacion(raiz_clasificacion, contenedor)
+
+    assert resultado.estado == "falla"
+    assert "Index.html: sin rol (sin_clasificar: clasificacion:informacion_insuficiente)" in resultado.detalle
+    assert resultado.detalle.endswith("como se esperaba: 0 de 2; no coinciden: SINT-pliego.pdf, Index.html")
+
+
+def test_la_rutina_de_clasificacion_agota_la_espera(raiz_clasificacion: Path) -> None:
+    contenedor = _por_nombre({})
+    contexto = Contexto(raiz_clasificacion, ENTORNO, _fabrica_cliente(contenedor), espera_s=0)
+
+    resultado = comprobar(leer_filas(TABLA + FILA_CLASIFICACION), contexto)[-1]
+
+    assert resultado.estado == "falla"
+    assert "al agotarse la espera" in resultado.detalle
+
+
+def test_la_fila_de_clasificacion_de_la_tabla_real_tiene_la_forma_que_lee_la_rutina() -> None:
+    texto = (RAIZ / "eval" / "comprobaciones-locales.md").read_text(encoding="utf-8")
+    (fila,) = [f for f in leer_filas(texto) if f.id == "S2-05-clasificacion"]
+
+    carpeta = modulo.CARPETA_DE_LA_CELDA.search(fila.archivo)
+    assert carpeta is not None
+    assert carpeta[1] == "CO1.NTC.10633812/1-Pliegos"
+    esperados = modulo.CLASIFICACION_DE_LA_CELDA.findall(fila.esperado)
+    assert [(rol, version) for _, rol, version in esperados] == [
+        ("pliego", "proyecto"),
+        ("pliego", "definitivo"),
+        ("cuestionario", ""),
+    ]
