@@ -26,8 +26,8 @@ S2-04.
   `fila_tabla`: es un bloque `encabezado` con su texto unido y el localizador `p. N, tabla T, encabezado`. Los bloques ya
   leídos conservan su localizador `p. N` hasta que el documento se vuelva a leer.
 - **Calidad.** `calidad_unidad(..., tabla_sin_estructura=True)` (S2-04c) en las páginas con una tabla sin estructura.
-- **Extracción.** `peticion_de_pagina` recibe por bloque `texto_extraccion` si existe y `texto` si no. La verificación
-  de la cita usa siempre `texto`.
+- **Extracción.** `peticion_de_pagina` recibe por bloque `texto_extraccion` si existe y `texto` si no. La cita se
+  verifica contra `texto` y, si no aparece, contra los pares enviados (Decisions, «Cita con encabezados»).
 - **Prompt.** No cambia: ni su texto ni su versión (P24). Solo cambia el contenido de las filas de tabla en la petición.
   Una instrucción sobre los pares iría en EBI-136 (Sprint 3).
 - **Fábricas** (`backend/tests/fabricas/pdf.py`): `tabla_sint(variante: VarianteTabla) -> bytes`, con
@@ -61,6 +61,24 @@ S2-04.
   con las celdas unidas por ` | `, o, si el HTML no da celdas, su texto sin etiquetas. La página lleva
   `tabla_sin_estructura`. Una tabla `sin_encabezado` sí tiene estructura: sus filas son `fila_tabla` con
   `texto_extraccion` nulo.
+- **Cita con encabezados** (29-dic, tras la evaluación local de #151). El prompt pide copiar la fila entera y la fila
+  llega en pares, así que el modelo los copia; al verificar solo contra `texto`, `S1-06-extraccion` bajó al 87,5 % de
+  citas verificadas. Regla nueva, en `dominio`:
+  - primero se busca la cita en `texto`, como hasta ahora: si aparece, nada cambia;
+  - si no, se busca en los pares enviados, con la misma normalización. La cita tiene que ser uno o varios pares
+    completos y seguidos, de una fila o de varias filas seguidas de la página. Un par cortado (`Valor: 1` donde pone
+    `Valor: 10`), un encabezado solo, alterado o de otra celda, y una mezcla con texto de fuera de la tabla se descartan;
+  - `texto_literal` es el `texto` de la fila entera (o de las filas, unidas por ` | `), que es lo que pide el prompt:
+    una celda suelta (`1,5`) no diría qué mide a la validación, a la valoración ni a quien revisa;
+  - si la cita no cubre filas enteras, la huella sale del literal y de los pares citados: dos requisitos de una misma
+    fila siguen siendo dos. Si las cubre, sale del literal, como en una cita sin encabezados;
+  - si los mismos pares están en varios sitios, primero valen los que cubren filas enteras (una fila con una celda vacía
+    puede ser parte de otra más larga). Si aun así esas filas tienen distintos pares, no se sabe cuál se cita y la
+    propuesta se descarta; si tienen los mismos, vale la primera. El bloque, el localizador y el fragmento son los de
+    la primera fila citada;
+  - límites: un valor que contiene ` | ` cuenta como varios trozos, y una cita puede acabar en uno de ellos. Dos
+    requisitos de una misma fila se ven con el mismo texto, y la validación y la valoración reciben las celdas sin
+    encabezados, como antes de este change.
 - **Comprobaciones locales** (rutina de la fila `S2-04-ocr`, ampliada aquí). Las escribe Fabián a mano, mirando las
   páginas escaneadas, en la tabla de `docs/spikes/ocr-comprobaciones.md` antes de la ventana HITL-4 de esta historia.
   Usan dos tipos nuevos, con las mismas columnas:
