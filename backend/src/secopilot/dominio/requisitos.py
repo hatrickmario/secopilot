@@ -211,16 +211,17 @@ class _CitaEnPares:
 def _cita_en_pares(cita: str, bloques: Sequence[Bloque]) -> _CitaEnPares | None:
     """Las filas cuyos pares, los que recibió el modelo, contienen la cita como uno o varios pares completos y seguidos.
 
-    `None` si no está así en filas seguidas de la página, o si está en filas con distinto `texto`.
+    Si está así en varios sitios, deciden los que cubren filas enteras. `None` si no está en ninguno, o si los que
+    deciden son filas con distinto `texto` normalizado.
     """
     buscada = normalizar(cita)
     trozos: list[str] = []
-    filas: list[tuple[Bloque, int, int]] = []  # cada fila con el inicio y el fin de sus pares en `en_pares`
+    filas: list[tuple[Bloque, str, int, int]] = []  # bloque, `texto` normalizado e inicio y fin de sus pares
     inicios: dict[int, int] = {}  # dónde empieza cada par y de qué fila es
     finales: dict[int, int] = {}  # dónde acaba
     largo, union = 0, ""
     for bloque in bloques:
-        if not normalizar(bloque.texto):
+        if not (texto := normalizar(bloque.texto)):
             continue
         if bloque.tipo is not TipoBloque.fila_tabla or bloque.texto_extraccion is None:
             union = "\n"  # ninguna cita normalizada lleva un salto de línea: no lo cruza
@@ -235,23 +236,30 @@ def _cita_en_pares(cita: str, bloques: Sequence[Bloque]) -> _CitaEnPares | None:
             largo += len(union) + len(par)
             finales[largo] = len(filas)
             union = " "
-        filas.append((bloque, desde, largo))
+        filas.append((bloque, texto, desde, largo))
 
     en_pares = "".join(trozos)
-    hallada: _CitaEnPares | None = None
+    # La primera cita de cada clase (cubre filas enteras o no), con el `texto` normalizado de sus filas.
+    halladas: dict[bool, tuple[_CitaEnPares, tuple[str, ...]]] = {}
+    ambiguas: set[bool] = set()
     # Solo se compara donde empieza un par y acabaría otro: un par cortado no vale.
     for inicio, primera in inicios.items():
         fin = inicio + len(buscada)
         ultima = finales.get(fin)
         if ultima is None or not en_pares.startswith(buscada, inicio):
             continue
-        textos = tuple(bloque.texto for bloque, _, _ in filas[primera : ultima + 1])
-        if hallada is None:
-            enteras = inicio == filas[primera][1] and fin == filas[ultima][2]
-            hallada = _CitaEnPares(filas[primera][0].id, textos, None if enteras else buscada)
-        elif textos != hallada.textos:
-            return None
-    return hallada
+        citadas = filas[primera : ultima + 1]
+        normalizados = tuple(texto for _, texto, _, _ in citadas)
+        enteras = inicio == filas[primera][2] and fin == filas[ultima][3]
+        if enteras not in halladas:
+            textos = tuple(bloque.texto for bloque, _, _, _ in citadas)
+            halladas[enteras] = _CitaEnPares(citadas[0][0].id, textos, None if enteras else buscada), normalizados
+        elif normalizados != halladas[enteras][1]:
+            ambiguas.add(enteras)
+    deciden = True in halladas
+    if not halladas or deciden in ambiguas:
+        return None
+    return halladas[deciden][0]
 
 
 def fragmento_de_cita(bloque_id: UUID, bloques: Sequence[Bloque]) -> str:

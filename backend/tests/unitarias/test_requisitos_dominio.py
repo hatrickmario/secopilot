@@ -249,13 +249,14 @@ def test_el_fragmento_citado_es_el_de_la_primera_fila_citada() -> None:
     [
         _fila(9, "SINT parrafo", None, TipoBloque.texto),
         _fila(9, "SINT sin encabezado", None),
+        _fila(9, "SINT titulo de tabla", None, TipoBloque.encabezado),
     ],
 )
 def test_los_pares_no_cruzan_texto_de_fuera_de_las_filas_con_pares(intruso: Bloque) -> None:
     primera, segunda, _ = _tabla()
 
     assert _citado("Valor: 1,5 | Indicador: Deuda", [primera, intruso, segunda]) is None
-    assert _citado("SINT parrafo | Indicador: Liquidez", [intruso, primera]) is None
+    assert _citado(f"{intruso.texto} | Indicador: Liquidez", [intruso, primera]) is None
     assert _citado("Indicador: Deuda", [intruso, segunda]) == (segunda.texto, segunda.localizador)
 
 
@@ -299,3 +300,52 @@ def test_la_cita_repetida_en_miles_de_filas_iguales_vale_la_primera() -> None:
     assert _citado("Valor: 5", bloques) == ("SINT a | 5", bloques[0].localizador)
     dos_filas = " | ".join(["Nombre: SINT a | Valor: 5"] * 2)
     assert _citado(dos_filas, bloques) == ("SINT a | 5 | SINT a | 5", bloques[0].localizador)
+
+
+def test_la_fila_cubierta_entera_gana_a_la_que_contiene_los_mismos_pares() -> None:
+    bloques = _filas(
+        ("A | Poliza | 10", "Grupo: A | Requisito: Poliza | Valor: 10"),
+        (" | Poliza | 10", "Requisito: Poliza | Valor: 10"),
+    )
+
+    assert _citado("Requisito: Poliza | Valor: 10", bloques) == (bloques[1].texto, bloques[1].localizador)
+
+
+def test_las_filas_que_solo_difieren_en_mayusculas_no_son_ambiguas() -> None:
+    bloques = _filas(
+        ("Liquidez | 1,5", "Indicador: Liquidez | Valor: 1,5"),
+        ("LIQUIDEZ | 1,5", "Indicador: LIQUIDEZ | Valor: 1,5"),
+    )
+
+    assert _citado("Valor: 1,5", bloques) == ("Liquidez | 1,5", bloques[0].localizador)
+
+
+def test_la_cita_se_busca_en_el_texto_antes_que_en_los_pares() -> None:
+    bloques = _filas(("Liquidez | SINT x", "Liquidez | Formula: SINT x"))
+
+    assert _citado("Liquidez", bloques) == ("Liquidez", bloques[0].localizador)
+    assert _huella("Liquidez", bloques) == huella_requisito(DOCUMENTO, 1, "Liquidez")
+
+
+def test_la_huella_de_varias_filas_enteras_es_la_de_sus_literales_unidos() -> None:
+    primera, segunda, _ = bloques = _tabla()
+    unidas = huella_requisito(DOCUMENTO, 1, f"{primera.texto} | {segunda.texto}")
+    pares_de_la_primera = "Indicador: Liquidez | Formula: SINT activo | Valor: 1,5"
+
+    enteras = f"{pares_de_la_primera} | Indicador: Deuda | Formula: SINT pasivo | Valor: 0,7"
+
+    assert _huella(enteras, bloques) == unidas
+    assert _huella(f"{pares_de_la_primera} | Indicador: Deuda", bloques) != unidas
+
+
+@pytest.mark.parametrize(
+    "nombres_y_valores",
+    [
+        [("A", 5), ("B", 1), ("A", 5), ("B", 2)],  # cambia la última fila citada
+        [("A", 5), ("B", 1), ("C", 5), ("B", 1)],  # cambia la primera
+    ],
+)
+def test_una_cita_de_varias_filas_con_distinto_texto_es_ambigua(nombres_y_valores: list[tuple[str, int]]) -> None:
+    bloques = _filas(*[(f"{n} | {v}", f"Nombre: {n} | Valor: {v}") for n, v in nombres_y_valores])
+
+    assert _citado("Valor: 5 | Nombre: B", bloques) is None
