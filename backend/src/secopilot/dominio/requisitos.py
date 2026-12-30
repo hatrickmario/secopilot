@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import ClassVar
 from uuid import UUID
 
-from secopilot.dominio.bloques import Bloque, TipoBloque
+from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO, Bloque, TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.trabajos import TipoPropietario
 
@@ -76,11 +76,24 @@ class Requisito:
 
 
 @dataclass(frozen=True)
+class ExtraccionOmitida:
+    """La etapa `extraccion` de un documento que ya no está vigente: `cerrar` borra el trabajo (EBI-79)."""
+
+    causa_retirado: ClassVar[str] = CAUSA_DOCUMENTO_RETIRADO
+
+    tipo_propietario: TipoPropietario
+    owner_id: OwnerId
+    ambito_id: UUID
+    documento_id: UUID
+
+
+@dataclass(frozen=True)
 class RequisitoConDocumento:
     """Un requisito con el nombre de su documento."""
 
     requisito: Requisito
     documento_nombre: str
+    documento_vigente: bool = True  # se une al leer (`dominio.precedencia`); uno no vigente no cuenta
 
 
 @dataclass(frozen=True)

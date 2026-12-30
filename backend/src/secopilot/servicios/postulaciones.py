@@ -35,6 +35,7 @@ from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, DocumentoConEstado, RechazoArchivo
 from secopilot.servicios.ejecuciones import abrir_ejecucion
 from secopilot.servicios.licitaciones import LicitacionInexistente
+from secopilot.servicios.precedencia import documentos_no_vigentes
 from secopilot.servicios.repositorio import cargar, listar_documentos
 from secopilot.servicios.requisitos import RequisitoInexistente
 
@@ -75,7 +76,7 @@ class RequisitoConEvidencias:
 
 @dataclass(frozen=True)
 class PostulacionConRequisitos:
-    """Una postulación con los requisitos activos de su licitación y los documentos asociados a cada uno."""
+    """Una postulación con los requisitos activos de documentos vigentes de su licitación y los documentos asociados a cada uno."""
 
     postulacion: Postulacion
     requisitos: list[RequisitoConEvidencias]
@@ -98,8 +99,13 @@ class ResultadoEvidencias:
 
 
 def _con_requisitos(contenedor: Contenedor, postulacion: Postulacion, owner_id: OwnerId) -> PostulacionConRequisitos:
+    no_vigentes = documentos_no_vigentes(contenedor, postulacion.licitacion_id, owner_id=OWNER_ADMINISTRACION)
     requisitos, _ = contenedor.requisitos.listar(
-        postulacion.licitacion_id, owner_id=OWNER_ADMINISTRACION, estados=ESTADOS_ACTIVOS, limite=None
+        postulacion.licitacion_id,
+        owner_id=OWNER_ADMINISTRACION,
+        estados=ESTADOS_ACTIVOS,
+        limite=None,
+        excluidos=no_vigentes,
     )
     evidencias: dict[UUID, list[UUID]] = {}
     for vinculo in contenedor.postulaciones.vinculos(postulacion.id, owner_id=owner_id):
@@ -297,7 +303,11 @@ def listar_resultados(
     Los requisitos salen de la licitación, que publicada es de solo lectura. `PostulacionInexistente` si no es suya.
     """
     detalle = obtener_postulacion(contenedor, postulacion_id, owner_id=owner_id)
-    por_id = {x.requisito.id: x.requisito for x in detalle.requisitos}
+    # Sin filtrar por vigencia: se muestra todo lo que fijó la confirmación.
+    requisitos, _ = contenedor.requisitos.listar(
+        detalle.postulacion.licitacion_id, owner_id=OWNER_ADMINISTRACION, estados=ESTADOS_ACTIVOS, limite=None
+    )
+    por_id = {x.requisito.id: x.requisito for x in requisitos}
     resultados, total = contenedor.postulaciones.resultados(
         postulacion_id,
         version_analisis=VERSION_INICIAL,

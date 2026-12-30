@@ -11,7 +11,7 @@ from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import Index, Integer, Select, String, Uuid, column, select, table, update
+from sqlalchemy import Index, Integer, Select, String, Uuid, column, delete, select, table, update
 from sqlalchemy.dialects import mysql
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
@@ -22,7 +22,7 @@ from secopilot.dominio.cumplimiento import OrigenResultado, ResultadoValoracion,
 from secopilot.dominio.documentos import ResultadoClasificacion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.licitaciones import EstadoLicitacion
-from secopilot.dominio.requisitos import ResultadoExtraccion
+from secopilot.dominio.requisitos import ExtraccionOmitida, ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoDeDocumento, ResultadoEtapa
 from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
@@ -40,7 +40,12 @@ from secopilot.dominio.trabajos import (
 from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.persistencia.base import HORA, Base
 from secopilot.persistencia.bloques import escribir_resultado
-from secopilot.persistencia.documentos import con_rol_del_usuario, escribir_clasificacion, escribir_expansion
+from secopilot.persistencia.documentos import (
+    con_rol_del_usuario,
+    escribir_clasificacion,
+    escribir_codigos_aviso,
+    escribir_expansion,
+)
 from secopilot.persistencia.licitaciones import bloquear_licitacion, subir_version_cambios
 from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
 from secopilot.persistencia.resultados import escribir_valoracion
@@ -337,15 +342,22 @@ class AlmacenTrabajosSql:
                 and not con_rol_del_usuario(sesion, siguientes[0].unidad_id, owner_id=siguientes[0].owner_id)
             ):
                 siguientes = ()
-            actualizado = sesion.execute(
-                update(TrabajoFila)
-                .where(
-                    TrabajoFila.id == trabajo_id,
-                    TrabajoFila.token_reclamo == token_reclamo,
-                    TrabajoFila.estado == EstadoTrabajo.en_curso.value,
-                )
-                .values(estado=estado.value, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=ahora)
+            suyo = (
+                TrabajoFila.id == trabajo_id,
+                TrabajoFila.token_reclamo == token_reclamo,
+                TrabajoFila.estado == EstadoTrabajo.en_curso.value,
             )
+            if isinstance(pendiente, ExtraccionOmitida):
+                # Sin fila, se puede volver a encolar con la misma huella si el documento recupera la vigencia.
+                actualizado = sesion.execute(delete(TrabajoFila).where(*suyo))
+            else:
+                actualizado = sesion.execute(
+                    update(TrabajoFila)
+                    .where(*suyo)
+                    .values(
+                        estado=estado.value, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=ahora
+                    )
+                )
             if actualizado.rowcount == 0:  # type: ignore[attr-defined]
                 return Cierre.perdido
             if licitacion_id is not None:
@@ -367,8 +379,10 @@ class AlmacenTrabajosSql:
             elif isinstance(pendiente, ResultadoExpansion):
                 omitidos = escribir_expansion(sesion, pendiente)
                 siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
-            elif pendiente is not None:
+            elif pendiente is not None and not isinstance(pendiente, ExtraccionOmitida):
                 escribir_resultado(sesion, pendiente)
+                if isinstance(pendiente, ResultadoLectura):
+                    escribir_codigos_aviso(sesion, pendiente)
             if estado is EstadoTrabajo.fallido:
                 self._al_fallar(sesion, sesion.get_one(TrabajoFila, trabajo_id), causa)
             for nuevo in siguientes:

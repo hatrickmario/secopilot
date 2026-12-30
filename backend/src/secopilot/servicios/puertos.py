@@ -475,8 +475,11 @@ class RepositorioRequisitos(Protocol):
         estados: Collection[EstadoRevision] | None = None,
         limite: int | None,
         desplazamiento: int = 0,
+        excluidos: Collection[UUID] = (),
     ) -> tuple[list[RequisitoConDocumento], int]:
         """Los de la licitación (de ese documento o en esos estados, si se pide) por documento y orden, y el total sin paginar.
+
+        `excluidos` son documentos cuyos requisitos no se devuelven ni se cuentan.
 
         Cada uno trae el nombre de su documento. Elementos y total salen de la misma lectura: un requisito sin documento
         no está en ninguno de los dos.

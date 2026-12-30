@@ -39,7 +39,8 @@ def condiciones_incumplidas(
 ) -> list[CondicionPublicacion]:
     """Las condiciones que no se cumplen; vacía si se puede publicar.
 
-    `trabajos` son los de la versión vigente de la licitación. Hay documentos en proceso si queda algún trabajo por
+    `documentos` son los vigentes y `trabajos`, los de la versión vigente de la licitación sin los de documentos no
+    vigentes. Hay documentos en proceso si queda algún trabajo por
     terminar, también de validación, o si algún documento sigue en cola porque le falta el trabajo. Un documento
     cuya lectura o extracción falló no impide publicar. `contenedores` son los ZIP: no son documentos vigentes (cuentan
     sus hijos), pero mientras no se han expandido siguen en proceso. Un documento `sin_clasificar` impide publicar;

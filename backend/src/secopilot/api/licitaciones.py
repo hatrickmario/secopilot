@@ -29,7 +29,7 @@ from secopilot.contrato.licitaciones import (
     ListaLicitaciones,
     NuevaLicitacion,
 )
-from secopilot.dominio.cuentas import OwnerId, Perfil
+from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.ejecuciones import consultar_ejecucion, ultima_ejecucion_id
 from secopilot.servicios.ficha import corregir_ficha
@@ -42,6 +42,7 @@ from secopilot.servicios.licitaciones import (
     listar_licitaciones,
     obtener_licitacion,
 )
+from secopilot.servicios.precedencia import avisos_del_borrador
 from secopilot.servicios.publicacion import PublicacionNoPermitida, publicar_licitacion
 from secopilot.servicios.sesiones import SesionActual
 
@@ -83,7 +84,9 @@ def crear(
         raise fuente_no_disponible() from None
     if not creada:
         respuesta.status_code = 200
-    return Licitacion.desde_dominio(licitacion)
+    return Licitacion.desde_dominio(
+        licitacion, avisos=avisos_del_borrador(contenedor, licitacion.id, owner_id=owner_id)
+    )
 
 
 @router.get(
@@ -114,13 +117,15 @@ def consultar(
 ) -> Licitacion:
     """La licitación con su ficha. Una empresa recibe 404 si está en borrador.
 
-    Administración recibe además `ultima_ejecucion_id`.
+    Administración recibe además `ultima_ejecucion_id` y los `avisos` del borrador.
     """
     licitacion = obtener_licitacion(contenedor, sesion.cuenta.perfil, licitacion_id)
     if licitacion is None:
         raise licitacion_no_encontrada()
-    ultima = ultima_ejecucion_id(contenedor, licitacion_id) if sesion.cuenta.perfil is Perfil.ADMINISTRACION else None
-    return Licitacion.desde_dominio(licitacion, ultima)
+    if sesion.cuenta.perfil is not Perfil.ADMINISTRACION:
+        return Licitacion.desde_dominio(licitacion)
+    avisos = avisos_del_borrador(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    return Licitacion.desde_dominio(licitacion, ultima_ejecucion_id(contenedor, licitacion_id), avisos)
 
 
 @router.patch(
@@ -151,7 +156,8 @@ def corregir(
         raise licitacion_no_encontrada() from None
     except LicitacionPublicada:
         raise licitacion_publicada() from None
-    return Licitacion.desde_dominio(licitacion, ultima_ejecucion_id(contenedor, licitacion_id))
+    avisos = avisos_del_borrador(contenedor, licitacion_id, owner_id=owner_id)
+    return Licitacion.desde_dominio(licitacion, ultima_ejecucion_id(contenedor, licitacion_id), avisos)
 
 
 @router.post(
@@ -187,7 +193,8 @@ def publicar(
         raise licitacion_publicada() from None
     except PublicacionNoPermitida as error:
         raise publicacion_no_permitida(error.condiciones) from None
-    return Licitacion.desde_dominio(licitacion, ultima_ejecucion_id(contenedor, licitacion_id))
+    avisos = avisos_del_borrador(contenedor, licitacion_id, owner_id=owner_id)
+    return Licitacion.desde_dominio(licitacion, ultima_ejecucion_id(contenedor, licitacion_id), avisos)
 
 
 @router.get(

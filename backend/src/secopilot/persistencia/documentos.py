@@ -26,6 +26,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
+from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.documentos import (
     LONGITUD_RUTA,
@@ -98,6 +99,7 @@ class DocumentoFila(Base):
     categorias_sistema: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
     categorias_usuario: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
     vigencia_usuario: Mapped[str | None] = mapped_column(String(20))
+    codigos_aviso: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))  # lo escribe la lectura
 
 
 class RechazoZipFila(Base):
@@ -164,6 +166,15 @@ def escribir_clasificacion(sesion: Session, resultado: ResultadoClasificacion) -
     )
 
 
+def escribir_codigos_aviso(sesion: Session, resultado: ResultadoLectura) -> None:
+    """Guarda los avisos hallados al leer el documento, en la transacción de `sesion`."""
+    sesion.execute(
+        update(DocumentoFila)
+        .where(DocumentoFila.id == resultado.documento_id, DocumentoFila.owner_id == resultado.owner_id)
+        .values(codigos_aviso=list(resultado.codigos_aviso) or None)
+    )
+
+
 def con_rol_del_usuario(sesion: Session, documento_id: UUID, *, owner_id: UUID) -> bool:
     """El documento tiene rol del usuario; su fila queda bloqueada hasta el commit."""
     consulta = select(DocumentoFila.rol_usuario).where(
@@ -186,6 +197,7 @@ def a_documento(fila: DocumentoFila) -> Documento:
         ruta_interna=fila.ruta_interna,
         formato=Formato(fila.formato),
         clasificacion=a_clasificacion(fila),
+        codigos_aviso=tuple(fila.codigos_aviso or ()),
     )
 
 
@@ -204,6 +216,7 @@ def a_fila(documento: Documento, owner_id: OwnerId) -> DocumentoFila:
         origen_zip_id=documento.origen_zip_id,
         ruta_interna=documento.ruta_interna,
         formato=documento.formato.value,
+        codigos_aviso=list(documento.codigos_aviso) or None,
         **_columnas_de_clasificacion(documento.clasificacion),
     )
 

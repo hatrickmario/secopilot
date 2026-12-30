@@ -41,13 +41,19 @@ class Requisito(BaseModel):
     )
     decidido_en: datetime | None = Field(default=None, description="Cuándo se confirmó o descartó.")
     motivo_descarte: str | None = Field(default=None, description="Solo para administración.")
+    documento_vigente: bool = Field(
+        default=True,
+        description="`false` si su documento está sustituido o retirado: la propuesta se conserva, pero no cuenta.",
+    )
     huella: str = Field(
         description="SHA-256 del documento, la página, el texto literal normalizado y, si la cita no cubre filas "
         "de tabla enteras, los pares citados."
     )
 
     @classmethod
-    def desde_dominio(cls, requisito: RequisitoDominio, documento_nombre: str) -> "Requisito":
+    def desde_dominio(
+        cls, requisito: RequisitoDominio, documento_nombre: str, documento_vigente: bool = True
+    ) -> "Requisito":
         return cls(
             id=requisito.id,
             documento_id=requisito.documento_id,
@@ -65,6 +71,7 @@ class Requisito(BaseModel):
             decidido_por=requisito.decidido_por,
             decidido_en=requisito.decidido_en,
             motivo_descarte=requisito.motivo_descarte,
+            documento_vigente=documento_vigente,
             huella=requisito.huella,
         )
 

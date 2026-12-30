@@ -16,11 +16,18 @@ from opentelemetry.trace import Tracer
 from secopilot.dominio.bloques import Bloque, TipoBloque
 from secopilot.dominio.calidad import paginas_deficientes
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.requisitos import CausaDescarte, Requisito, ResultadoExtraccion, verificar_propuesta
+from secopilot.dominio.requisitos import (
+    CausaDescarte,
+    ExtraccionOmitida,
+    Requisito,
+    ResultadoExtraccion,
+    verificar_propuesta,
+)
 from secopilot.dominio.trabajos import Trabajo
 from secopilot.ia.extraccion import SalidaExtraccion, cargar_sistema, peticion_de_pagina
 from secopilot.ia.modelo import CAUSA_RECHAZO, ClienteModelo, FalloModelo
 from secopilot.servicios.etapas import EtapaFallida
+from secopilot.servicios.precedencia import es_vigente
 
 if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría un ciclo
     from secopilot.servicios.contenedor import Contenedor
@@ -147,9 +154,15 @@ def extraer_requisitos(
     )
 
 
-def etapa_extraccion(contexto: Any, trabajo: Trabajo) -> ResultadoExtraccion:
-    """La función de la etapa `extraccion` que registra el `Contenedor`. `contexto.modelo` registra cada llamada."""
+def etapa_extraccion(contexto: Any, trabajo: Trabajo) -> ResultadoExtraccion | ExtraccionOmitida:
+    """La función de la etapa `extraccion` que registra el `Contenedor`. `contexto.modelo` registra cada llamada.
+
+    Un documento que ya no está vigente no se envía al modelo.
+    """
     contenedor = contexto.contenedor
+    ambito_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
+    if not es_vigente(contenedor, ambito_id, documento_id, owner_id=propietario):
+        return ExtraccionOmitida(trabajo.tipo_propietario, propietario, ambito_id, documento_id)
     resultado: ResultadoExtraccion = extraer_requisitos(
         contenedor, trabajo, contexto.modelo or contenedor.cliente_modelo, contenedor.tracer
     )

@@ -19,6 +19,7 @@ from secopilot.dominio.documentos import (
     clave_objeto,
     clave_objeto_empresa,
 )
+from secopilot.dominio.precedencia import codigos_en_texto
 from secopilot.dominio.trabajos import Ambito, Trabajo
 from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.lectores.comun import BloqueLeido, Lectura, LecturaFallida, Unidad
@@ -28,6 +29,7 @@ from secopilot.lectores.pdf import leer_pdf
 from secopilot.lectores.xlsx import leer_xlsx
 from secopilot.servicios.etapas import EtapaFallida
 from secopilot.servicios.ocr import leer_paginas_sin_texto
+from secopilot.servicios.precedencia import cargar_reglas
 from secopilot.servicios.zip import expandir_documento
 
 if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría un ciclo
@@ -118,7 +120,16 @@ def _leer_original(
         ),
         bloques=bloques,
         ocr=tiempos,
+        codigos_aviso=_codigos_aviso(contenedor, trabajo, bloques),
     )
+
+
+def _codigos_aviso(contenedor: "Contenedor", trabajo: Trabajo, bloques: Sequence[Bloque]) -> tuple[str, ...]:
+    """Los avisos cuyos términos aparecen en el documento; solo se buscan en los de una licitación."""
+    if trabajo.ambito is not Ambito.licitacion:
+        return ()
+    texto = " ".join(b.texto for b in bloques if b.tipo is not TipoBloque.marca_agua)
+    return tuple(sorted(codigos_en_texto(texto, cargar_reglas(contenedor.directorio_prompts))))
 
 
 def _calidad(unidad: Unidad, con_ocr: bool) -> float | None:

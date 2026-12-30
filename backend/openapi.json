@@ -68,6 +68,40 @@
         "title": "Avance",
         "type": "object"
       },
+      "Aviso": {
+        "description": "Algo del borrador que el análisis no cubre o que administración debe revisar.",
+        "properties": {
+          "codigo": {
+            "description": "`fuente_faltante_cuestionario`, `proponentes_plurales`, `versiones_ambiguas` o `propuestas_de_documento_no_vigente`.",
+            "title": "Codigo",
+            "type": "string"
+          },
+          "detalle": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`{rol}` en `versiones_ambiguas`; `{documento_id, propuestas}` en `propuestas_de_documento_no_vigente`; `null` en los demás.",
+            "title": "Detalle"
+          },
+          "texto": {
+            "title": "Texto",
+            "type": "string"
+          }
+        },
+        "required": [
+          "codigo",
+          "texto",
+          "detalle"
+        ],
+        "title": "Aviso",
+        "type": "object"
+      },
       "Bloque": {
         "description": "Un fragmento de un documento con su localizador (FR-05).",
         "properties": {
@@ -1634,6 +1668,14 @@
       "Licitacion": {
         "description": "Una licitación con su ficha.",
         "properties": {
+          "avisos": {
+            "description": "Solo para administración: los avisos del borrador; vacía para una empresa.",
+            "items": {
+              "$ref": "#/components/schemas/Aviso"
+            },
+            "title": "Avisos",
+            "type": "array"
+          },
           "codigo": {
             "title": "Codigo",
             "type": "string"
@@ -2199,6 +2241,12 @@
           "documento_nombre": {
             "title": "Documento Nombre",
             "type": "string"
+          },
+          "documento_vigente": {
+            "default": true,
+            "description": "`false` si su documento está sustituido o retirado: la propuesta se conserva, pero no cuenta.",
+            "title": "Documento Vigente",
+            "type": "boolean"
           },
           "estado_revision": {
             "anyOf": [
@@ -2894,7 +2942,7 @@
     },
     "/api/v1/licitaciones/{licitacion_id}": {
       "get": {
-        "description": "La licitación con su ficha. Una empresa recibe 404 si está en borrador.\n\nAdministración recibe además `ultima_ejecucion_id`.",
+        "description": "La licitación con su ficha. Una empresa recibe 404 si está en borrador.\n\nAdministración recibe además `ultima_ejecucion_id` y los `avisos` del borrador.",
         "operationId": "consultar_api_v1_licitaciones__licitacion_id__get",
         "parameters": [
           {
@@ -3812,7 +3860,7 @@
     },
     "/api/v1/licitaciones/{licitacion_id}/requisitos": {
       "get": {
-        "description": "Las propuestas con cita verificada, por documento y orden de aparición.\n\nAdministración las lee siempre; una empresa, solo las validadas o confirmadas de licitaciones publicadas, sin\nquién decidió ni los motivos. Un documento sin extraer, o cuya\nextracción falló, no aporta ninguna.",
+        "description": "Las propuestas con cita verificada, por documento y orden de aparición.\n\nAdministración las lee siempre; una empresa, solo las validadas o confirmadas de documentos vigentes de\nlicitaciones publicadas, sin quién decidió ni los motivos. Un documento sin extraer, o cuya\nextracción falló, no aporta ninguna.",
         "operationId": "listar_api_v1_licitaciones__licitacion_id__requisitos_get",
         "parameters": [
           {
@@ -3860,6 +3908,18 @@
               ],
               "description": "Solo los que están en ese estado de revisión.",
               "title": "Estado Revision"
+            }
+          },
+          {
+            "description": "Solo los de documentos vigentes. Para una empresa siempre lo está.",
+            "in": "query",
+            "name": "solo_vigentes",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Solo los de documentos vigentes. Para una empresa siempre lo está.",
+              "title": "Solo Vigentes",
+              "type": "boolean"
             }
           },
           {
@@ -3944,7 +4004,7 @@
     },
     "/api/v1/licitaciones/{licitacion_id}/requisitos/confirmar-pendientes": {
       "post": {
-        "description": "Confirma los pendientes; no toca los validados, los confirmados ni los descartados.",
+        "description": "Confirma los pendientes de documentos vigentes; no toca los validados, los confirmados ni los descartados.",
         "operationId": "confirmar_todos_api_v1_licitaciones__licitacion_id__requisitos_confirmar_pendientes_post",
         "parameters": [
           {

@@ -18,21 +18,19 @@ from secopilot.dominio.documentos import (
     DocumentoEmpresa,
     RechazadoZip,
     TipoContenido,
+    Vigencia,
     clave_objeto,
 )
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoDocumento,
-    EstadoTrabajo,
-    Etapa,
-    NuevoTrabajo,
     TipoPropietario,
     causa_fallo_documento,
     estado_documento,
 )
 from secopilot.servicios.contenedor import Contenedor
-from secopilot.servicios.ejecuciones import abrir_ejecucion
 from secopilot.servicios.licitaciones import LicitacionInexistente, exigir_borrador, obtener_licitacion
+from secopilot.servicios.precedencia import encolar_pendientes, vigencias_del_sistema
 
 
 @dataclass(frozen=True)
@@ -58,6 +56,7 @@ class DocumentoConEstado:
     paginas_sin_extraer: tuple[int, ...] | None = None
     rechazados: tuple[RechazadoZip, ...] | None = None  # solo en un ZIP ya expandido
     paginas_ocr: AvanceOcr | None = None  # solo si la lectura tiene páginas de OCR y hay motor
+    vigencia_sistema: Vigencia | None = None  # la calculada; `None` en un ZIP
 
 
 def rechazados_de(
@@ -117,6 +116,7 @@ def listar_documentos(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: 
     rechazos = contenedor.documentos.rechazados(licitacion_id, owner_id=owner_id)
     documentos = contenedor.documentos.listar(licitacion_id, owner_id=owner_id)
     avances = contenedor.ocr.progresos([d.id for d in documentos], owner_id=owner_id)
+    calculadas = vigencias_del_sistema(documentos)
     resultado: list[DocumentoConEstado] = []
     for documento in documentos:
         propios = [t for t in trabajos if t.unidad_id == documento.id]
@@ -133,6 +133,7 @@ def listar_documentos(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: 
                 extraccion.paginas_sin_extraer if extraccion is not None else None,
                 rechazados_de(documento, estado, rechazos),
                 avances.get(documento.id),
+                calculadas.get(documento.id),
             )
         )
     return resultado
@@ -148,48 +149,21 @@ def corregir_documento(
 ) -> DocumentoConEstado:
     """Guarda los valores del usuario (ya validados) y devuelve el documento (FR-06).
 
-    Fijar el rol de un documento cuya clasificación falló encola su extracción. `LicitacionInexistente`,
-    `LicitacionPublicada` o `DocumentoInexistente`.
+    Después se encola la extracción de los documentos que la corrección deja vigentes y sin ella, también la del que
+    falló al clasificarse si se le fija el rol. `LicitacionInexistente`, `LicitacionPublicada` o
+    `DocumentoInexistente`.
     """
-    borrador = exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
+    exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
     if contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=owner_id) is None:
         raise DocumentoInexistente(documento_id)
     contenedor.documentos.corregir(documento_id, correccion, licitacion_id=licitacion_id, owner_id=owner_id)
     # Después de guardar: así, el cierre de una clasificación que falle a la vez ve el rol, o aquí se ve su fallo.
-    if correccion.get("rol") is not None:
-        _encolar_extraccion_si_fallo(contenedor, licitacion_id, documento_id, borrador.version_extraccion, owner_id)
+    encolar_pendientes(contenedor, licitacion_id, owner_id=owner_id)
     documentos = listar_documentos(contenedor, licitacion_id, owner_id=owner_id)
     corregido = next((x for x in documentos if x.documento.id == documento_id), None)
     if corregido is None:  # se retiró mientras se corregía
         raise DocumentoInexistente(documento_id)
     return corregido
-
-
-def _encolar_extraccion_si_fallo(
-    contenedor: Contenedor, licitacion_id: UUID, documento_id: UUID, version: int, owner_id: OwnerId
-) -> None:
-    """Encola la extracción de un documento cuya clasificación falló. Repetirlo no la duplica: la huella es la misma."""
-    if Etapa.extraccion not in contenedor.etapas.activas():
-        return
-    trabajos = contenedor.trabajos.listar_ambito(
-        Ambito.licitacion, licitacion_id, tipo_propietario=TipoPropietario.administracion, owner_id=owner_id
-    )
-    if not any(
-        (t.unidad_id, t.etapa, t.estado) == (documento_id, Etapa.clasificacion, EstadoTrabajo.fallido) for t in trabajos
-    ):
-        return
-    nuevo = NuevoTrabajo(
-        tipo_propietario=TipoPropietario.administracion,
-        owner_id=owner_id,
-        ambito=Ambito.licitacion,
-        ambito_id=licitacion_id,
-        etapa=Etapa.extraccion,
-        unidad_id=documento_id,
-        version_prompt=contenedor.etapas.version_prompt(Etapa.extraccion),
-        version_ambito=version,
-    )
-    abrir_ejecucion(contenedor, nuevo)
-    contenedor.trabajos.encolar(nuevo)
 
 
 def listar_bloques(

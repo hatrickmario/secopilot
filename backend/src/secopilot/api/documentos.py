@@ -203,6 +203,7 @@ def listar(
             x.paginas_sin_extraer,
             x.rechazados,
             paginas_ocr=x.paginas_ocr,
+            vigencia_sistema=x.vigencia_sistema,
             umbral_calidad=contenedor.umbrales.calidad_lectura_umbral,
         )
         for x in documentos
@@ -250,6 +251,7 @@ def corregir(
         x.paginas_sin_extraer,
         x.rechazados,
         paginas_ocr=x.paginas_ocr,
+        vigencia_sistema=x.vigencia_sistema,
         umbral_calidad=contenedor.umbrales.calidad_lectura_umbral,
     )
 

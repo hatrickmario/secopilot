@@ -259,6 +259,7 @@ class RequisitoRepositorio:
         estados: Collection[EstadoRevision] | None = None,
         limite: int | None,
         desplazamiento: int = 0,
+        excluidos: Collection[UUID] = (),
     ) -> tuple[list[RequisitoConDocumento], int]:
         """Los requisitos de la licitación (de un documento o en esos estados, si se pide) y cuántos hay con ese filtro.
 
@@ -271,6 +272,8 @@ class RequisitoRepositorio:
         ]
         if documento_id is not None:
             condiciones.append(RequisitoFila.documento_id == documento_id)
+        if excluidos:
+            condiciones.append(RequisitoFila.documento_id.not_in(list(excluidos)))
         if estados is not None:
             condiciones.append(_ESTADO.in_([e.value for e in estados]))
         consulta = (
