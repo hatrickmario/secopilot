@@ -1,12 +1,12 @@
 ## 1. Tareas
 
-- [ ] 1.1 `harness.conjunto`: procesos de la partición y documentos de cada uno
-- [ ] 1.2 `gold.leer_gold_v1` con documentos, tramos, celdas y muestreo de especificaciones
-- [ ] 1.3 `--conjunto` en `eval.py`: varios documentos por borrador, esperas e informe por proceso y de la partición
-- [ ] 1.4 `harness.precedencia`: precedencia, desglose por origen y celdas (puro, 100 % de ramas)
-- [ ] 1.5 Tiempos de OCR por repetición en el informe y secciones nuevas del Markdown
-- [ ] 1.6 `harness/README.md` con el modo partición, el formato del gold v1 y el OCR real (`make ocr`, `SECOPILOT_MOTOR_OCR=http`)
-- [ ] 1.7 `ClienteApi.adjuntar` con el tipo MIME deducido del nombre; subida con la ruta relativa a `1-Pliegos/`
+- [x] 1.1 `harness.conjunto`: procesos de la partición y documentos de cada uno
+- [x] 1.2 `gold.leer_gold_v1` con documentos, tramos, celdas y muestreo de especificaciones
+- [x] 1.3 `--conjunto` en `eval.py`: varios documentos por borrador, esperas e informe por proceso y de la partición
+- [x] 1.4 `harness.precedencia`: precedencia, desglose por origen y celdas (puro, 100 % de ramas)
+- [x] 1.5 Tiempos de OCR por repetición en el informe y secciones nuevas del Markdown
+- [x] 1.6 `harness/README.md` con el modo partición, el formato del gold v1 y el OCR real (`make ocr`, `SECOPILOT_MOTOR_OCR=http`)
+- [x] 1.7 `ClienteApi.adjuntar` con el tipo MIME deducido del nombre; subida con la ruta relativa a `1-Pliegos/`
 
 ## 2. Lista de pruebas
 
@@ -45,4 +45,21 @@ none
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- **Nombres.** La API guarda solo el nombre base al subir, así que la decisión 4 de la lectura en frío no evita los
+  choques: `documento` del gold es el nombre tal como queda en la API (un hijo de ZIP, `<zip>/<ruta interna>`). Si dos
+  documentos de un proceso acaban con el mismo nombre, el harness para con `ErrorHarness`; no empareja a ciegas. Los
+  nombres se comparan en forma NFC.
+- **Agregado.** `agregado` usa las claves de `gold` (sin `tramo`) y añade `precedencia`, `por_origen` y `celdas`,
+  sumando numeradores y denominadores.
+- **Gold v1.** Se admiten `"<doc>": null` y `{"tramo": null}` como documento entero; `celdas` y
+  `muestreo_especificaciones` son opcionales. Un requisito o una celda de un documento que no está en `documentos` da
+  `GoldInvalido`; fuera de su tramo no se mide. Un documento del gold que no queda en la API da `ErrorHarness`.
+- **Celdas.** Se comparan pares enteros partiendo `texto_extraccion` por ` | `, no subcadenas; `fila` se busca en
+  palabras completas. «Sin tildes» quita los acentos agudo y grave, no la eñe. Sin celdas en páginas de OCR, «no medido».
+- **`documentos`** cuenta los archivos subidos, no los hijos de un ZIP.
+- **Precedencia.** `propuestas_de_sustituido_sin_contar` cuenta las del proyecto que no cuentan y emparejan por texto
+  con un requisito del denominador, no todas las del proyecto.
+- **Claves añadidas.** Cada repetición del modo partición lleva `documentos_con_fallo` (documentos que no quedaron
+  `procesado`), para que un fallo no pase por un recall bajo sin aviso.
+- **Errores.** `main()` captura también `GoldInvalido` (código 1) y los mensajes de tipo y categoría desconocidos ya no
+  copian el valor del gold.
