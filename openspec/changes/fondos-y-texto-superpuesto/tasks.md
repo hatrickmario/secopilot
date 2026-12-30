@@ -52,8 +52,9 @@ Sin cambios en `## Public interface`. Precisiones y diferencias con `design.md` 
 - **Tabla cebreada dentro de una dibujada:** los rellenos de color contiguos (hueco de 1 pt o menos) con el mismo `top`
   y `bottom` cuentan como uno. Es un borde si va de lado a lado de la tabla, tiene texto en más de una celda de su fila y
   no está apilado con otro de su color (eso es un fondo de renglón).
-- **Trazo:** además de al retroceder, se corta si el siguiente carácter salta más de 3 pt hacia delante. Un PDF que dibuja
-  primero lo normal y después las negritas salía desordenado.
+- **Trazo:** además de al retroceder, se corta si el siguiente carácter salta más de 8 pt hacia delante. Un PDF que dibuja
+  primero lo normal y después las negritas salía desordenado; con menos de 8 pt, el texto justificado se partía en
+  palabras y un número encima de un hueco salía pegado o partido.
 - **Recursos mal formados:** al buscar tintas planas no hacen fallar la lectura.
 - **Marcos:** una tabla dibujada sin texto en dos celdas de ninguna fila no anula los rellenos de dentro, y un marco que
   encierra otra tabla no corta la herencia de encabezado (no separa nada).
@@ -79,8 +80,12 @@ Límites conocidos (entre paréntesis, cómo lo leía master):
   `texto` (master las leía como encabezado, con bordes que no se ven).
 - Unos párrafos con fondo blanco sobre un fondo de página de color forman tabla y pueden partirse (master igual).
 - Una tabla real de una columna se lee como texto (master conservaba el localizador de fila; respuesta 7).
-- Un número de varias cifras dibujado sobre una tira de espacios sale partido (master igual): los espacios no cuentan
-  como pisados.
+- Un número de varias cifras dibujado sobre una tira de espacios, o sobre el hueco ancho de un texto justificado (6 pt
+  añadidos por espacio), puede salir partido (master igual): los espacios no cuentan como pisados.
+- Con marco y verticales pero sin horizontales, las filas separadas solo por fondos blancos se funden (master las
+  separaba). Es lo que pide la decisión 2: ningún borde visible las separa.
+- Las columnas o filas marcadas solo por fondos blancos dejan de ser tabla (master las leía como tabla), por la misma
+  decisión.
 - Un texto sobre la mitad derecha del último carácter de otro, que sigue más allá, se toma por un roce (master igual).
 - En una página con tintas planas, un relleno blanco en gris (1,0) se toma por tinta (master igual).
 - Un superíndice que pisa de verdad el texto de al lado se aparta, y puede quedar en otro sitio que en master (2 líneas
