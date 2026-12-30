@@ -67,3 +67,5 @@ Límites conocidos:
 - Un número de varias cifras dibujado sobre una tira de espacios sale partido, como antes: los espacios no cuentan como
   pisados.
 - En una página con tintas planas, un relleno blanco en gris (1,0) se toma por tinta.
+- Un texto dibujado sobre la mitad derecha del último carácter de otro, y que sigue más allá, se toma por un roce y se
+  lee intercalado, como antes.
