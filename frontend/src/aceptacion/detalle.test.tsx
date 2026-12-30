@@ -2,9 +2,9 @@
 // y Operar los documentos del borrador (FR-02, FR-05, FR-06, FR-28, FR-30). La API simulada responde como
 // `backend/openapi.json` sobre `fixtures/detalle-borrador.json` y guarda lo que se opera: «tras recargar» es volver a
 // montar la pantalla contra ella.
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { crearApiFalsa, LICITACION_ID, type Operacion, type OpcionesApi } from "./apiFalsa";
 import borrador from "./fixtures/detalle-borrador.json";
@@ -86,6 +86,32 @@ async function elegirReemplazo(usuario: ReturnType<typeof userEvent.setup>, nomb
   await usuario.click(boton(fila(nombre), "Reemplazar"));
   await usuario.upload(screen.getByLabelText("Archivo de reemplazo"), pdf(nuevo));
   return boton(document.body, "Subir reemplazo");
+}
+
+/** El botón «Usar el valor del sistema» de un campo: el único que comparte contenedor con él. */
+function usarSistema(formulario: HTMLElement, control: HTMLElement): HTMLElement {
+  let campo = control;
+  while (campo !== formulario && !within(campo).queryByRole("button", { name: "Usar el valor del sistema" })) {
+    campo = campo.parentElement!;
+  }
+  return boton(campo, "Usar el valor del sistema");
+}
+
+const corregidoPor = <T,>(sistema: T, usuario: T) => ({ sistema, usuario, efectivo: usuario });
+
+/** El navegador, con una fecha a medio escribir, entrega el valor vacío y `validity.badInput`. jsdom no lo simula. */
+function aMedioEscribir(campo: HTMLElement) {
+  Object.defineProperty(campo, "validity", { configurable: true, value: { badInput: true, valid: false } });
+}
+
+async function abrirFicha(usuario: ReturnType<typeof userEvent.setup>) {
+  await usuario.click(boton(document.body, "Corregir ficha"));
+  const formulario = screen.getByRole("form", { name: "Corregir ficha" });
+  return {
+    formulario,
+    fecha: within(formulario).getByLabelText<HTMLInputElement>("Fecha de cierre"),
+    presupuesto: within(formulario).getByLabelText<HTMLInputElement>("Presupuesto oficial"),
+  };
 }
 
 async function fichaEnPantalla() {
@@ -293,12 +319,7 @@ it("[detalle-licitacion:corregir-la-version-de-un-documento] «Usar el valor del
   const api = await montar(nuevaApi());
 
   const formulario = await formularioDe(usuario, DESDE_ZIP);
-  // El botón de un campo es el único que comparte contenedor con él.
-  let campo: HTMLElement = within(formulario).getByRole("group", { name: "Categorías" });
-  while (campo !== formulario && !within(campo).queryByRole("button", { name: "Usar el valor del sistema" })) {
-    campo = campo.parentElement!;
-  }
-  await usuario.click(boton(campo, "Usar el valor del sistema"));
+  await usuario.click(usarSistema(formulario, within(formulario).getByRole("group", { name: "Categorías" })));
   // Puede enviarse al pulsarlo o al guardar.
   if (api.a("PATCH", rutaDe(DESDE_ZIP)).length === 0) await usuario.click(boton(formulario, "Guardar"));
 
@@ -464,6 +485,192 @@ it("[detalle-licitacion:solo-lectura-en-una-publicada] no hay ningún control pa
   expect(document.querySelector('input[type="file"]')).toBeNull();
 });
 
+// --- Gate 2 ----------------------------------------------------------------------------------------------------
+
+it("[detalle-licitacion:corregir-el-presupuesto] una fecha a medio escribir no borra la corregida", async () => {
+  const usuario = userEvent.setup();
+  const api = await montar(nuevaApi());
+
+  const { formulario, fecha } = await abrirFicha(usuario);
+  aMedioEscribir(fecha);
+  fireEvent.change(fecha, { target: { value: "" } });
+  await usuario.click(boton(formulario, "Guardar"));
+
+  await waitFor(() => expect(screen.queryByRole("alert"), "error de la fecha incompleta").not.toBeNull());
+  expect(api.a("PATCH", RUTA)).toHaveLength(0);
+  expect(screen.getByRole("form", { name: "Corregir ficha" })).toBeTruthy();
+});
+
+it("[detalle-licitacion:corregir-el-presupuesto] con una fecha a medio escribir en un campo vacío no se envía nada", async () => {
+  const usuario = userEvent.setup();
+  const api = nuevaApi();
+  api.cambiarLicitacion({ fecha_cierre: { sistema: null, usuario: null, efectivo: null } });
+  await montar(api);
+
+  const { formulario, fecha, presupuesto } = await abrirFicha(usuario);
+  // El valor sigue vacío, así que el navegador no emite `change`: solo queda `validity` al guardar.
+  aMedioEscribir(fecha);
+  await usuario.clear(presupuesto);
+  await usuario.type(presupuesto, "200000000");
+  await usuario.click(boton(formulario, "Guardar"));
+
+  await waitFor(() => expect(screen.queryByRole("alert"), "error de la fecha incompleta").not.toBeNull());
+  expect(api.a("PATCH", RUTA)).toHaveLength(0);
+});
+
+it("[detalle-licitacion:corregir-el-presupuesto] vaciar fecha y presupuesto corregidos envía null", async () => {
+  const usuario = userEvent.setup();
+  const api = nuevaApi();
+  api.cambiarLicitacion({ presupuesto_oficial: corregidoPor("160000000", "180000000") });
+  await montar(api);
+
+  const { formulario, fecha, presupuesto } = await abrirFicha(usuario);
+  fireEvent.change(fecha, { target: { value: "" } });
+  await usuario.clear(presupuesto);
+  await usuario.click(boton(formulario, "Guardar"));
+
+  await waitFor(() => expect(screen.queryByRole("form", { name: "Corregir ficha" })).toBeNull());
+  expect(api.a("PATCH", RUTA).map((l) => l.cuerpo)).toEqual([{ fecha_cierre: null, presupuesto_oficial: null }]);
+  const { dato } = await fichaEnPantalla();
+  await waitFor(() => expect(digitos(dato("Presupuesto oficial").textContent)).toBe("160000000"));
+  expect(dato("Presupuesto oficial").textContent).not.toContain("(corregido)");
+  expect(dato("Fecha de cierre").textContent).not.toContain("(corregido)");
+});
+
+it("[detalle-licitacion:corregir-el-presupuesto] guardar la ficha sin cambios no envía nada", async () => {
+  const usuario = userEvent.setup();
+  const api = await montar(nuevaApi());
+
+  const { formulario } = await abrirFicha(usuario);
+  await usuario.click(boton(formulario, "Guardar"));
+
+  await waitFor(() => expect(screen.queryByRole("form", { name: "Corregir ficha" })).toBeNull());
+  expect(api.a("PATCH", RUTA)).toHaveLength(0);
+});
+
+it("[detalle-licitacion:documento-sin-clasificar] confirmar el rol que ya puso el sistema también lo envía", async () => {
+  const usuario = userEvent.setup();
+  const api = nuevaApi();
+  api.cambiarDocumento(idDe(SIN_CLASIFICAR), { rol: { sistema: "adenda", usuario: null, efectivo: "adenda" } });
+  await montar(api);
+
+  const formulario = await formularioDe(usuario, SIN_CLASIFICAR);
+  await usuario.click(boton(formulario, "Guardar"));
+
+  await waitFor(() => expect(api.a("PATCH", rutaDe(SIN_CLASIFICAR)).map((l) => l.cuerpo)).toEqual([{ rol: "adenda" }]));
+  await waitFor(() => expect(fila(SIN_CLASIFICAR).textContent).not.toContain("Falta clasificar"));
+});
+
+it("[detalle-licitacion:corregir-la-version-de-un-documento] guardar un documento sin cambios no envía nada", async () => {
+  const usuario = userEvent.setup();
+  const api = await montar(nuevaApi());
+
+  const formulario = await formularioDe(usuario, DEFINITIVO);
+  await usuario.click(boton(formulario, "Guardar"));
+
+  await waitFor(() => expect(screen.queryByRole("form", { name: "Corregir documento" })).toBeNull());
+  expect(api.llamadas.filter((l) => l.metodo === "PATCH")).toHaveLength(0);
+});
+
+/** El definitivo, con rol, versión y vigencia corregidos por el usuario. */
+function conTresCorregidos() {
+  const api = nuevaApi();
+  api.cambiarDocumento(idDe(DEFINITIVO), {
+    rol: corregidoPor("pliego", "anexo_tecnico"),
+    version: corregidoPor("definitivo", "unica"),
+    vigencia: corregidoPor("vigente", "sustituido"),
+  });
+  return api;
+}
+
+it("[detalle-licitacion:corregir-la-version-de-un-documento] volver al sistema en rol, versión y vigencia envía null", async () => {
+  const usuario = userEvent.setup();
+  const api = await montar(conTresCorregidos());
+
+  const formulario = await formularioDe(usuario, DEFINITIVO);
+  for (const campo of ["Rol", "Versión", "Vigencia"]) {
+    await usuario.click(usarSistema(formulario, within(formulario).getByRole("combobox", { name: campo })));
+  }
+  if (api.a("PATCH", rutaDe(DEFINITIVO)).length === 0) await usuario.click(boton(formulario, "Guardar"));
+
+  await waitFor(() => expect(celda(DEFINITIVO, "Vigencia")).toBe("Vigente"));
+  expect(celda(DEFINITIVO, "Rol")).toBe("Pliego");
+  expect(celda(DEFINITIVO, "Versión")).toBe("Definitivo");
+  expect(api.a("PATCH", rutaDe(DEFINITIVO)).map((l) => l.cuerpo)).toEqual([
+    { rol: null, version: null, vigencia: null },
+  ]);
+});
+
+it("[detalle-licitacion:corregir-la-version-de-un-documento] elegir a mano después de volver al sistema lo anula", async () => {
+  const usuario = userEvent.setup();
+  const api = await montar(conTresCorregidos());
+
+  const formulario = await formularioDe(usuario, DEFINITIVO);
+  const rol = within(formulario).getByRole("combobox", { name: "Rol" });
+  await usuario.click(usarSistema(formulario, rol));
+  // Este caso supone que el `null` viaja al guardar (desviación anotada por el dev).
+  await usuario.selectOptions(rol, "Formato");
+  await usuario.click(boton(formulario, "Guardar"));
+
+  await waitFor(() => expect(celda(DEFINITIVO, "Rol")).toContain("Formato"));
+  expect(api.a("PATCH", rutaDe(DEFINITIVO)).map((l) => l.cuerpo)).toEqual([{ rol: "formato" }]);
+});
+
+it("[detalle-licitacion:reemplazar-y-retirar] el ZIP se reemplaza y se retira, y con él sus hijos", async () => {
+  const usuario = userEvent.setup();
+  await montar(nuevaApi());
+
+  boton(fila(ZIP), "Reemplazar");
+  for (const accion of ["Corregir", "Reextraer requisitos", "Reintentar"]) sinBoton(fila(ZIP), accion);
+  const dialogo = await pedirRetiro(usuario, ZIP);
+  await usuario.click(boton(dialogo, "Retirar documento"));
+
+  await waitFor(() => expect(celda(DESDE_ZIP, "Estado")).toContain("Retirado"));
+  expect(celda(ZIP, "Estado")).toContain("Retirado");
+  for (const nombre of [ZIP, DESDE_ZIP]) for (const accion of ACCIONES) sinBoton(fila(nombre), accion);
+});
+
+it("[detalle-licitacion:lectura-fallida-con-reintento] un ZIP que falló también se puede reintentar", async () => {
+  const api = nuevaApi();
+  api.cambiarDocumento(idDe(ZIP), {
+    estado: "error_lectura",
+    causa_fallo: "lectura:zip_ilegible",
+    trabajo_fallido_id: "66666666-6666-4666-8666-666666666668",
+  });
+  await montar(api);
+
+  boton(fila(ZIP), "Reintentar");
+});
+
+it("[detalle-licitacion:reextraer-un-documento] el sondeo trae el final sin recargar y después se detiene", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const usuario = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const api = await montar(nuevaApi());
+
+  await usuario.click(boton(fila(DEFINITIVO), "Reextraer requisitos"));
+  await waitFor(() => expect(celda(DEFINITIVO, "Estado")).toContain("En cola"));
+  api.terminarTrabajos();
+  await vi.advanceTimersByTimeAsync(2000);
+
+  await waitFor(() => expect(celda(DEFINITIVO, "Estado")).toContain("Procesado"));
+  const sondeos = api.a("GET", `${RUTA}/avance`).length;
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(api.a("GET", `${RUTA}/avance`)).toHaveLength(sondeos);
+});
+
+it("[detalle-licitacion:documentos-del-borrador-sembrado] el avance del OCR se actualiza mientras dura", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const api = nuevaApi();
+  api.cambiarDocumento(idDe(PROYECTO), { estado: "en_procesamiento", paginas_ocr: { hechas: 1, total: 4 } });
+  await montar(api);
+  expect(celda(PROYECTO, "Estado")).toContain("OCR 1 de 4 páginas");
+
+  api.cambiarDocumento(idDe(PROYECTO), { paginas_ocr: { hechas: 3, total: 4 } });
+  await vi.advanceTimersByTimeAsync(2000);
+
+  await waitFor(() => expect(celda(PROYECTO, "Estado")).toContain("OCR 3 de 4 páginas"));
+});
+
 // --- Lo que la API ya devuelve: errores, publicar y dobles pulsaciones --------------------------------------------
 
 type Usuario = ReturnType<typeof userEvent.setup>;
@@ -518,6 +725,50 @@ describe("un error de la API se muestra como alerta", () => {
 
     await waitFor(() => expect(screen.queryAllByRole("alert").map((a) => a.textContent).join(" ")).toContain(detalle));
     expect(api.a(...LLAMADA[operacion])).toHaveLength(1);
+  });
+});
+
+describe("tras un error se puede repetir la operación", () => {
+  it.each<[Operacion, string]>([
+    ["corregirDocumento", PROYECTO],
+    ["reemplazar", ADENDA],
+    ["retirar", DEFICIENTE],
+    ["reintentar", FALLIDO],
+    ["reextraer", DEFINITIVO],
+  ])("%s: la alerta sale junto a su fila", async (operacion, nombre) => {
+    const usuario = userEvent.setup();
+    const api = await montar(nuevaApi());
+    api.fallar(operacion, 409, "documento-en-proceso", "SINT inténtalo otra vez");
+    const enviar = await PREPARAR[operacion](usuario);
+    await usuario.click(enviar);
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeNull());
+    const alerta = screen.getByRole("alert");
+    const suya = fila(nombre);
+    expect(suya.contains(alerta) || !!suya.nextElementSibling?.contains(alerta), "alerta junto a la fila").toBe(true);
+
+    api.dejarDeFallar(operacion);
+    expect(enviar.isConnected, "el botón sigue ahí").toBe(true);
+    await usuario.click(enviar);
+
+    await waitFor(() => expect(api.a(...LLAMADA[operacion])).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("corregirFicha: el formulario sigue abierto con lo escrito", async () => {
+    const usuario = userEvent.setup();
+    const api = await montar(nuevaApi());
+    api.fallar("corregirFicha", 409, "cambio-concurrente", "SINT inténtalo otra vez");
+    const enviar = await PREPARAR.corregirFicha(usuario);
+    await usuario.click(enviar);
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeNull());
+
+    api.dejarDeFallar("corregirFicha");
+    await usuario.click(enviar);
+
+    await waitFor(() => expect(api.a("PATCH", RUTA)).toHaveLength(2));
+    expect(api.a("PATCH", RUTA)[1].cuerpo).toEqual({ presupuesto_oficial: "200000000" });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });
 

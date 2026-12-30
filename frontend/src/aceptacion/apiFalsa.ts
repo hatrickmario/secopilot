@@ -109,6 +109,29 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
       trabajo_fallido_id: null,
     });
 
+  /** Como la API real (operar-documentos): retirar o reemplazar un ZIP retira también lo que salió de él. */
+  function retirarConHijos(documento: Json): Json {
+    retirarFila(documento);
+    for (const hijo of documentos.filter((d) => d.origen_zip_id === documento.id)) retirarConHijos(hijo);
+    return documento;
+  }
+
+  const enCurso = (d: Json) =>
+    (d.vigencia as Json | null)?.efectivo !== "retirado" && (d.estado === "en_cola" || d.estado === "en_procesamiento");
+
+  /** El avance de la sembrada: con etapas mientras haya documentos en curso, para que la interfaz siga sondeando. */
+  function avanceSembrado(): Json {
+    const pendiente = documentos.filter((d) => enCurso(d) && d.estado === "en_cola").length;
+    const en_curso = documentos.filter((d) => enCurso(d) && d.estado === "en_procesamiento").length;
+    const total = pendiente + en_curso;
+    return {
+      ...avanceActual(),
+      etapa_en_curso: total ? "lectura" : null,
+      etapas: total ? [{ etapa: "lectura", pendiente, en_curso, hecho: 0, fallido: 0, total, fallidos: [] }] : [],
+      documentos: documentos.map((d) => ({ documento_id: d.id, estado: d.estado, causa: d.causa_fallo })),
+    };
+  }
+
   /** Retiene o rechaza la operación si la prueba lo pidió; después, la 409 de una publicada. */
   async function antesDe(operacion: Operacion): Promise<Response | null> {
     await retenidas.get(operacion);
@@ -154,7 +177,7 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
     if (!documento) return problema(404, "documento-no-encontrado", "Sin documento");
     const retirado = (documento.vigencia as Json | null)?.efectivo === "retirado";
 
-    if (operacion === "retirar") return json(retirarFila(documento));
+    if (operacion === "retirar") return json(retirarConHijos(documento));
     if (operacion === "corregirDocumento") {
       const cambios = cuerpoDe(init) as Json;
       const campos = Object.keys(cambios);
@@ -174,14 +197,16 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
       const formulario = cuerpoDe(init);
       const archivo = formulario instanceof FormData ? formulario.get("archivo") : null;
       if (!(archivo instanceof File)) return problema(422, "validacion", "Falta `archivo`");
+      // Hereda rol, versión y categorías, del sistema y del usuario; la vigencia corregida, no (EBI-84).
       const nuevo: Json = {
         ...nuevoDocumento(archivo.name),
         rol: copia(documento.rol),
         version: copia(documento.version),
         categorias: copia(documento.categorias),
+        vigencia: documento.rol ? { sistema: "vigente", usuario: null, efectivo: "vigente" } : null,
         reemplaza_a: documento.id,
       };
-      retirarFila(documento).reemplazado_por = nuevo.id;
+      retirarConHijos(documento).reemplazado_por = nuevo.id;
       documentos = [...documentos, nuevo];
       return json(nuevo, 201);
     }
@@ -287,8 +312,7 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
       if (respuesta) return respuesta;
     }
     if (sembrada && resto === "/avance" && metodo === "GET") {
-      const estados = documentos.map((d) => ({ documento_id: d.id, estado: d.estado, causa: d.causa_fallo }));
-      return json({ ...avanceActual(), documentos: estados });
+      return json(avanceSembrado());
     }
     if (resto === "/avance" && metodo === "GET") {
       const avance = avanceActual();
@@ -298,7 +322,7 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
       }
       if (avanceIndice === avances.length - 1 && requisitos.length === 0) {
         requisitos = copia(requisitosFijos.elementos) as Json[];
-        for (const doc of documentos) Object.assign(doc, { paginas: 3, paginas_sin_extraer: [] });
+        for (const doc of documentos) Object.assign(doc, { paginas: 3, paginas_sin_extraer: [], calidad: 0.99 });
       }
       if (avanceIndice >= 0 && avanceIndice < avances.length - 1) avanceIndice += 1;
       return json(avance);
@@ -398,6 +422,14 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
     /** La operación responde este error (`application/problem+json`) en vez de aplicarse. */
     fallar(operacion: Operacion, status: number, codigo: string, detalle: string, extra: Json = {}) {
       fallos.set(operacion, () => problema(status, codigo, detalle, extra));
+    },
+    /** La operación vuelve a aplicarse. */
+    dejarDeFallar(operacion: Operacion) {
+      fallos.delete(operacion);
+    },
+    /** El worker termina: lo que estaba en cola o en procesamiento queda `procesado`. */
+    terminarTrabajos() {
+      for (const d of documentos.filter(enCurso)) d.estado = "procesado";
     },
     /** La operación queda en vuelo hasta que la prueba llama a la función devuelta. */
     retener(operacion: Operacion): () => void {
