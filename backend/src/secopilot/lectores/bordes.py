@@ -7,13 +7,13 @@ sin los rellenos que solo son fondo.
 - «Ancho» es un rectángulo con relleno, sin trazo y con los dos lados de 2 pt o más si es blanco, o de 5 pt o más si
   no (Word dibuja bordes de 2,25 pt como relleno).
 - Dentro de una tabla dibujada con texto en dos celdas de alguna fila, ni un relleno ancho ni uno fino blanco son bordes,
-  salvo el de color que ocupa todo el ancho de la tabla y tiene texto en más de una columna (una tabla cebreada).
+  salvo los de color que, juntos, van de lado a lado, tienen texto en más de una celda de su fila y no están apilados con
+  otro de su color (una tabla cebreada, y no un fondo por renglón).
 - Fuera de ellas (también dentro de un marco, que no es una de esas tablas), un ancho de color sí lo es. Uno blanco, solo
   si se ve: sus lados verticales coinciden con los de uno de color o cae dentro de él. Un fino blanco, solo si toca un
   relleno de color.
 """
 
-from bisect import bisect_right
 from typing import Any
 
 from pdfminer.pdftypes import resolve1
@@ -33,21 +33,31 @@ def _es_relleno(rect: dict[str, Any]) -> bool:
     return bool(rect["fill"]) and not rect["stroke"]
 
 
+def _diccionario(objeto: Any) -> dict[str, Any]:
+    """El diccionario al que apunta `objeto`; vacío si el PDF trae otra cosa."""
+    resuelto = resolve1(objeto)
+    return resuelto if isinstance(resuelto, dict) else {}
+
+
+def _es_tinta_unica(espacio: Any) -> bool:
+    partes = resolve1(espacio)
+    if not isinstance(partes, list) or len(partes) < 2:
+        return False
+    tipo = literal_name(resolve1(partes[0]))
+    componentes = resolve1(partes[1])
+    return tipo == "Separation" or (tipo == "DeviceN" and isinstance(componentes, list) and len(componentes) == 1)
+
+
 def declara_tinta_unica(recursos: Any, vistos: set[int] | None = None) -> bool:
     """Si los recursos (o los de sus formularios) declaran un `Separation` o `DeviceN` de un solo componente.
 
     En esos espacios 1 es la tinta completa, no el blanco, y pdfplumber no dice de qué espacio es cada rectángulo.
     """
     vistos = set() if vistos is None else vistos
-    recursos = resolve1(recursos) or {}
-    for espacio in (resolve1(recursos.get("ColorSpace")) or {}).values():
-        partes = resolve1(espacio)
-        if not isinstance(partes, list) or len(partes) < 2:
-            continue
-        tipo = literal_name(resolve1(partes[0]))
-        if tipo == "Separation" or (tipo == "DeviceN" and len(resolve1(partes[1])) == 1):
-            return True
-    for objeto in (resolve1(recursos.get("XObject")) or {}).values():
+    recursos = _diccionario(recursos)
+    if any(map(_es_tinta_unica, _diccionario(recursos.get("ColorSpace")).values())):
+        return True
+    for objeto in _diccionario(recursos.get("XObject")).values():
         formulario = resolve1(objeto)
         atributos = getattr(formulario, "attrs", {})
         if id(formulario) not in vistos and "Resources" in atributos:
@@ -114,14 +124,62 @@ def _tiene_columnas(tabla: Any, caracteres: list[dict[str, Any]]) -> bool:
     return False
 
 
-def _cruza_la_tabla(rect: dict[str, Any], tabla: Any, caracteres: list[dict[str, Any]]) -> bool:
-    """Si el relleno va de lado a lado de la tabla y tiene texto en más de una de sus columnas."""
-    x0, _, x1, _ = tabla.bbox
-    if abs(rect["x0"] - x0) > HOLGURA_PT or abs(rect["x1"] - x1) > HOLGURA_PT or not _dentro_de(rect, tabla.bbox):
+def _color(rect: dict[str, Any]) -> str:
+    return str(rect.get("non_stroking_color"))
+
+
+def _unidos(rects: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Los rellenos contiguos con el mismo `top` y `bottom`, juntos: Word sombrea una fila celda a celda."""
+    grupos: list[list[dict[str, Any]]] = []
+    for rect in sorted(rects, key=lambda r: r["x0"]):
+        for grupo in grupos:
+            if (
+                abs(rect["top"] - grupo[0]["top"]) <= HOLGURA_PT
+                and abs(rect["bottom"] - grupo[0]["bottom"]) <= HOLGURA_PT
+                and rect["x0"] <= max(r["x1"] for r in grupo) + HOLGURA_PT
+            ):
+                grupo.append(rect)
+                break
+        else:
+            grupos.append([rect])
+    return grupos
+
+
+def _apilado(grupo: list[dict[str, Any]], rellenos: list[dict[str, Any]]) -> bool:
+    """Si encima o debajo tiene otro relleno de su color: es el fondo de un renglón, no el de una fila."""
+    arriba, abajo = grupo[0]["top"], grupo[0]["bottom"]
+    return any(
+        _color(otro) == _color(rect)
+        and min(otro["x1"], rect["x1"]) > max(otro["x0"], rect["x0"])
+        and max(otro["top"] - abajo, arriba - otro["bottom"]) <= HOLGURA_PT
+        and (otro["top"] < arriba - HOLGURA_PT or otro["bottom"] > abajo + HOLGURA_PT)  # no está dentro de la fila
+        for rect in grupo
+        for otro in rellenos
+    )
+
+
+def _cruza_la_tabla(grupo: list[dict[str, Any]], tabla: Any, caracteres: list[dict[str, Any]]) -> bool:
+    """Si los rellenos van de lado a lado de la tabla y tienen texto en más de una celda de su fila."""
+    x0, x1 = min(r["x0"] for r in grupo), max(r["x1"] for r in grupo)
+    arriba, abajo = grupo[0]["top"], grupo[0]["bottom"]
+    izquierda, _, derecha, _ = tabla.bbox
+    union = {"x0": x0, "x1": x1, "top": arriba, "bottom": abajo}
+    if abs(x0 - izquierda) > HOLGURA_PT or abs(x1 - derecha) > HOLGURA_PT or not _dentro_de(union, tabla.bbox):
         return False
-    lados = sorted({celda[0] for celda in tabla.cells})
-    columnas = {bisect_right(lados, (c["x0"] + c["x1"]) / 2) for c in caracteres if _centro_en(c, _caja(rect))}
-    return len(columnas) > 1
+    centro = (arriba + abajo) / 2
+    texto = [c for c in caracteres if _centro_en(c, _caja(union))]
+    fila = [celda for celda in tabla.cells if celda[1] <= centro <= celda[3]]
+    return sum(any(_centro_en(c, celda) for c in texto) for celda in fila) > 1
+
+
+def _fondos_de_fila(rellenos: list[dict[str, Any]], tablas: list[Any], caracteres: list[dict[str, Any]]) -> set[int]:
+    """Los `id` de los rellenos de color que separan filas dentro de una tabla dibujada (una cebreada)."""
+    return {
+        id(rect)
+        for grupo in _unidos(rellenos)
+        if any(_cruza_la_tabla(grupo, t, caracteres) for t in tablas) and not _apilado(grupo, rellenos)
+        for rect in grupo
+    }
 
 
 def _tablas_sin(pagina: Any, rects: set[int], ajustes: dict[str, Any]) -> list[Any]:
@@ -150,7 +208,7 @@ def buscar_tablas(pagina: Any, caracteres: list[dict[str, Any]], ajustes: dict[s
     libres = [r for r in candidatos if not any(_dentro_de(r, t.bbox) for t in reales)]
     de_color = [r for r in libres if id(r) not in blancos]  # los finos son todos blancos
     bordes = {id(r) for r in de_color}
-    bordes |= {id(r) for r in anchos if id(r) not in blancos and any(_cruza_la_tabla(r, t, texto) for t in reales)}
+    bordes |= _fondos_de_fila([r for r in anchos if id(r) not in blancos], reales, texto)
     for rect in libres:
         if id(rect) not in blancos:
             continue

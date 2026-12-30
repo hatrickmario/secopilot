@@ -1,6 +1,7 @@
 """Texto superpuesto en un PDF (FR-05 y FR-07, change `fondos-y-texto-superpuesto`).
 
-Un trazo son los caracteres seguidos en el PDF con la misma fuente, tamaño y línea de base, sin retroceder. Si un trazo
+Un trazo son los caracteres seguidos en el PDF con la misma fuente, tamaño y línea de base, sin retroceder ni saltar un
+hueco (un PDF puede dibujar primero todo lo normal y después las negritas). Si un trazo
 está encima de otro de su línea, ordenar sus caracteres por posición los intercala. `separar_trazos` les da una posición
 solo para leer, en la que cada texto queda entero, ordenados por `x0`. Sin texto pisado no cambia nada.
 
@@ -19,6 +20,8 @@ SOLAPE_MAXIMO = 1 / 3
 # Un trazo continúa otro si empieza donde este acaba, hasta estos puntos antes (texto apretado) o después.
 SOLAPE_CONTIGUO_PT = 1.5
 HUECO_CONTIGUO_PT = 0.5
+# Dentro de un trazo, el siguiente carácter empieza como mucho a esto del final del anterior.
+SALTO_MAXIMO_PT = 3.0
 # Empezar a más de esto del inicio del último carácter es empezar dentro de él.
 DENTRO_PT = 0.5
 # pdfplumber separa palabras con más de 3 pt de hueco.
@@ -38,7 +41,7 @@ def _sigue(anterior: dict[str, Any], caracter: dict[str, Any]) -> bool:
         caracter.get("fontname") == anterior.get("fontname")
         and abs(caracter.get("size", 0) - anterior.get("size", 0)) < 0.01
         and abs(caracter["bottom"] - anterior["bottom"]) <= TOLERANCIA_BASE_PT
-        and caracter["x0"] >= anterior["x0"]
+        and anterior["x0"] <= caracter["x0"] <= anterior["x1"] + SALTO_MAXIMO_PT
     )
 
 
