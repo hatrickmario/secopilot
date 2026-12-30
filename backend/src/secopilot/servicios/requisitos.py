@@ -18,6 +18,7 @@ from secopilot.dominio.requisitos import (
 from secopilot.servicios.borrador import escribir_en_borrador
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.licitaciones import LicitacionInexistente, exigir_borrador, obtener_licitacion
+from secopilot.servicios.precedencia import documentos_no_vigentes
 
 
 class RequisitoInexistente(Exception):
@@ -29,11 +30,15 @@ class TransicionNoValida(Exception):
 
 
 def _con_documento(
-    contenedor: Contenedor, licitacion_id: UUID, requisitos: list[Requisito]
+    contenedor: Contenedor, licitacion_id: UUID, requisitos: list[Requisito], no_vigentes: set[UUID]
 ) -> list[RequisitoConDocumento]:
     nombres = {d.id: d.nombre for d in contenedor.documentos.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION)}
     # Un documento retirado entre las dos lecturas se lleva sus requisitos.
-    return [RequisitoConDocumento(r, nombres[r.documento_id]) for r in requisitos if r.documento_id in nombres]
+    return [
+        RequisitoConDocumento(r, nombres[r.documento_id], r.documento_id not in no_vigentes)
+        for r in requisitos
+        if r.documento_id in nombres
+    ]
 
 
 def obtener_requisito(
@@ -41,14 +46,18 @@ def obtener_requisito(
 ) -> RequisitoConDocumento | None:
     """El requisito de esa licitación, o `None`. `LicitacionInexistente` si el perfil no puede ver la licitación.
 
-    Para una empresa, un requisito que no está activo no existe.
+    Para una empresa, un requisito que no está activo, o de un documento no vigente, no existe.
     """
     if obtener_licitacion(contenedor, perfil, licitacion_id) is None:
         raise LicitacionInexistente(licitacion_id)
     requisito = contenedor.requisitos.obtener(requisito_id, ambito_id=licitacion_id, owner_id=OWNER_ADMINISTRACION)
     if requisito is not None and perfil is Perfil.EMPRESA:
         requisito = para_empresa(requisito) if requisito.estado_revision in ESTADOS_ACTIVOS else None
-    return next(iter(_con_documento(contenedor, licitacion_id, [requisito] if requisito is not None else [])), None)
+    no_vigentes = documentos_no_vigentes(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
+    if requisito is not None and perfil is Perfil.EMPRESA and requisito.documento_id in no_vigentes:
+        requisito = None
+    requisitos = [requisito] if requisito is not None else []
+    return next(iter(_con_documento(contenedor, licitacion_id, requisitos, no_vigentes)), None)
 
 
 def listar_requisitos(
@@ -58,19 +67,22 @@ def listar_requisitos(
     *,
     documento_id: UUID | None = None,
     estado_revision: EstadoRevision | None = None,
+    solo_vigentes: bool = False,
     limite: int,
     desplazamiento: int = 0,
 ) -> tuple[list[RequisitoConDocumento], int] | None:
     """Los requisitos de la licitación (de un documento o en un estado de revisión, si se pide) y su total.
 
     `None` si la licitación no existe. Una empresa solo ve las publicadas (`CatalogoPublicado`), y de ellas los
-    requisitos activos (`ESTADOS_ACTIVOS`) sin lo interno de administración.
+    requisitos activos (`ESTADOS_ACTIVOS`) de documentos vigentes, sin lo interno de administración. Con `solo_vigentes`,
+    administración tampoco recibe los de documentos no vigentes.
     """
     if obtener_licitacion(contenedor, perfil, licitacion_id) is None:
         return None
     estados = None if estado_revision is None else {estado_revision}
     if perfil is Perfil.EMPRESA:
         estados = set(ESTADOS_ACTIVOS) & (estados if estados is not None else set(ESTADOS_ACTIVOS))
+    no_vigentes = documentos_no_vigentes(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
     requisitos, total = contenedor.requisitos.listar(
         licitacion_id,
         owner_id=OWNER_ADMINISTRACION,
@@ -78,7 +90,9 @@ def listar_requisitos(
         estados=estados,
         limite=limite,
         desplazamiento=desplazamiento,
+        excluidos=no_vigentes if solo_vigentes or perfil is Perfil.EMPRESA else (),
     )
+    requisitos = [replace(x, documento_vigente=x.requisito.documento_id not in no_vigentes) for x in requisitos]
     if perfil is Perfil.EMPRESA:
         requisitos = [replace(x, requisito=para_empresa(x.requisito)) for x in requisitos]
     return requisitos, total
@@ -142,9 +156,14 @@ def resolver_requisito(
 
 
 def confirmar_pendientes(contenedor: Contenedor, licitacion_id: UUID, *, owner_id: OwnerId, cuenta_id: UUID) -> int:
-    """Confirma todos los pendientes y devuelve cuántos. `TransicionNoValida` si otra petición decidió alguno a la vez."""
+    """Confirma todos los pendientes de documentos vigentes y devuelve cuántos. `TransicionNoValida` si otra petición decidió alguno a la vez."""
     exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
-    pendientes = contenedor.requisitos.pendientes(licitacion_id, owner_id=owner_id)
+    no_vigentes = documentos_no_vigentes(contenedor, licitacion_id, owner_id=owner_id)
+    pendientes = [
+        r
+        for r in contenedor.requisitos.pendientes(licitacion_id, owner_id=owner_id)
+        if r.documento_id not in no_vigentes
+    ]
     if not pendientes:  # nada que escribir ni que anotar; se publicó mientras tanto: se dice
         exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
         return 0

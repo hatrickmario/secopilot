@@ -595,6 +595,7 @@ def test_corregir_en_una_licitacion_publicada() -> None:
 @pytest.mark.fr("FR-01")
 @pytest.mark.fr("FR-06")
 @pytest.mark.scenario(f"{CHANGE}:publicar-con-un-documento-sin-clasificar")
+@pytest.mark.scenario("precedencia-documentos:publicar-con-un-documento-sin-clasificar")
 def test_publicar_con_un_documento_sin_clasificar() -> None:
     montaje = _Montaje([_clasificacion(), SIN_ROL], [VACIA, VACIA])
     montaje.procesar("SINT-anexo.pdf", pliego_sint(1, LINEA))

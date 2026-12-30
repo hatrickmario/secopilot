@@ -60,6 +60,9 @@ def listar(
     estado_revision: EstadoRevision | None = Query(  # noqa: B008
         None, description="Solo los que están en ese estado de revisión."
     ),
+    solo_vigentes: bool = Query(
+        False, description="Solo los de documentos vigentes. Para una empresa siempre lo está."
+    ),
     limite: int = Query(50, ge=1, le=200),
     desplazamiento: int = Query(0, ge=0),
     sesion: SesionActual = Depends(sesion_actual),  # noqa: B008
@@ -67,8 +70,8 @@ def listar(
 ) -> ListaRequisitos:
     """Las propuestas con cita verificada, por documento y orden de aparición.
 
-    Administración las lee siempre; una empresa, solo las validadas o confirmadas de licitaciones publicadas, sin
-    quién decidió ni los motivos. Un documento sin extraer, o cuya
+    Administración las lee siempre; una empresa, solo las validadas o confirmadas de documentos vigentes de
+    licitaciones publicadas, sin quién decidió ni los motivos. Un documento sin extraer, o cuya
     extracción falló, no aporta ninguna.
     """
     encontrados = listar_requisitos(
@@ -77,6 +80,7 @@ def listar(
         licitacion_id,
         documento_id=documento_id,
         estado_revision=estado_revision,
+        solo_vigentes=solo_vigentes,
         limite=limite,
         desplazamiento=desplazamiento,
     )
@@ -84,7 +88,8 @@ def listar(
         raise licitacion_no_encontrada()
     requisitos, total = encontrados
     return ListaRequisitos(
-        elementos=[Requisito.desde_dominio(x.requisito, x.documento_nombre) for x in requisitos], total=total
+        elementos=[Requisito.desde_dominio(x.requisito, x.documento_nombre, x.documento_vigente) for x in requisitos],
+        total=total,
     )
 
 
@@ -115,7 +120,7 @@ def consultar(
         raise licitacion_no_encontrada() from error
     if encontrado is None:
         raise requisito_no_encontrado()
-    return Requisito.desde_dominio(encontrado.requisito, encontrado.documento_nombre)
+    return Requisito.desde_dominio(encontrado.requisito, encontrado.documento_nombre, encontrado.documento_vigente)
 
 
 def _declarar_escritura(conflicto: str, no_existe: str) -> dict[str, Any]:
@@ -164,7 +169,7 @@ def resolver(
         raise requisito_no_encontrado() from None
     except TransicionNoValida:
         raise transicion_no_valida() from None
-    return Requisito.desde_dominio(resuelto.requisito, resuelto.documento_nombre)
+    return Requisito.desde_dominio(resuelto.requisito, resuelto.documento_nombre, resuelto.documento_vigente)
 
 
 @router.post(
@@ -183,7 +188,7 @@ def confirmar_todos(
     sesion: SesionActual = Depends(sesion_actual),  # noqa: B008
     contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
 ) -> PendientesConfirmados:
-    """Confirma los pendientes; no toca los validados, los confirmados ni los descartados."""
+    """Confirma los pendientes de documentos vigentes; no toca los validados, los confirmados ni los descartados."""
     try:
         confirmados = confirmar_pendientes(contenedor, licitacion_id, owner_id=owner_id, cuenta_id=sesion.cuenta_id)
     except LicitacionInexistente:

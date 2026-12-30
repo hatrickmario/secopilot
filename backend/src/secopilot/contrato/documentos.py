@@ -196,6 +196,7 @@ class Documento(BaseModel):
         *,
         umbral_calidad: float,
         paginas_ocr: AvanceOcr | None = None,
+        vigencia_sistema: Vigencia | None = None,
     ) -> "Documento":
         """`umbral_calidad` es el vigente: la marca de «Lectura deficiente» se deriva al responder, no se guarda."""
         calidades = lectura.calidades if lectura is not None else None
@@ -225,13 +226,23 @@ class Documento(BaseModel):
             rol=_corregible(RolCorregible, clasificacion.rol),
             version=_corregible(VersionCorregible, clasificacion.version),
             categorias=_corregible(CategoriasCorregibles, clasificacion.categorias),
-            vigencia=_corregible(VigenciaCorregible, clasificacion.vigencia),
+            vigencia=_vigencia(documento, clasificacion, vigencia_sistema),
             formato=documento.formato,
             tipo_contenido=documento.tipo_contenido,
             origen_zip_id=documento.origen_zip_id,
             ruta_interna=documento.ruta_interna,
             rechazados=[RechazadoZip.desde_dominio(x) for x in rechazados] if rechazados is not None else None,
         )
+
+
+def _vigencia(
+    documento: DocumentoDominio | DocumentoEmpresa, clasificacion: Clasificacion, calculada: Vigencia | None
+) -> VigenciaCorregible | None:
+    """La vigencia del documento, con la calculada como `sistema`; un ZIP es solo un contenedor y no tiene."""
+    doble = clasificacion.vigencia
+    if doble is None or documento.tipo_contenido is TipoContenido.zip:
+        return None
+    return _corregible(VigenciaCorregible, ValorDoble(calculada or doble.sistema, doble.usuario))
 
 
 class Rechazado(BaseModel):

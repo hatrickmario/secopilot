@@ -6,9 +6,10 @@ from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.documentos import TipoContenido
 from secopilot.dominio.licitaciones import Licitacion
 from secopilot.dominio.publicacion import CondicionPublicacion, ResultadoPublicar, condiciones_incumplidas
-from secopilot.dominio.trabajos import Ambito, TipoPropietario
+from secopilot.dominio.trabajos import Ambito, Etapa, TipoPropietario
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.licitaciones import LicitacionPublicada, exigir_borrador
+from secopilot.servicios.precedencia import documentos_no_vigentes, lista_para_extraer
 
 
 class PublicacionNoPermitida(Exception):
@@ -26,17 +27,34 @@ def publicar_licitacion(contenedor: Contenedor, licitacion_id: UUID, *, owner_id
     """
     borrador = exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
     documentos = contenedor.documentos.listar(licitacion_id, owner_id=owner_id)
+    # Nada de un documento que no está vigente cuenta: ni él, ni sus trabajos, ni sus requisitos.
+    no_vigentes = documentos_no_vigentes(contenedor, licitacion_id, owner_id=owner_id)
+    requisitos, _ = contenedor.requisitos.listar(licitacion_id, owner_id=owner_id, limite=None)
+    excluidos = no_vigentes | {x.requisito.id for x in requisitos if x.requisito.documento_id in no_vigentes}
+    trabajos = contenedor.trabajos.listar_version(
+        Ambito.licitacion,
+        licitacion_id,
+        borrador.version_extraccion,
+        tipo_propietario=TipoPropietario.administracion,
+    )
+    pendientes = contenedor.requisitos.pendientes(licitacion_id, owner_id=owner_id)
+    # La extracción se pide en otra transacción que la que deja vigente al documento: si no llegó, sigue en proceso.
+    listos: list[UUID] = []
+    if Etapa.extraccion in contenedor.etapas.activas():
+        listos = [
+            d.id
+            for d in documentos
+            if d.tipo_contenido is not TipoContenido.zip
+            and d.id not in no_vigentes
+            and lista_para_extraer(d, [t for t in trabajos if t.unidad_id == d.id])
+        ]
     incumplidas = condiciones_incumplidas(
-        [d.id for d in documentos if d.tipo_contenido is not TipoContenido.zip],
-        contenedor.trabajos.listar_version(
-            Ambito.licitacion,
-            licitacion_id,
-            borrador.version_extraccion,
-            tipo_propietario=TipoPropietario.administracion,
-        ),
-        hay_pendientes=bool(contenedor.requisitos.pendientes(licitacion_id, owner_id=owner_id)),
+        [d.id for d in documentos if d.tipo_contenido is not TipoContenido.zip and d.id not in no_vigentes],
+        [t for t in trabajos if t.unidad_id not in excluidos],
+        hay_pendientes=any(r.documento_id not in no_vigentes for r in pendientes),
         contenedores=[d.id for d in documentos if d.tipo_contenido is TipoContenido.zip],
         con_rol_fijado=[d.id for d in documentos if d.clasificacion.rol_usuario is not None],
+        listos_para_extraer=listos,
     )
     if incumplidas:
         raise PublicacionNoPermitida(incumplidas)

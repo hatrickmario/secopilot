@@ -55,6 +55,7 @@ from secopilot.dominio.requisitos import (
     Decision,
     DecisionExistente,
     EstadoRevision,
+    ExtraccionOmitida,
     Requisito,
     RequisitoConDocumento,
     ResultadoExtraccion,
@@ -305,8 +306,9 @@ class RequisitoRepositorioMemoria:
         estados: Collection[EstadoRevision] | None = None,
         limite: int | None,
         desplazamiento: int = 0,
+        excluidos: Collection[UUID] = (),
     ) -> tuple[list[RequisitoConDocumento], int]:
-        decididos = self._decididos(ambito_id, owner_id)
+        decididos = [r for r in self._decididos(ambito_id, owner_id) if r.documento_id not in excluidos]
         # Una sola lectura de los nombres: con ella se filtra, se cuenta y se nombra.
         nombres = None if self.documentos is None else self.documentos.nombres(owner_id)
         coinciden = [
@@ -486,6 +488,10 @@ class AlmacenTrabajosMemoria:
         if isinstance(resultado, ResultadoExpansion) and estado is EstadoTrabajo.hecho:
             omitidos = self._escribir_expansion(resultado)
             siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
+        if isinstance(resultado, ExtraccionOmitida) and estado is EstadoTrabajo.hecho:
+            del self._trabajos[trabajo.id]
+            del self._por_huella[trabajo.huella_trabajo]
+            return
         if (
             estado is EstadoTrabajo.fallido
             and siguientes
@@ -510,7 +516,10 @@ class AlmacenTrabajosMemoria:
                 if self.documentos is not None:
                     self.documentos.escribir_clasificacion(resultado)
             else:
+                assert not isinstance(resultado, ExtraccionOmitida)  # noqa: S101 - salió antes
                 self.bloques.escribir(resultado)
+                if isinstance(resultado, ResultadoLectura) and self.documentos is not None:
+                    self.documentos.escribir_codigos_aviso(resultado)
         if estado is EstadoTrabajo.fallido:
             self._al_fallar(trabajo, causa)
 
@@ -839,6 +848,16 @@ class DocumentoRepositorioMemoria:
                     if (dueno, x.id) == (resultado.owner_id, resultado.documento_id)
                     else x,
                 )
+                for dueno, x in self._documentos
+            ]
+
+    def escribir_codigos_aviso(self, resultado: ResultadoLectura) -> None:
+        """Guarda los avisos de la lectura; lo llama `cerrar` con el cerrojo de la cola tomado."""
+        with self._cerrojo:
+            self._documentos = [
+                (dueno, replace(x, codigos_aviso=resultado.codigos_aviso))
+                if (dueno, x.id) == (resultado.owner_id, resultado.documento_id)
+                else (dueno, x)
                 for dueno, x in self._documentos
             ]
 

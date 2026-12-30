@@ -9,7 +9,9 @@ from uuid import UUID
 
 from opentelemetry.context import Context
 
-from secopilot.dominio.requisitos import ResultadoExtraccion
+from secopilot.dominio.cuentas import OwnerId
+from secopilot.dominio.documentos import ResultadoClasificacion
+from secopilot.dominio.requisitos import ExtraccionOmitida, ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
@@ -24,6 +26,7 @@ from secopilot.dominio.trabajos import (
 from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.ejecuciones import abrir_ejecucion
+from secopilot.servicios.precedencia import encolar_pendientes, es_vigente
 from secopilot.servicios.zip import limpiar_expansion
 
 F = TypeVar("F", bound=Callable[..., object])
@@ -83,11 +86,17 @@ def reencolar_vencidos(contenedor: Contenedor) -> int:
     Una `clasificacion` sin intentos propone su `extraccion`, como al cerrarla `fallido`.
     """
     umbrales = contenedor.umbrales
-    return contenedor.trabajos.reencolar_vencidos(
-        umbrales.latido_vencimiento_s,
-        umbrales.intentos_max,
-        lambda trabajo: _tras_clasificacion_fallida(contenedor, trabajo),
-    )
+    agotadas: list[Trabajo] = []
+
+    def tras_agotar(trabajo: Trabajo) -> list[NuevoTrabajo]:
+        agotadas.append(trabajo)
+        return _tras_clasificacion_fallida(contenedor, trabajo)
+
+    vencidos = contenedor.trabajos.reencolar_vencidos(umbrales.latido_vencimiento_s, umbrales.intentos_max, tras_agotar)
+    # Ya confirmado: si administración fijó el rol mientras el latido vencía, aquí se ve.
+    for ambito_id, owner_id in sorted({(t.ambito_id, t.owner_id) for t in agotadas if t.etapa is Etapa.clasificacion}):
+        encolar_pendientes(contenedor, ambito_id, owner_id=OwnerId(owner_id))
+    return vencidos
 
 
 def _siguiente(contenedor: Contenedor, trabajo: Trabajo, etapa: Etapa, unidad_id: UUID) -> NuevoTrabajo:
@@ -108,7 +117,23 @@ def _tras_clasificacion_fallida(contenedor: Contenedor, trabajo: Trabajo) -> lis
     """La `extraccion` que propone una `clasificacion` fallida; nada en las demás etapas."""
     if trabajo.etapa is not Etapa.clasificacion or Etapa.extraccion not in contenedor.etapas.activas():
         return []
+    if not es_vigente(contenedor, trabajo.ambito_id, trabajo.unidad_id, owner_id=OwnerId(trabajo.owner_id)):
+        return []
     return [_siguiente(contenedor, trabajo, Etapa.extraccion, trabajo.unidad_id)]
+
+
+def _sin_extraccion_de_no_vigentes(
+    contenedor: Contenedor, trabajo: Trabajo, siguiente: Etapa | None, resultado: ResultadoEtapa | None
+) -> Etapa | None:
+    """`None` en lugar de la `extraccion` de un documento de licitación que no está vigente."""
+    if siguiente is not Etapa.extraccion or trabajo.ambito is not Ambito.licitacion:
+        return siguiente
+    clasificacion = resultado if isinstance(resultado, ResultadoClasificacion) else None
+    owner_id = OwnerId(trabajo.owner_id)
+    vigente = es_vigente(
+        contenedor, trabajo.ambito_id, trabajo.unidad_id, owner_id=owner_id, clasificacion=clasificacion
+    )
+    return siguiente if vigente else None
 
 
 def cerrar(
@@ -126,6 +151,9 @@ def cerrar(
     Si la `clasificacion` falla, se propone además la `extraccion`: el almacén la encola solo si el usuario ya fijó el
     rol del documento.
 
+    La `extraccion` solo se encola para un documento vigente. Tras cerrar la lectura o la clasificación de uno, se
+    encola además la de los que hayan quedado vigentes (`encolar_pendientes`). Una extracción omitida se borra.
+
     Tras `extraccion` la unidad cambia: se encola una `validacion` por requisito extraído.
 
     El resultado, el estado y la etapa siguiente van en la misma transacción que comprueba el token (ADR-008 §3.7).
@@ -139,6 +167,7 @@ def cerrar(
             unidades = [(Etapa.lectura, hijo.documento.id) for hijo in resultado.hijos]
         else:
             siguiente = etapa_siguiente(trabajo.ambito, trabajo.etapa, contenedor.etapas.activas())
+            siguiente = _sin_extraccion_de_no_vigentes(contenedor, trabajo, siguiente, resultado)
             unidades = [(siguiente, trabajo.unidad_id)] if siguiente is not None else []
         if isinstance(resultado, ResultadoExtraccion) and Etapa.validacion in contenedor.etapas.activas():
             unidades += [(Etapa.validacion, requisito.id) for requisito in resultado.requisitos]
@@ -152,10 +181,18 @@ def cerrar(
             limpiar_expansion(contenedor, resultado)  # lo subido que no quedó escrito
     if cierre is Cierre.descartado:
         _avisar_descarte(contenedor, trabajo)
+    if cierre is Cierre.escrito and trabajo.ambito is Ambito.licitacion:
+        omitida = isinstance(resultado, ExtraccionOmitida) and estado is EstadoTrabajo.hecho
+        if omitida:
+            _avisar_omision(contenedor, trabajo)
+        # También tras una omisión: el documento pudo recuperar la vigencia mientras el trabajo estaba en curso.
+        terminado = estado is not EstadoTrabajo.pendiente
+        if omitida or (terminado and trabajo.etapa in (Etapa.lectura, Etapa.clasificacion)):
+            encolar_pendientes(contenedor, trabajo.ambito_id, owner_id=OwnerId(trabajo.owner_id))
     return cierre
 
 
-def _avisar_descarte(contenedor: Contenedor, trabajo: Trabajo) -> None:
+def _evento(contenedor: Contenedor, trabajo: Trabajo, nombre: str, evento: str, causa: str) -> None:
     """El span del trabajo ya terminó al cerrar: el evento va en uno propio, sin texto (ADR-009 §3.2)."""
     atributos = {
         "session.id": str(trabajo.ambito_id),
@@ -163,5 +200,13 @@ def _avisar_descarte(contenedor: Contenedor, trabajo: Trabajo) -> None:
         "secopilot.trabajo.id": str(trabajo.id),
         "secopilot.trabajo.etapa": trabajo.etapa.value,
     }
-    with contenedor.tracer.start_as_current_span("cierre descartado", context=Context(), attributes=atributos) as span:
-        span.add_event("secopilot.escritura_descartada", {"secopilot.causa": "licitacion_publicada"})
+    with contenedor.tracer.start_as_current_span(nombre, context=Context(), attributes=atributos) as span:
+        span.add_event(evento, {"secopilot.causa": causa})
+
+
+def _avisar_descarte(contenedor: Contenedor, trabajo: Trabajo) -> None:
+    _evento(contenedor, trabajo, "cierre descartado", "secopilot.escritura_descartada", "licitacion_publicada")
+
+
+def _avisar_omision(contenedor: Contenedor, trabajo: Trabajo) -> None:
+    _evento(contenedor, trabajo, "extraccion omitida", "secopilot.extraccion_omitida", "documento_no_vigente")

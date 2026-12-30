@@ -202,6 +202,7 @@ class Documento:
     ruta_interna: str | None = None
     formato: Formato = Formato.pdf
     clasificacion: Clasificacion = Clasificacion()
+    codigos_aviso: tuple[str, ...] = ()  # los de los términos hallados al leerlo (`dominio.precedencia`)
 
 
 @dataclass(frozen=True)

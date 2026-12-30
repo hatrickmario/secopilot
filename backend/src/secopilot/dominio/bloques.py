@@ -94,3 +94,4 @@ class ResultadoLectura:
     resumen: ResumenLectura
     bloques: tuple[Bloque, ...]
     ocr: TiemposOcr | None = None
+    codigos_aviso: tuple[str, ...] = ()  # solo de un documento de licitación

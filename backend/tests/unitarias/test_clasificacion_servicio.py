@@ -151,7 +151,7 @@ def test_fijar_el_rol_dos_veces_encola_una_sola_extraccion() -> None:
     montaje.rol(RolDocumento.otro)
 
     assert len(montaje.trabajos(Etapa.extraccion)) == 1
-    assert montaje.version_cambios() == antes + 2
+    assert montaje.version_cambios() == antes + 3  # las dos correcciones y la extracción encolada
     montaje.drenar()
     montaje.rol(RolDocumento.otro)
     assert (len(montaje.trabajos(Etapa.extraccion)), montaje.requisitos()) == (1, 1)

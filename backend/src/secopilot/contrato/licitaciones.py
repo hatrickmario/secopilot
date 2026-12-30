@@ -1,7 +1,9 @@
 """Licitaciones y fichas de SECOP II en la API (FR-01, FR-28). `null` en la ficha es «No informado»."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -9,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from secopilot.contrato.valores import FechaCorregible, ImporteCorregible
 from secopilot.dominio import licitaciones as dominio
 from secopilot.dominio.licitaciones import EstadoLicitacion
+from secopilot.dominio.precedencia import Aviso as AvisoDominio
 
 
 class Ficha(BaseModel):
@@ -96,6 +99,20 @@ class CorreccionFicha(BaseModel):
         return cambios
 
 
+class Aviso(BaseModel):
+    """Algo del borrador que el análisis no cubre o que administración debe revisar."""
+
+    codigo: str = Field(
+        description="`fuente_faltante_cuestionario`, `proponentes_plurales`, `versiones_ambiguas` o "
+        "`propuestas_de_documento_no_vigente`."
+    )
+    texto: str
+    detalle: dict[str, Any] | None = Field(
+        description="`{rol}` en `versiones_ambiguas`; `{documento_id, propuestas}` en "
+        "`propuestas_de_documento_no_vigente`; `null` en los demás."
+    )
+
+
 class Licitacion(BaseModel):
     """Una licitación con su ficha."""
 
@@ -111,9 +128,19 @@ class Licitacion(BaseModel):
         default=None, description="Solo para administración: la ejecución más reciente de la licitación, si hay."
     )
 
+    avisos: list[Aviso] = Field(
+        default_factory=list, description="Solo para administración: los avisos del borrador; vacía para una empresa."
+    )
+
     @classmethod
-    def desde_dominio(cls, licitacion: dominio.Licitacion, ultima_ejecucion_id: UUID | None = None) -> "Licitacion":
+    def desde_dominio(
+        cls,
+        licitacion: dominio.Licitacion,
+        ultima_ejecucion_id: UUID | None = None,
+        avisos: Sequence[AvisoDominio] = (),
+    ) -> "Licitacion":
         return cls(
+            avisos=[Aviso(codigo=a.codigo, texto=a.texto, detalle=a.detalle) for a in avisos],
             id=licitacion.id,
             codigo=licitacion.codigo,
             estado=licitacion.estado,
