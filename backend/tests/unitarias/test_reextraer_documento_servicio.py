@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from secopilot.dominio.cuentas import Perfil
 from secopilot.dominio.documentos import (
     DocumentoEnProceso,
     DocumentoNoReextraible,
@@ -32,12 +33,14 @@ from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import reextraer_documento
 from secopilot.servicios.memoria import AlmacenTrabajosMemoria
 from secopilot.servicios.publicacion import PublicacionNoPermitida, publicar_licitacion
+from secopilot.servicios.requisitos import listar_requisitos, resolver_requisito
 from secopilot.servicios.trabajos import TrabajoNoFallido, reintentar_trabajo
 from secopilot.trabajos.cola import cerrar, reconciliar_documentos_sin_trabajo
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pdf_cifrado, pliego_sint
 from tests.fabricas.zip import zip_sint
 from tests.rutas import RAIZ
+from tests.unitarias.test_extraccion_servicio import RECHAZO, _SimuladoQueRechaza
 from tests.unitarias.test_operar_documentos_servicio import (
     ADMIN,
     _hijo_de,
@@ -419,3 +422,117 @@ def test_el_reintento_de_una_relectura_no_repite_las_paginas_ya_leidas() -> None
     drenar(montaje.contenedor)
 
     assert motor.paginas[5:] == [1, 2], "otra revisión vuelve a pedirlas"
+
+
+# --- Página rechazada al reextraer (decisión de MJ, 30-dic) ---------------------------------------------------------
+
+
+def _de_pagina(pagina: int) -> dict[str, Any]:
+    return {"requisitos": [CON_LINEA["requisitos"][0] | {"pagina": pagina}]}
+
+
+def _con_rechazo(*respuestas: str | dict[str, Any]) -> tuple[_Montaje, UUID]:
+    """Un documento de dos páginas, con `LINEA` en cada una, ya extraído con las dos primeras respuestas."""
+    montaje = _Montaje("lectura", "extraccion")
+    montaje.contenedor = Contenedor.en_memoria(
+        etapas={"lectura", "extraccion"},
+        cliente_modelo=ClienteValidado(
+            _SimuladoQueRechaza([_de_pagina(1), _de_pagina(2), *respuestas]),
+            concurrencia_max=1,
+            precios=RAIZ / "prompts" / "precios.yaml",
+        ),
+    )
+    montaje.id = crear_borrador(montaje.contenedor)
+    documento = montaje.adjuntar("SINT.pdf", pliego_sint(2, LINEA))
+    drenar(montaje.contenedor)
+    return montaje, documento
+
+
+def _releer(montaje: _Montaje, documento_id: UUID) -> None:
+    _reextraer(montaje, documento_id)
+    drenar(montaje.contenedor)
+
+
+def _por_pagina(montaje: _Montaje) -> dict[int, Requisito]:
+    return {r.pagina: r for r in _requisitos(montaje)}
+
+
+def _para_empresa(montaje: _Montaje) -> list[UUID]:
+    listado = listar_requisitos(montaje.contenedor, Perfil.EMPRESA, montaje.id, limite=50)
+    assert listado is not None
+    return [x.requisito.id for x in listado[0]]
+
+
+def test_una_pagina_rechazada_al_reextraer_conserva_sus_requisitos_y_su_decision() -> None:
+    montaje, documento = _con_rechazo(_de_pagina(1), RECHAZO)
+    antes = _por_pagina(montaje)
+    resolver_requisito(montaje.contenedor, montaje.id, antes[1].id, owner_id=ADMIN, cuenta_id=uuid4())
+    resolver_requisito(montaje.contenedor, montaje.id, antes[2].id, owner_id=ADMIN, cuenta_id=uuid4())
+
+    _releer(montaje, documento)
+
+    despues = _por_pagina(montaje)
+    assert montaje.estado(documento).paginas_sin_extraer == (2,)
+    assert [r.pagina for r in _requisitos(montaje)] == [1, 2]
+    conservado = despues[2]
+    assert (conservado.id, conservado.estado_revision) == (antes[2].id, EstadoRevision.confirmado)
+    assert (conservado.revision_extraccion, conservado.en_ultima_extraccion) == (2, True)
+    assert conservado.bloque_id != antes[2].bloque_id, "el bloque es el de la relectura"
+    bloques, _ = montaje.contenedor.bloques.listar(documento, ambito_id=montaje.id, owner_id=ADMIN, limite=50)
+    assert conservado.bloque_id in [b.id for b in bloques if b.pagina == 2]
+    montaje.publicar()
+    assert _para_empresa(montaje) == [antes[1].id, antes[2].id]
+
+
+def test_un_requisito_conservado_sin_decision_impide_publicar() -> None:
+    montaje, documento = _con_rechazo(SIN_REQUISITOS, RECHAZO)
+    antes = _por_pagina(montaje)
+
+    _releer(montaje, documento)
+
+    assert [r.id for r in _requisitos(montaje) if r.en_ultima_extraccion] == [antes[2].id]
+    with pytest.raises(PublicacionNoPermitida) as error:
+        montaje.publicar()
+    assert error.value.condiciones == [CondicionPublicacion.requisitos_pendientes]
+
+
+def test_si_la_relectura_cambio_el_texto_de_la_pagina_rechazada_deja_de_contar() -> None:
+    montaje, documento = _con_rechazo(SIN_REQUISITOS, RECHAZO)
+    _sustituir_original(montaje, documento, pliego_sint(2, "SINT Otro texto."))
+
+    _releer(montaje, documento)
+
+    assert montaje.estado(documento).paginas_sin_extraer == (2,)
+    assert [r.en_ultima_extraccion for r in _requisitos(montaje)] == [False, False]
+    montaje.publicar()
+
+
+def test_en_una_pagina_no_rechazada_lo_que_ya_no_aparece_sigue_sin_contar() -> None:
+    montaje, documento = _con_rechazo(SIN_REQUISITOS, RECHAZO)
+    antes = _por_pagina(montaje)
+
+    _releer(montaje, documento)
+
+    despues = _por_pagina(montaje)
+    assert (despues[1].id, despues[1].en_ultima_extraccion) == (antes[1].id, False)
+    assert despues[2].en_ultima_extraccion
+
+
+def test_dos_rechazos_seguidos_conservan_los_requisitos_de_la_pagina() -> None:
+    montaje, documento = _con_rechazo(_de_pagina(1), RECHAZO, _de_pagina(1), RECHAZO)
+    antes = _por_pagina(montaje)
+
+    _releer(montaje, documento)
+    _releer(montaje, documento)
+
+    conservado = _por_pagina(montaje)[2]
+    assert (conservado.id, conservado.revision_extraccion, conservado.en_ultima_extraccion) == (antes[2].id, 3, True)
+
+
+def test_lo_que_ya_no_contaba_no_vuelve_porque_se_rechace_su_pagina() -> None:
+    montaje, documento = _con_rechazo(_de_pagina(1), SIN_REQUISITOS, _de_pagina(1), RECHAZO)
+
+    _releer(montaje, documento)
+    _releer(montaje, documento)
+
+    assert not _por_pagina(montaje)[2].en_ultima_extraccion
