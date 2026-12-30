@@ -6,8 +6,8 @@ Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) previsto el 26-dic y sin fe
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
 Actualizado: 2026-12-30, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: repetir la fila `S2-05-clasificacion` de #156 en el Mac de MJ, sola, con una base de datos nueva y el OCR en
-GPU (la de Fabián en CPU no fue concluyente, 30-dic). Con eso Fabián aprueba y fusiona #156. Después la sesión del run fusiona, en este orden y con la CI repetida contra `master`, #161, #163, #164, #166 y #165.
+Próxima acción: Fabián revisa los roles de la evaluación de #156 (30-dic, Mac de MJ: 3 de 3 exigidos y los 12 documentos con
+rol), pone `hitl-approved` y lo fusiona. Después la sesión del run fusiona, en este orden y con la CI repetida contra `master`, #161, #163, #164, #166 y #165.
 Para EBI-159 y EBI-160: aprobar #162 y que MJ lance el script de diagnóstico sobre el pliego (P27).
 Un ingeniero lanza `make e2e-navegador` para EBI-153, EBI-154 y EBI-101. Hay que decidir el calendario (abajo).
 
@@ -33,7 +33,7 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 1 | 12 | S2-03 · EBI-47 · DOCX, XLSX y HTML | `leer-docx-xlsx-html` | 8 | merged | [#145](https://github.com/hatrickmario/secopilot/pull/145) | HITL-4 de Fabián (24-dic), sin regresión; formatos 3 de 3 |
 | 1 | 13 | S2-04 · EBI-48 · OCR en segundo plano | `ocr-segundo-plano` | 8 | merged | [#148](https://github.com/hatrickmario/secopilot/pull/148) | HITL-4 de Fabián (28-dic), 9 de 9 y sin regresión; medido en CPU, no en el Mac de referencia |
 | 1 | 14 | EBI-135 · Normalizar tablas | `normalizar-tablas` | 8 | merged | [#151](https://github.com/hatrickmario/secopilot/pull/151) | HITL-4 de Fabián (29-dic): 95,0 % de citas verificadas; celda 14 de 16. La especificación cambió en [#154](https://github.com/hatrickmario/secopilot/pull/154) |
-| 1 | 15 | S2-05 · EBI-78 · Clasificar documentos | `clasificar-documentos` | 8 | awaiting-human | [#156](https://github.com/hatrickmario/secopilot/pull/156) | HITL-3 revisado sin bloqueos (Fabián, 30-dic). HITL-4: repetir `S2-05-clasificacion` en el Mac de MJ y poner `hitl-approved` (Fabián) |
+| 1 | 15 | S2-05 · EBI-78 · Clasificar documentos | `clasificar-documentos` | 8 | awaiting-human | [#156](https://github.com/hatrickmario/secopilot/pull/156) | HITL-3 revisado sin bloqueos (Fabián, 30-dic). HITL-4 medido en el Mac de MJ (30-dic): 3 de 3. Falta revisar los otros nueve roles y poner `hitl-approved` (Fabián) |
 | 1 | 16 | S2-06 · EBI-79 · Precedencia y avisos | `precedencia-documentos` | 5 | in-review | [#161](https://github.com/hatrickmario/secopilot/pull/161) | Gate 1 y Gate 2 en verde. Borrador apilado sobre #156: se fusiona después |
 | 1 | 17 | S2-08 · EBI-84 · Agregar, retirar, reemplazar y reintentar | `operar-documentos` | 8 | in-review | [#163](https://github.com/hatrickmario/secopilot/pull/163) | Gate 1 y Gate 2 en verde. Borrador apilado sobre #161 |
 | 1 | 18 | S2-08b · EBI-156 · Reextraer | `reextraer-documento` | 5 | in-review | [#164](https://github.com/hatrickmario/secopilot/pull/164) | Gate 2 cerrado. Borrador apilado sobre #163. |
