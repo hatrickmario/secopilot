@@ -28,7 +28,9 @@ from secopilot.api.errores import (
     archivo_rechazado,
     archivos_ausentes,
     documento_duplicado,
+    documento_en_proceso,
     documento_no_encontrado,
+    documento_no_reextraible,
     documento_retirado,
     licitacion_no_encontrada,
     licitacion_publicada,
@@ -44,7 +46,13 @@ from secopilot.contrato.documentos import (
     ResultadoSubida,
 )
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.documentos import Causa, DocumentoRetirado, nombre_base
+from secopilot.dominio.documentos import (
+    Causa,
+    DocumentoEnProceso,
+    DocumentoNoReextraible,
+    DocumentoRetirado,
+    nombre_base,
+)
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import (
     ArchivoSubido,
@@ -57,6 +65,7 @@ from secopilot.servicios.documentos import (
     listar_bloques,
     listar_documentos,
     reemplazar_documento,
+    reextraer_documento,
     retirar_documento,
 )
 from secopilot.servicios.licitaciones import LicitacionInexistente, LicitacionPublicada
@@ -349,6 +358,49 @@ async def reemplazar(
         if rechazo.causa is Causa.duplicado:
             raise documento_duplicado() from None
         raise archivo_rechazado(rechazo.causa) from None
+    return _a_contrato(x, contenedor)
+
+
+@router.post(
+    "/licitaciones/{licitacion_id}/documentos/{documento_id}/reextraer",
+    summary="Reextraer los requisitos de un documento",
+    status_code=202,
+    response_model=Documento,
+    **_declarar(
+        {
+            404: respuesta_problema("La licitación no existe o el documento no es suyo (`documento-no-encontrado`)"),
+            409: respuesta_problema(
+                "`licitacion-publicada`, `documento-retirado`, `documento-no-reextraible` (un ZIP) o "
+                "`documento-en-proceso` (tiene la lectura, la clasificación o la extracción sin terminar)"
+            ),
+        }
+    ),
+)
+def reextraer(
+    licitacion_id: UUID,
+    documento_id: UUID,
+    owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Documento:
+    """Vuelve a leer el documento desde su original y repite su clasificación, extracción y validación.
+
+    Las propuestas con la misma huella conservan su identificador y su decisión; las que ya no aparezcan se conservan
+    con `en_ultima_extraccion` en falso y no cuentan.
+    """
+    try:
+        x = reextraer_documento(contenedor, licitacion_id, documento_id, owner_id=owner_id)
+    except LicitacionInexistente:
+        raise licitacion_no_encontrada() from None
+    except LicitacionPublicada:
+        raise licitacion_publicada() from None
+    except DocumentoInexistente:
+        raise documento_no_encontrado() from None
+    except DocumentoRetirado:
+        raise documento_retirado() from None
+    except DocumentoNoReextraible:
+        raise documento_no_reextraible() from None
+    except DocumentoEnProceso:
+        raise documento_en_proceso() from None
     return _a_contrato(x, contenedor)
 
 

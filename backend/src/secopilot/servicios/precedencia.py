@@ -144,7 +144,11 @@ def avisos_del_borrador(contenedor: "Contenedor", licitacion_id: UUID, *, owner_
 
 
 def lista_para_extraer(documento: Documento, propios: Collection[Trabajo]) -> bool:
-    """Leído y no `sin_clasificar`: con clasificación encolada, ya terminada o fallida con rol del usuario."""
+    """Leído y no `sin_clasificar`: con clasificación encolada, ya terminada o fallida con rol del usuario.
+
+    Todo ello en su revisión actual: la de `documento.revision`.
+    """
+    propios = [t for t in propios if t.revision_unidad == documento.revision]
     if not any((t.etapa, t.estado) == (Etapa.lectura, EstadoTrabajo.hecho) for t in propios):
         return False
     estados = {t.estado for t in propios if t.etapa is Etapa.clasificacion}
@@ -156,7 +160,8 @@ def lista_para_extraer(documento: Documento, propios: Collection[Trabajo]) -> bo
 def encolar_pendientes(contenedor: "Contenedor", licitacion_id: UUID, *, owner_id: OwnerId) -> int:
     """Encola la `extraccion` de los documentos vigentes que la necesitan y devuelve cuántas.
 
-    La necesita el leído y no `sin_clasificar` sin trabajo de `extraccion` en la versión vigente de la licitación; una
+    La necesita el leído y no `sin_clasificar` sin trabajo de `extraccion` de su revisión en la versión vigente de la
+    licitación; una
     `fallido` no se reabre aunque cambie la versión del prompt. Repetirlo no la duplica. En una licitación publicada o inexistente no encola nada.
     """
     # importación local: esos módulos importan el contenedor
@@ -173,14 +178,16 @@ def encolar_pendientes(contenedor: "Contenedor", licitacion_id: UUID, *, owner_i
         Ambito.licitacion, licitacion_id, tipo_propietario=TipoPropietario.administracion, owner_id=owner_id
     )
     calculadas = vigencias(contenedor, licitacion_id, owner_id=owner_id)
+    documentos = {d.id: d for d in _documentos(contenedor, licitacion_id, owner_id)}
     propios = {
-        d.id: [t for t in trabajos if t.unidad_id == d.id]
-        for d in _documentos(contenedor, licitacion_id, owner_id)
+        d.id: [t for t in trabajos if (t.unidad_id, t.revision_unidad) == (d.id, d.revision)]
+        for d in documentos.values()
         if calculadas.get(d.id) is Vigencia.vigente
         and lista_para_extraer(d, [t for t in trabajos if t.unidad_id == d.id])
     }
     sin_pedir = sin_extraccion_pedida(
-        propios, [t for t in trabajos if t.version_ambito == licitacion.version_extraccion]
+        propios,
+        [t for suyos in propios.values() for t in suyos if t.version_ambito == licitacion.version_extraccion],
     )
     nuevos = [
         NuevoTrabajo(
@@ -193,6 +200,7 @@ def encolar_pendientes(contenedor: "Contenedor", licitacion_id: UUID, *, owner_i
             version_prompt=contenedor.etapas.version_prompt(Etapa.extraccion),
             version_ambito=licitacion.version_extraccion,
             traceparent=next((t.traceparent for t in suyos if t.etapa is Etapa.lectura), None),
+            revision_unidad=documentos[documento_id].revision,
         )
         for documento_id, suyos in propios.items()
         if documento_id in sin_pedir

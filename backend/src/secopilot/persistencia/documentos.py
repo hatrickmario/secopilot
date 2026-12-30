@@ -110,6 +110,7 @@ class DocumentoFila(Base):
     reemplaza_a: Mapped[UUID | None] = mapped_column(Uuid(native_uuid=True))
     reemplazado_por: Mapped[UUID | None] = mapped_column(Uuid(native_uuid=True))
     retirado_en: Mapped[datetime | None] = mapped_column(HORA)
+    revision: Mapped[int] = mapped_column(Integer, server_default="1")  # sube con cada reextracción (EBI-156)
 
 
 class RechazoZipFila(Base):
@@ -212,6 +213,7 @@ def a_documento(fila: DocumentoFila) -> Documento:
         reemplaza_a=fila.reemplaza_a,
         reemplazado_por=fila.reemplazado_por,
         retirado_en=en_utc(fila.retirado_en) if fila.retirado_en is not None else None,
+        revision=fila.revision,
     )
 
 
@@ -235,6 +237,7 @@ def a_fila(documento: Documento, owner_id: OwnerId) -> DocumentoFila:
         reemplaza_a=documento.reemplaza_a,
         reemplazado_por=documento.reemplazado_por,
         retirado_en=en_utc(documento.retirado_en).replace(tzinfo=None) if documento.retirado_en is not None else None,
+        revision=documento.revision,
         **_columnas_de_clasificacion(documento.clasificacion),
     )
 

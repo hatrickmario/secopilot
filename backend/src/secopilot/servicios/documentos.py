@@ -17,6 +17,8 @@ from secopilot.dominio.documentos import (
     CorreccionClasificacion,
     Documento,
     DocumentoEmpresa,
+    DocumentoEnProceso,
+    DocumentoNoReextraible,
     DocumentoRetirado,
     RechazadoZip,
     TipoContenido,
@@ -24,8 +26,12 @@ from secopilot.dominio.documentos import (
     clave_objeto,
 )
 from secopilot.dominio.trabajos import (
+    ETAPAS_DE_DOCUMENTO,
     Ambito,
     EstadoDocumento,
+    EstadoTrabajo,
+    Etapa,
+    NuevoTrabajo,
     TipoPropietario,
     causa_fallo_documento,
     estado_documento,
@@ -33,6 +39,7 @@ from secopilot.dominio.trabajos import (
 )
 from secopilot.servicios.borrador import escribir_en_borrador
 from secopilot.servicios.contenedor import Contenedor
+from secopilot.servicios.ejecuciones import abrir_ejecucion
 from secopilot.servicios.licitaciones import LicitacionInexistente, exigir_borrador, obtener_licitacion
 from secopilot.servicios.precedencia import encolar_pendientes, vigencias_del_sistema
 
@@ -203,6 +210,53 @@ def retirar_documento(
             deshacer=lambda _: None,  # `anotar_antes` nunca deshace
         )
         _tras_retirar(contenedor, licitacion_id, retirados, owner_id=owner_id)
+    return _con_estado(contenedor, licitacion_id, documento_id, owner_id=owner_id)
+
+
+def reextraer_documento(
+    contenedor: Contenedor, licitacion_id: UUID, documento_id: UUID, *, owner_id: OwnerId
+) -> DocumentoConEstado:
+    """Vuelve a leer el documento desde su original y repite su cadena de trabajos, con una revisión más (FR-30).
+
+    `LicitacionInexistente`, `DocumentoInexistente`, `LicitacionPublicada`, `DocumentoRetirado`,
+    `DocumentoNoReextraible` (un ZIP) o `DocumentoEnProceso`, en ese orden.
+    """
+    _exigir_licitacion(contenedor, licitacion_id, owner_id)
+    documento = contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=owner_id)
+    if documento is None:
+        raise DocumentoInexistente(documento_id)
+    licitacion = exigir_borrador(contenedor, licitacion_id, owner_id=owner_id)
+    if documento.retirado_en is not None:
+        raise DocumentoRetirado(documento_id)
+    if documento.tipo_contenido is TipoContenido.zip:
+        raise DocumentoNoReextraible(documento_id)
+    trabajos = contenedor.trabajos.listar_ambito(
+        Ambito.licitacion, licitacion_id, tipo_propietario=TipoPropietario.administracion, owner_id=owner_id
+    )
+    sin_terminar = (EstadoTrabajo.pendiente, EstadoTrabajo.en_curso)
+    if any(
+        t.unidad_id == documento_id and t.etapa in ETAPAS_DE_DOCUMENTO and t.estado in sin_terminar for t in trabajos
+    ):
+        raise DocumentoEnProceso(documento_id)
+    lectura = NuevoTrabajo(
+        tipo_propietario=TipoPropietario.administracion,
+        owner_id=owner_id,
+        ambito=Ambito.licitacion,
+        ambito_id=licitacion_id,
+        etapa=Etapa.lectura,
+        unidad_id=documento_id,
+        version_ambito=licitacion.version_extraccion,
+    )
+    abrir_ejecucion(contenedor, lectura)
+    # Anota antes y el almacén escribe todo en una transacción que vuelve a comprobarlo, como al reintentar.
+    escribir_en_borrador(
+        contenedor,
+        licitacion_id,
+        owner_id=owner_id,
+        orden="anotar_antes",
+        escribir=lambda: contenedor.trabajos.reextraer(lectura),
+        deshacer=lambda _: None,  # `anotar_antes` nunca deshace
+    )
     return _con_estado(contenedor, licitacion_id, documento_id, owner_id=owner_id)
 
 

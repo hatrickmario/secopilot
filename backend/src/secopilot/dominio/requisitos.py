@@ -73,6 +73,10 @@ class Requisito:
     decidido_por: UUID | None = None
     decidido_en: datetime | None = None
     motivo_descarte: str | None = None
+    # La revisión del documento cuya extracción lo propuso por última vez, y si es la de su última extracción: se
+    # calcula al leer, y una propuesta que ya no aparece se conserva, pero no cuenta (EBI-156).
+    revision_extraccion: int = 1
+    en_ultima_extraccion: bool = True
 
 
 @dataclass(frozen=True)
@@ -171,6 +175,7 @@ class ResultadoExtraccion:
     requisitos: tuple[Requisito, ...]
     descartados: int
     paginas_sin_extraer: tuple[int, ...] = ()
+    revision: int = 1  # la del documento que se extrajo
 
     @property
     def resumen(self) -> ResumenExtraccion:

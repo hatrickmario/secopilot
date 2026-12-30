@@ -127,7 +127,9 @@ def reconciliar_documentos_sin_trabajo(contenedor: Contenedor) -> int:
     return encolados
 
 
-def _siguiente(contenedor: Contenedor, trabajo: Trabajo, etapa: Etapa, unidad_id: UUID) -> NuevoTrabajo:
+def _siguiente(
+    contenedor: Contenedor, trabajo: Trabajo, etapa: Etapa, unidad_id: UUID, revision: int | None = None
+) -> NuevoTrabajo:
     return NuevoTrabajo(
         tipo_propietario=trabajo.tipo_propietario,
         owner_id=trabajo.owner_id,
@@ -138,6 +140,7 @@ def _siguiente(contenedor: Contenedor, trabajo: Trabajo, etapa: Etapa, unidad_id
         version_prompt=contenedor.etapas.version_prompt(etapa),  # la de su etapa, no la del anterior
         version_ambito=trabajo.version_ambito,
         traceparent=trabajo.traceparent,
+        revision_unidad=trabajo.revision_unidad if revision is None else revision,
     )
 
 
@@ -164,12 +167,16 @@ def _sin_extraccion_de_no_vigentes(
     return siguiente if vigente else None
 
 
+_LEIDO = (Etapa.lectura, EstadoTrabajo.hecho)
+
+
 def _lo_que_falta_a_los_recuperados(
     contenedor: Contenedor, trabajo: Trabajo, recuperados: Sequence[Documento]
-) -> list[tuple[Etapa, UUID]]:
+) -> list[tuple[Etapa, UUID, int]]:
     """Lo que se omitió mientras el ZIP anterior de esos hijos estuvo retirado; la `extraccion` se pide aparte.
 
-    La `lectura` de los que no la tienen y, de los leídos, la `clasificacion` y las `validacion` que faltan.
+    La `lectura` de los que no la tienen y, de los leídos, la `clasificacion` y las `validacion` que faltan, cada una
+    con la revisión de su documento (la de la `validacion`, con la de la extracción que propuso el requisito).
     """
     if not recuperados:
         return []
@@ -177,23 +184,23 @@ def _lo_que_falta_a_los_recuperados(
     trabajos = contenedor.trabajos.listar_ambito(
         Ambito.licitacion, trabajo.ambito_id, tipo_propietario=trabajo.tipo_propietario, owner_id=owner_id
     )
-    pedidos = {(t.etapa, t.unidad_id) for t in trabajos}
-    ids = {d.id for d in recuperados}
-    leidos = {t.unidad_id for t in trabajos if (t.etapa, t.estado) == (Etapa.lectura, EstadoTrabajo.hecho)} & ids
+    pedidos = {(t.etapa, t.unidad_id, t.revision_unidad) for t in trabajos}
+    leidos = {(t.unidad_id, t.revision_unidad) for t in trabajos if (t.etapa, t.estado) == _LEIDO}
     activas = contenedor.etapas.activas()
-    faltan = [(Etapa.lectura, d.id) for d in recuperados if (Etapa.lectura, d.id) not in pedidos]
+    faltan = [(Etapa.lectura, d.id, d.revision) for d in recuperados]
+    ids = {d.id for d in recuperados if (d.id, d.revision) in leidos}
     if Etapa.clasificacion in activas:
-        faltan += [(Etapa.clasificacion, d) for d in sorted(leidos) if (Etapa.clasificacion, d) not in pedidos]
+        faltan += [(Etapa.clasificacion, d.id, d.revision) for d in recuperados if d.id in ids]
     if Etapa.validacion in activas:
-        requisitos, _ = contenedor.requisitos.listar(trabajo.ambito_id, owner_id=owner_id, limite=None)
+        requisitos, _ = contenedor.requisitos.listar(
+            trabajo.ambito_id, owner_id=owner_id, limite=None, solo_ultima=True
+        )
         faltan += [
-            (Etapa.validacion, x.requisito.id)
+            (Etapa.validacion, x.requisito.id, x.requisito.revision_extraccion)
             for x in requisitos
-            if x.requisito.documento_id in leidos
-            and x.requisito.estado_revision is None
-            and (Etapa.validacion, x.requisito.id) not in pedidos
+            if x.requisito.documento_id in ids and x.requisito.estado_revision is None
         ]
-    return faltan
+    return [f for f in faltan if f not in pedidos]
 
 
 def cerrar(
@@ -223,18 +230,18 @@ def cerrar(
     está publicada (EBI-141): deja el evento `secopilot.escritura_descartada`.
     """
     assert trabajo.token_reclamo is not None  # noqa: S101 - un trabajo reclamado siempre lo trae
-    unidades: list[tuple[Etapa, UUID]] = []
+    unidades: list[tuple[Etapa, UUID, int | None]] = []  # la revisión `None` es la del trabajo
     if estado is EstadoTrabajo.hecho and not isinstance(resultado, EtapaOmitida):
         if isinstance(resultado, ResultadoExpansion):  # el ZIP no encadena: se lee cada uno de sus archivos
-            unidades = [(Etapa.lectura, hijo.documento.id) for hijo in resultado.hijos]
+            unidades = [(Etapa.lectura, hijo.documento.id, 1) for hijo in resultado.hijos]
             unidades += _lo_que_falta_a_los_recuperados(contenedor, trabajo, resultado.recuperados)
         else:
             siguiente = etapa_siguiente(trabajo.ambito, trabajo.etapa, contenedor.etapas.activas())
             siguiente = _sin_extraccion_de_no_vigentes(contenedor, trabajo, siguiente, resultado)
-            unidades = [(siguiente, trabajo.unidad_id)] if siguiente is not None else []
+            unidades = [(siguiente, trabajo.unidad_id, None)] if siguiente is not None else []
         if isinstance(resultado, ResultadoExtraccion) and Etapa.validacion in contenedor.etapas.activas():
-            unidades += [(Etapa.validacion, requisito.id) for requisito in resultado.requisitos]
-    siguientes = [_siguiente(contenedor, trabajo, etapa, unidad_id) for etapa, unidad_id in unidades]
+            unidades += [(Etapa.validacion, requisito.id, None) for requisito in resultado.requisitos]
+    siguientes = [_siguiente(contenedor, trabajo, *unidad) for unidad in unidades]
     if estado is EstadoTrabajo.fallido:
         siguientes = _tras_clasificacion_fallida(contenedor, trabajo)
     try:

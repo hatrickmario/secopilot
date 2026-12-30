@@ -753,6 +753,12 @@
             "description": "Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; `null` mientras no se han extraído los requisitos.",
             "title": "Requisitos Descartados"
           },
+          "revision": {
+            "default": 1,
+            "description": "Desde 1; sube cada vez que se reextrae el documento.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "rol": {
             "anyOf": [
               {
@@ -1082,6 +1088,12 @@
             ],
             "description": "Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; `null` mientras no se han extraído los requisitos.",
             "title": "Requisitos Descartados"
+          },
+          "revision": {
+            "default": 1,
+            "description": "Desde 1; sube cada vez que se reextrae el documento.",
+            "title": "Revision",
+            "type": "integer"
           },
           "rol": {
             "anyOf": [
@@ -2344,8 +2356,14 @@
           },
           "documento_vigente": {
             "default": true,
-            "description": "`false` si su documento está sustituido o retirado: la propuesta se conserva, pero no cuenta.",
+            "description": "`false` si su documento está sustituido o retirado, o si la propuesta no está en la última extracción: se conserva, pero no cuenta.",
             "title": "Documento Vigente",
+            "type": "boolean"
+          },
+          "en_ultima_extraccion": {
+            "default": true,
+            "description": "`false` si la última extracción de su documento ya no la propuso. Mientras dura una reextracción siguen las de la anterior.",
+            "title": "En Ultima Extraccion",
             "type": "boolean"
           },
           "estado_revision": {
@@ -4019,6 +4037,98 @@
           }
         },
         "summary": "Descargar el original de un documento",
+        "x-perfil": "administracion"
+      }
+    },
+    "/api/v1/licitaciones/{licitacion_id}/documentos/{documento_id}/reextraer": {
+      "post": {
+        "description": "Vuelve a leer el documento desde su original y repite su clasificación, extracción y validación.\n\nLas propuestas con la misma huella conservan su identificador y su decisión; las que ya no aparezcan se conservan\ncon `en_ultima_extraccion` en falso y no cuentan.",
+        "operationId": "reextraer_api_v1_licitaciones__licitacion_id__documentos__documento_id__reextraer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documento_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Documento Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe o el documento no es suyo (`documento-no-encontrado`)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "`licitacion-publicada`, `documento-retirado`, `documento-no-reextraible` (un ZIP) o `documento-en-proceso` (tiene la lectura, la clasificación o la extracción sin terminar)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Reextraer los requisitos de un documento",
         "x-perfil": "administracion"
       }
     },

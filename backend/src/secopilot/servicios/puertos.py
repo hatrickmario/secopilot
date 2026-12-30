@@ -122,6 +122,14 @@ class AlmacenTrabajos(Protocol):
         """
         ...
 
+    def reextraer(self, nuevo: NuevoTrabajo) -> int:
+        """Sube la revisión del documento `nuevo.unidad_id` y encola `nuevo`, su `lectura`, con ella; da la revisión.
+
+        Todo en una operación, que también anota el cambio en el borrador. `LicitacionPublicada`, `DocumentoRetirado` o
+        `DocumentoEnProceso` (tiene un trabajo de documento sin terminar), sin tocar nada.
+        """
+        ...
+
     def borradores(self) -> list[tuple[UUID, OwnerId]]:
         """Cada licitación en borrador con su propietario, de todos: solo para la reconciliación."""
         ...
@@ -129,7 +137,8 @@ class AlmacenTrabajos(Protocol):
     def documentos_sin_trabajo(self) -> list[DocumentoSinTrabajo]:
         """Los documentos sin retirar, de todos, que no tienen trabajo: solo para la reconciliación.
 
-        En una licitación, que debe ser un borrador, se miran los trabajos de su versión vigente.
+        En una licitación, que debe ser un borrador, se miran los trabajos de su versión vigente y de la revisión actual
+        del documento.
         """
         ...
 
@@ -532,10 +541,12 @@ class RepositorioRequisitos(Protocol):
         limite: int | None,
         desplazamiento: int = 0,
         excluidos: Collection[UUID] = (),
+        solo_ultima: bool = False,
     ) -> tuple[list[RequisitoConDocumento], int]:
         """Los de la licitación (de ese documento o en esos estados, si se pide) por documento y orden, y el total sin paginar.
 
-        `excluidos` son documentos cuyos requisitos no se devuelven ni se cuentan.
+        `excluidos` son documentos cuyos requisitos no se devuelven ni se cuentan. Con `solo_ultima`, tampoco los que la
+        última extracción de su documento ya no propuso (`en_ultima_extraccion`).
 
         Cada uno trae el nombre de su documento. Elementos y total salen de la misma lectura: un requisito sin documento
         no está en ninguno de los dos.
@@ -545,7 +556,7 @@ class RepositorioRequisitos(Protocol):
     def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None: ...
 
     def pendientes(self, ambito_id: UUID, *, owner_id: OwnerId) -> list[Requisito]:
-        """Los requisitos sin decisión que la validación no dio por buenos o todavía no vio."""
+        """De la última extracción, los requisitos sin decisión que la validación no dio por buenos o no ha visto."""
         ...
 
     def decidir(self, decisiones: Sequence[Decision], *, owner_id: OwnerId) -> None:

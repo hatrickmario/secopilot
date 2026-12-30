@@ -106,6 +106,7 @@ def _con_requisitos(contenedor: Contenedor, postulacion: Postulacion, owner_id: 
         estados=ESTADOS_ACTIVOS,
         limite=None,
         excluidos=no_vigentes,
+        solo_ultima=True,
     )
     evidencias: dict[UUID, list[UUID]] = {}
     for vinculo in contenedor.postulaciones.vinculos(postulacion.id, owner_id=owner_id):
