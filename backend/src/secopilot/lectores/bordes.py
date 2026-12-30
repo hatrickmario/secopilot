@@ -19,6 +19,9 @@ from typing import Any
 from pdfminer.pdftypes import resolve1
 from pdfminer.psparser import literal_name
 
+from secopilot.lectores.comun import Caja as CajaDeCelda
+from secopilot.lectores.huecos import huecos_con_texto
+
 LADO_ANCHO_BLANCO_PT = 2.0
 LADO_ANCHO_COLOR_PT = 5.0
 HOLGURA_PT = 1.0
@@ -114,12 +117,14 @@ def _centro_en(caracter: dict[str, Any], caja: Caja) -> bool:
 
 
 def _tiene_columnas(tabla: Any, caracteres: list[dict[str, Any]]) -> bool:
-    """Si alguna fila tiene texto en más de una celda; sin ella es un marco o un recuadro."""
+    """Si alguna fila tiene texto en más de una celda, contando sus huecos; sin ella es un marco o un recuadro."""
+    huecos = huecos_con_texto([CajaDeCelda(*c) for c in tabla.cells], caracteres)
     for fila in tabla.rows:
         celdas = [c for c in fila.cells if c is not None]
         arriba, abajo = min(c[1] for c in celdas), max(c[3] for c in celdas)
         de_la_fila = [c for c in caracteres if arriba <= (c["top"] + c["bottom"]) / 2 <= abajo]
-        if sum(any(_centro_en(c, celda) for c in de_la_fila) for celda in celdas) > 1:
+        con_texto = sum(any(_centro_en(c, celda) for c in de_la_fila) for celda in celdas)
+        if con_texto + sum(h.arriba == arriba for h in huecos) > 1:
             return True
     return False
 

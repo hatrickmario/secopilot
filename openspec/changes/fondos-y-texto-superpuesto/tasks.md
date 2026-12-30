@@ -65,7 +65,21 @@ Sin cambios en `## Public interface`. Precisiones y diferencias con `design.md` 
 - **Prueba unitaria de `leer-pdf`:** `test_en_una_pagina_girada_cada_etiqueta_sigue_junto_a_su_valor` usaba una tabla con
   texto en una sola celda, que ahora es un recuadro; lleva texto en las dos.
 
+Añadido tras la evaluación local, que encontró texto perdido en seis páginas del pliego (defecto que ya tenía master y
+que los bordes de los fondos tapaban):
+
+- **Huecos de la rejilla** (`lectores.huecos`): el texto que cae en una columna y una fila sin celda completa la tabla
+  como una celda más, con los límites de ambas. Dos huecos vecinos se unen si el texto pasa de uno a otro.
+- **Nada se pierde:** lo que queda dentro del `bbox` de una tabla y no está en ninguna celda sale como bloque `texto`.
+- **Celdas irregulares:** una celda que empieza donde otra se extiende ya no queda en blanco por ser una repetición.
+
 Límites conocidos (entre paréntesis, cómo lo leía master):
+
+- Si ninguna línea separa las filas de la franja que viene de la página anterior, salen en una sola fila (master perdía
+  su texto).
+- En una tabla en L, el texto que queda al lado, dentro de su `bbox`, sale como celdas de la tabla (master lo perdía).
+- En un hueco, dos columnas cuyos textos distan menos de media letra se toman por una (master perdía el texto).
+- Una palabra que cruza el borde de la tabla puede salir partida o repetida (master la perdía o la repetía).
 
 - Dos filas seguidas del mismo color, sin línea entre ellas, dentro de un marco, se funden: se toman por fondo de renglón
   (master las separaba).
