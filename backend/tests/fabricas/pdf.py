@@ -220,10 +220,10 @@ MENCION_NO_EXIGIDA = "La entidad podrá solicitar al adjudicatario una póliza d
 CARACTERES_POR_LINEA = 80  # a 12 puntos, una línea así cabe entre los márgenes
 
 
-def pliego_sint_s1() -> bytes:
+def pliego_sint_s1(*, asunto: str | None = None) -> bytes:
     """`SINT-pliego.pdf`: tres páginas con los dos requisitos de S1-11b y el sembrado de S1-07 (`extraer-requisitos`).
 
-    Cambiar su texto invalida las grabaciones de la extracción (ADR-008 §3.11).
+    Cambiar su texto invalida las grabaciones de la extracción (ADR-008 §3.11). `asunto` va en los metadatos.
     """
     paginas = (
         (REQUISITO_EXISTENCIA_S1_11, PARRAFO_SIN_OBLIGACIONES),
@@ -233,6 +233,8 @@ def pliego_sint_s1() -> bytes:
     salida = BytesIO()
     lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0)
     lienzo.setTitle(f"{PREFIJO}pliego")
+    if asunto is not None:
+        lienzo.setSubject(asunto)
     for parrafos in paginas:
         lienzo.setFont("Helvetica", 12)
         alto = LETTER[1] - 72
@@ -244,6 +246,11 @@ def pliego_sint_s1() -> bytes:
         lienzo.showPage()
     lienzo.save()
     return salida.getvalue()
+
+
+def pliego_sint_variante(sufijo: str) -> bytes:
+    """El texto de `pliego_sint_s1()` en las mismas páginas, con `sufijo` en los metadatos: otra huella, mismo texto."""
+    return pliego_sint_s1(asunto=f"{PREFIJO}{sufijo}")
 
 
 OBJETO_SOCIAL_SINT_A = "Desarrollo, mantenimiento y soporte de software y consultoría en tecnologías de la información"

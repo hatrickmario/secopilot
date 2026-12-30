@@ -47,6 +47,16 @@ class EstadoTrabajo(StrEnum):
     fallido = "fallido"
 
 
+@dataclass(frozen=True)
+class DocumentoSinTrabajo:
+    """Un documento no retirado que no tiene ningún trabajo en la versión vigente de su ámbito (reconciliación)."""
+
+    tipo_propietario: "TipoPropietario"
+    owner_id: UUID
+    ambito_id: UUID  # la licitación o, en el repositorio, la empresa
+    documento_id: UUID
+
+
 class TipoPropietario(StrEnum):
     """Quién es dueño de un trabajo."""
 
@@ -209,8 +219,14 @@ def estado_documento(trabajos: Iterable[Trabajo], *, rol_fijado: bool = False) -
 
 def causa_fallo_documento(trabajos: Iterable[Trabajo], *, rol_fijado: bool = False) -> str | None:
     """La causa del trabajo fallido que decide el estado del documento (`estado_documento`), o `None` si no falló."""
+    fallido = trabajo_fallido_documento(trabajos, rol_fijado=rol_fijado)
+    return fallido.causa_fallo if fallido is not None else None
+
+
+def trabajo_fallido_documento(trabajos: Iterable[Trabajo], *, rol_fijado: bool = False) -> Trabajo | None:
+    """El trabajo `fallido` de la etapa más temprana entre los que deciden el estado del documento, o `None`."""
     fallidos = [t for t in _de_documento(trabajos, rol_fijado) if t.estado is EstadoTrabajo.fallido]
-    return min(fallidos, key=lambda t: ETAPAS_DE_DOCUMENTO.index(t.etapa)).causa_fallo if fallidos else None
+    return min(fallidos, key=lambda t: ETAPAS_DE_DOCUMENTO.index(t.etapa), default=None)
 
 
 CAUSA_INDEXACION_PREFIJO = "indexacion:"

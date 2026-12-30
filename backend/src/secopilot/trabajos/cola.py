@@ -1,17 +1,19 @@
 """Cola de trabajos sobre la tabla `trabajos` (ADR-008 §3.7).
 
-Solo `reclamar` y `reencolar_vencidos` operan sobre todos los propietarios (§3.4): van marcadas con `@acceso_global`.
+Solo `reclamar`, `reencolar_vencidos` y `reconciliar_documentos_sin_trabajo` operan sobre todos los propietarios (§3.4):
+van marcadas con `@acceso_global`.
 """
 
-from collections.abc import Callable, Collection
+import logging
+from collections.abc import Callable, Collection, Sequence
 from typing import TypeVar
 from uuid import UUID
 
 from opentelemetry.context import Context
 
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.documentos import ResultadoClasificacion
-from secopilot.dominio.requisitos import ExtraccionOmitida, ResultadoExtraccion
+from secopilot.dominio.documentos import Documento, ResultadoClasificacion
+from secopilot.dominio.requisitos import EtapaOmitida, ExtraccionOmitida, ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
     Ambito,
@@ -27,7 +29,10 @@ from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.ejecuciones import abrir_ejecucion
 from secopilot.servicios.precedencia import encolar_pendientes, es_vigente
+from secopilot.servicios.reconciliacion import encolar_lectura_perdida
 from secopilot.servicios.zip import limpiar_expansion
+
+registro = logging.getLogger(__name__)
 
 F = TypeVar("F", bound=Callable[..., object])
 
@@ -99,6 +104,29 @@ def reencolar_vencidos(contenedor: Contenedor) -> int:
     return vencidos
 
 
+@acceso_global
+def reconciliar_documentos_sin_trabajo(contenedor: Contenedor) -> int:
+    """Encola lo que un fallo dejó sin pedir y devuelve cuántos trabajos encoló.
+
+    La `lectura` de cada documento sin retirar, de una licitación en borrador o de un repositorio, que no tiene ningún
+    trabajo (S2-plan §4.1: fallaron a la vez el encolado y la compensación) y la `extraccion` de los vigentes y
+    clasificados que no la tienen (§4.11). Un fallo en uno se registra y no detiene a los demás.
+    """
+    encolados = 0
+    versiones: dict[OwnerId, int] = {}
+    for documento in contenedor.trabajos.documentos_sin_trabajo():
+        try:
+            encolados += encolar_lectura_perdida(contenedor, documento, versiones)
+        except Exception:
+            registro.exception("no se pudo reconciliar el documento %s", documento.documento_id)
+    for licitacion_id, owner_id in contenedor.trabajos.borradores():
+        try:
+            encolados += encolar_pendientes(contenedor, licitacion_id, owner_id=owner_id)
+        except Exception:
+            registro.exception("no se pudo reconciliar la licitación %s", licitacion_id)
+    return encolados
+
+
 def _siguiente(contenedor: Contenedor, trabajo: Trabajo, etapa: Etapa, unidad_id: UUID) -> NuevoTrabajo:
     return NuevoTrabajo(
         tipo_propietario=trabajo.tipo_propietario,
@@ -136,6 +164,38 @@ def _sin_extraccion_de_no_vigentes(
     return siguiente if vigente else None
 
 
+def _lo_que_falta_a_los_recuperados(
+    contenedor: Contenedor, trabajo: Trabajo, recuperados: Sequence[Documento]
+) -> list[tuple[Etapa, UUID]]:
+    """Lo que se omitió mientras el ZIP anterior de esos hijos estuvo retirado; la `extraccion` se pide aparte.
+
+    La `lectura` de los que no la tienen y, de los leídos, la `clasificacion` y las `validacion` que faltan.
+    """
+    if not recuperados:
+        return []
+    owner_id = OwnerId(trabajo.owner_id)
+    trabajos = contenedor.trabajos.listar_ambito(
+        Ambito.licitacion, trabajo.ambito_id, tipo_propietario=trabajo.tipo_propietario, owner_id=owner_id
+    )
+    pedidos = {(t.etapa, t.unidad_id) for t in trabajos}
+    ids = {d.id for d in recuperados}
+    leidos = {t.unidad_id for t in trabajos if (t.etapa, t.estado) == (Etapa.lectura, EstadoTrabajo.hecho)} & ids
+    activas = contenedor.etapas.activas()
+    faltan = [(Etapa.lectura, d.id) for d in recuperados if (Etapa.lectura, d.id) not in pedidos]
+    if Etapa.clasificacion in activas:
+        faltan += [(Etapa.clasificacion, d) for d in sorted(leidos) if (Etapa.clasificacion, d) not in pedidos]
+    if Etapa.validacion in activas:
+        requisitos, _ = contenedor.requisitos.listar(trabajo.ambito_id, owner_id=owner_id, limite=None)
+        faltan += [
+            (Etapa.validacion, x.requisito.id)
+            for x in requisitos
+            if x.requisito.documento_id in leidos
+            and x.requisito.estado_revision is None
+            and (Etapa.validacion, x.requisito.id) not in pedidos
+        ]
+    return faltan
+
+
 def cerrar(
     contenedor: Contenedor,
     trabajo: Trabajo,
@@ -151,8 +211,10 @@ def cerrar(
     Si la `clasificacion` falla, se propone además la `extraccion`: el almacén la encola solo si el usuario ya fijó el
     rol del documento.
 
+    Una etapa omitida (su documento no está vigente o se retiró) borra el trabajo y no encadena nada.
+
     La `extraccion` solo se encola para un documento vigente. Tras cerrar la lectura o la clasificación de uno, se
-    encola además la de los que hayan quedado vigentes (`encolar_pendientes`). Una extracción omitida se borra.
+    encola además la de los que hayan quedado vigentes (`encolar_pendientes`).
 
     Tras `extraccion` la unidad cambia: se encola una `validacion` por requisito extraído.
 
@@ -162,9 +224,10 @@ def cerrar(
     """
     assert trabajo.token_reclamo is not None  # noqa: S101 - un trabajo reclamado siempre lo trae
     unidades: list[tuple[Etapa, UUID]] = []
-    if estado is EstadoTrabajo.hecho:
+    if estado is EstadoTrabajo.hecho and not isinstance(resultado, EtapaOmitida):
         if isinstance(resultado, ResultadoExpansion):  # el ZIP no encadena: se lee cada uno de sus archivos
             unidades = [(Etapa.lectura, hijo.documento.id) for hijo in resultado.hijos]
+            unidades += _lo_que_falta_a_los_recuperados(contenedor, trabajo, resultado.recuperados)
         else:
             siguiente = etapa_siguiente(trabajo.ambito, trabajo.etapa, contenedor.etapas.activas())
             siguiente = _sin_extraccion_de_no_vigentes(contenedor, trabajo, siguiente, resultado)
@@ -182,9 +245,9 @@ def cerrar(
     if cierre is Cierre.descartado:
         _avisar_descarte(contenedor, trabajo)
     if cierre is Cierre.escrito and trabajo.ambito is Ambito.licitacion:
-        omitida = isinstance(resultado, ExtraccionOmitida) and estado is EstadoTrabajo.hecho
+        omitida = isinstance(resultado, EtapaOmitida) and estado is EstadoTrabajo.hecho
         if omitida:
-            _avisar_omision(contenedor, trabajo)
+            _avisar_omision(contenedor, trabajo, resultado)
         # También tras una omisión: el documento pudo recuperar la vigencia mientras el trabajo estaba en curso.
         terminado = estado is not EstadoTrabajo.pendiente
         if omitida or (terminado and trabajo.etapa in (Etapa.lectura, Etapa.clasificacion)):
@@ -208,5 +271,8 @@ def _avisar_descarte(contenedor: Contenedor, trabajo: Trabajo) -> None:
     _evento(contenedor, trabajo, "cierre descartado", "secopilot.escritura_descartada", "licitacion_publicada")
 
 
-def _avisar_omision(contenedor: Contenedor, trabajo: Trabajo) -> None:
-    _evento(contenedor, trabajo, "extraccion omitida", "secopilot.extraccion_omitida", "documento_no_vigente")
+def _avisar_omision(contenedor: Contenedor, trabajo: Trabajo, resultado: ResultadoEtapa | None) -> None:
+    if isinstance(resultado, ExtraccionOmitida):
+        _evento(contenedor, trabajo, "extraccion omitida", "secopilot.extraccion_omitida", "documento_no_vigente")
+    else:
+        _evento(contenedor, trabajo, "etapa omitida", "secopilot.etapa_omitida", "documento_retirado")

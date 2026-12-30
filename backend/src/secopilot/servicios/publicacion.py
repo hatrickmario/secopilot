@@ -5,8 +5,13 @@ from uuid import UUID
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.documentos import TipoContenido
 from secopilot.dominio.licitaciones import Licitacion
-from secopilot.dominio.publicacion import CondicionPublicacion, ResultadoPublicar, condiciones_incumplidas
-from secopilot.dominio.trabajos import Ambito, Etapa, TipoPropietario
+from secopilot.dominio.publicacion import (
+    CondicionPublicacion,
+    ResultadoPublicar,
+    clasificaciones_sin_terminar,
+    condiciones_incumplidas,
+)
+from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.licitaciones import LicitacionPublicada, exigir_borrador
 from secopilot.servicios.precedencia import documentos_no_vigentes, lista_para_extraer
@@ -30,7 +35,6 @@ def publicar_licitacion(contenedor: Contenedor, licitacion_id: UUID, *, owner_id
     # Nada de un documento que no está vigente cuenta: ni él, ni sus trabajos, ni sus requisitos.
     no_vigentes = documentos_no_vigentes(contenedor, licitacion_id, owner_id=owner_id)
     requisitos, _ = contenedor.requisitos.listar(licitacion_id, owner_id=owner_id, limite=None)
-    excluidos = no_vigentes | {x.requisito.id for x in requisitos if x.requisito.documento_id in no_vigentes}
     trabajos = contenedor.trabajos.listar_version(
         Ambito.licitacion,
         licitacion_id,
@@ -38,6 +42,28 @@ def publicar_licitacion(contenedor: Contenedor, licitacion_id: UUID, *, owner_id
         tipo_propietario=TipoPropietario.administracion,
     )
     pendientes = contenedor.requisitos.pendientes(licitacion_id, owner_id=owner_id)
+    # Un reemplazo hereda del sistema el rol y la versión, que son provisionales hasta que se clasifica: aunque lo
+    # heredado lo dé por sustituido, se espera su clasificación y, si falla, sigue sin clasificar.
+    esperan: set[UUID] = set()
+    if Etapa.clasificacion in contenedor.etapas.activas():
+        heredados = {
+            d.id
+            for d in documentos
+            if d.reemplaza_a is not None
+            and d.tipo_contenido is not TipoContenido.zip
+            and d.retirado_en is None
+            and (d.clasificacion.rol_usuario, d.clasificacion.vigencia_usuario) == (None, None)
+        }
+        todos = contenedor.trabajos.listar_ambito(
+            Ambito.licitacion, licitacion_id, tipo_propietario=TipoPropietario.administracion, owner_id=owner_id
+        )
+        esperan = clasificaciones_sin_terminar(heredados, todos)
+        no_vigentes -= {
+            t.unidad_id
+            for t in trabajos
+            if t.unidad_id in heredados and (t.etapa, t.estado) == (Etapa.clasificacion, EstadoTrabajo.fallido)
+        }
+    excluidos = no_vigentes | {x.requisito.id for x in requisitos if x.requisito.documento_id in no_vigentes}
     # La extracción se pide en otra transacción que la que deja vigente al documento: si no llegó, sigue en proceso.
     listos: list[UUID] = []
     if Etapa.extraccion in contenedor.etapas.activas():
@@ -52,9 +78,10 @@ def publicar_licitacion(contenedor: Contenedor, licitacion_id: UUID, *, owner_id
         [d.id for d in documentos if d.tipo_contenido is not TipoContenido.zip and d.id not in no_vigentes],
         [t for t in trabajos if t.unidad_id not in excluidos],
         hay_pendientes=any(r.documento_id not in no_vigentes for r in pendientes),
-        contenedores=[d.id for d in documentos if d.tipo_contenido is TipoContenido.zip],
+        contenedores=[d.id for d in documentos if d.tipo_contenido is TipoContenido.zip and d.id not in no_vigentes],
         con_rol_fijado=[d.id for d in documentos if d.clasificacion.rol_usuario is not None],
         listos_para_extraer=listos,
+        esperan_clasificacion=bool(esperan),
     )
     if incumplidas:
         raise PublicacionNoPermitida(incumplidas)

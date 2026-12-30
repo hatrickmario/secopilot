@@ -51,7 +51,7 @@ def _a_precedencia(documento: Documento) -> DocumentoPrecedencia:
         rol=efectivo(clasificacion.rol_sistema, clasificacion.rol_usuario),
         version=efectivo(clasificacion.version_sistema, clasificacion.version_usuario),
         vigencia_usuario=clasificacion.vigencia_usuario,
-        retirado=False,  # retirar documentos llega en S2-08
+        retirado=documento.retirado_en is not None,
     )
 
 
@@ -81,8 +81,19 @@ def vigencias_del_sistema(documentos: Sequence[Documento]) -> dict[UUID, Vigenci
 
 
 def documentos_no_vigentes(contenedor: "Contenedor", licitacion_id: UUID, *, owner_id: OwnerId) -> set[UUID]:
+    """Los que no cuentan: los de vigencia distinta de `vigente` y los ZIP retirados."""
     calculadas = vigencias(contenedor, licitacion_id, owner_id=owner_id)
-    return {documento_id for documento_id, v in calculadas.items() if v is not Vigencia.vigente}
+    zips_retirados = {
+        d.id
+        for d in contenedor.documentos.listar(licitacion_id, owner_id=owner_id)
+        if d.tipo_contenido is TipoContenido.zip and d.retirado_en is not None
+    }
+    return zips_retirados | {documento_id for documento_id, v in calculadas.items() if v is not Vigencia.vigente}
+
+
+def esta_retirado(contenedor: "Contenedor", licitacion_id: UUID, documento_id: UUID, *, owner_id: OwnerId) -> bool:
+    documento = contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=owner_id)
+    return documento is not None and documento.retirado_en is not None
 
 
 def es_vigente(

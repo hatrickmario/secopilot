@@ -8,6 +8,7 @@ import os
 import signal
 import threading
 from collections.abc import Callable, Mapping
+from time import monotonic
 from uuid import UUID
 
 from opentelemetry import trace
@@ -36,6 +37,8 @@ from secopilot.trabajos.trazas import crear_proveedor_de_trazas
 registro = logging.getLogger(__name__)
 
 ESPERA_SIN_TRABAJO_S = 1.0
+# Cada cuánto se reconcilian los documentos sin trabajo. No es un umbral de `prompts/`: no cambia lo que se extrae.
+INTERVALO_RECONCILIACION_S = 60.0
 
 
 class EnCurso:
@@ -182,14 +185,27 @@ def _bucle_trabajo(contenedor: Contenedor, parar: threading.Event, en_curso: EnC
             parar.wait(ESPERA_SIN_TRABAJO_S)
 
 
+def _reconciliar(contenedor: Contenedor) -> None:
+    try:
+        cola.reconciliar_documentos_sin_trabajo(contenedor)
+    except Exception:
+        registro.exception("error al reconciliar; se reintenta")
+
+
 def _bucle_latido(contenedor: Contenedor, parar: threading.Event, en_curso: EnCurso) -> None:
+    """Late y reencola los vencidos; además reconcilia al arrancar y cada `INTERVALO_RECONCILIACION_S`."""
     intervalo = contenedor.umbrales.latido_intervalo_s
+    _reconciliar(contenedor)
+    reconciliado = monotonic()
     while not parar.wait(intervalo):
         try:
             contenedor.trabajos.latir(en_curso.tokens())
             cola.reencolar_vencidos(contenedor)
         except Exception:
             registro.exception("error en el latido; se reintenta")
+        if monotonic() - reconciliado >= INTERVALO_RECONCILIACION_S:
+            _reconciliar(contenedor)
+            reconciliado = monotonic()
 
 
 def ejecutar(contenedor: Contenedor, parar: threading.Event) -> None:

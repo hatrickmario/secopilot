@@ -37,11 +37,11 @@ def cargar(
     tras su lectura, comparten esa versión. Dos cargas simultáneas que calculen la misma versión comparten ejecución
     (la apertura es idempotente); es un reparto de trabajos entre ejecuciones, no una pérdida de datos.
     """
-    destino = DestinoRepositorio(_version_de_la_carga(contenedor, owner_id), admite_zip)
+    destino = DestinoRepositorio(version_de_la_carga(contenedor, owner_id), admite_zip)
     return subir(contenedor, destino, archivos, owner_id=owner_id)
 
 
-def _version_de_la_carga(contenedor: Contenedor, owner_id: OwnerId) -> int:
+def version_de_la_carga(contenedor: Contenedor, owner_id: OwnerId) -> int:
     ultima = contenedor.ejecuciones.ultima(
         Ambito.repositorio, owner_id, tipo_propietario=TipoPropietario.empresa, owner_id=owner_id
     )

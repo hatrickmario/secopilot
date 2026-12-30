@@ -20,6 +20,7 @@ from secopilot.dominio.documentos import (
     clave_objeto_empresa,
 )
 from secopilot.dominio.precedencia import codigos_en_texto
+from secopilot.dominio.requisitos import EtapaOmitida
 from secopilot.dominio.trabajos import Ambito, Trabajo
 from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.lectores.comun import BloqueLeido, Lectura, LecturaFallida, Unidad
@@ -29,7 +30,7 @@ from secopilot.lectores.pdf import leer_pdf
 from secopilot.lectores.xlsx import leer_xlsx
 from secopilot.servicios.etapas import EtapaFallida
 from secopilot.servicios.ocr import leer_paginas_sin_texto
-from secopilot.servicios.precedencia import cargar_reglas
+from secopilot.servicios.precedencia import cargar_reglas, esta_retirado
 from secopilot.servicios.zip import expandir_documento
 
 if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría un ciclo
@@ -137,12 +138,17 @@ def _calidad(unidad: Unidad, con_ocr: bool) -> float | None:
     return 0.0 if calidad is None and unidad.requiere_ocr and con_ocr else calidad
 
 
-def etapa_lectura(contexto: Any, trabajo: Trabajo) -> ResultadoLectura | ResultadoExpansion:
+def etapa_lectura(contexto: Any, trabajo: Trabajo) -> ResultadoLectura | ResultadoExpansion | EtapaOmitida:
     """La función de la etapa `lectura` que registra el `Contenedor`: `contexto.contenedor` es el de la ejecución.
 
-    Un documento ZIP no se lee: se expande (`servicios.zip`).
+    Un documento ZIP no se lee: se expande (`servicios.zip`). Uno retirado no se lee ni se expande.
     """
     contenedor = contexto.contenedor
+    propietario = OwnerId(trabajo.owner_id)
+    if trabajo.ambito is Ambito.licitacion and esta_retirado(
+        contenedor, trabajo.ambito_id, trabajo.unidad_id, owner_id=propietario
+    ):
+        return EtapaOmitida(trabajo.tipo_propietario, propietario, trabajo.ambito_id, trabajo.unidad_id)
     documento, original = _documento_y_original(contenedor, trabajo)
     if documento.tipo_contenido is TipoContenido.zip:
         return expandir_documento(contenedor, trabajo, documento, original)
