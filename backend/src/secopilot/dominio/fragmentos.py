@@ -110,7 +110,7 @@ def _partir(linea: str) -> list[str]:
 
 
 def _es_de_tabla(bloque: Bloque) -> bool:
-    return bloque.tipo is TipoBloque.encabezado and bloque.localizador.endswith(", encabezado")
+    return bloque.tipo is TipoBloque.encabezado and bloque.localizador.endswith((", encabezado", ", título"))
 
 
 def _hijos_de_pagina(bloques: Iterable[Bloque]) -> list[str]:

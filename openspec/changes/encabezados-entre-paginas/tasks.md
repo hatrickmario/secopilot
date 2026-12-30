@@ -1,12 +1,12 @@
 ## 1. Tareas
 
-- [ ] 1.1 Antes del rojo: contrastar este `design.md` con el diagnóstico de EBI-159 (páginas 4 y 25 a 30). Si no encaja, se
+- [x] 1.1 Antes del rojo: contrastar este `design.md` con el diagnóstico de EBI-159 (páginas 4 y 25 a 30). Si no encaja, se
   para y se corrige el design
-- [ ] 1.2 `lectores/pdf.py`: continuación por posición de columnas y sin texto en medio
-- [ ] 1.3 Encabezado solo al final de una página y filas cortadas
-- [ ] 1.4 `lectores/tablas.py`: título aparte, en PDF y en el HTML del OCR
-- [ ] 1.5 Rótulo por la celda que cada valor tiene encima
-- [ ] 1.6 Fábrica `tabla_entre_paginas_sint`; regenerar `backend/openapi.json` si cambia la descripción del localizador
+- [x] 1.2 `lectores/pdf.py`: continuación por posición de columnas y sin texto en medio
+- [x] 1.3 Encabezado solo al final de una página y filas cortadas
+- [x] 1.4 `lectores/tablas.py`: título aparte, en PDF y en el HTML del OCR
+- [x] 1.5 Rótulo por la celda que cada valor tiene encima
+- [x] 1.6 Fábrica `tabla_entre_paginas_sint`; regenerar `backend/openapi.json` si cambia la descripción del localizador
 - [ ] 1.7 PR con `## Evaluación local`: `S1-06-extraccion` frente a la medición de EBI-159, y las páginas 4, 18, 19, 25 a 30 y 32
   revisadas a mano
 
@@ -43,4 +43,33 @@ OCR. Las pruebas de `normalizar-tablas` siguen en verde.
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+`## Public interface` se cumple como está escrito. Precisiones sobre lo que `design.md` (protegido) dejaba abierto:
+
+- **Título al final de página:** un título y una fila de rótulos al pie pasan a la página siguiente sin una tercera fila.
+  El título solo se aparta si la tabla continúa; si no, las dos filas quedan como antes.
+- **Columnas por desfase:** solo se unen las verticales a 6 pt o menos sin texto entre ellas. Por encima pueden quedar
+  celdas vacías.
+- **«Más ancho en común»:** el rótulo de la columna solo se cambia por el de la siguiente cuando la celda empieza dentro
+  de un rótulo y comparte con él menos de su mitad y menos de lo que pasa al siguiente. Aplicarlo a toda celda quitaba su
+  rótulo a celdas combinadas bajo un encabezado partido (respuesta 9).
+- **Continuación que repite título y rótulos:** emite su `título` y su `encabezado` también en esa página.
+- **Fila de rótulos sola:** además de lo que dice el design, todas sus celdas llevan la misma negrita (si no, es un
+  «campo: valor»), y no pasa si la tabla siguiente trae otro encabezado marcado.
+- **Tabla repetida:** solo cuenta como cabecera o pie si alguna fila tiene algo más que cifras.
+- **Fila cortada y filas solas:** la regla de «sin marca no es encabezado» vale también si la tabla anterior no tenía
+  encabezado.
+
+Límites conocidos (entre paréntesis, cómo lo leía EBI-159):
+
+- Una continuación cuyas filas son todas combinadas y no llevan alguna vertical de la anterior (una sola fila de total
+  en la segunda página) no hereda (la heredaba si coincidía el número de columnas).
+- Dos tablas sin encabezado marcado, en páginas seguidas, sin texto en medio y con las mismas columnas: la segunda se
+  toma por continuación y no reconoce su encabezado por los números (EBI-159 lo reconocía).
+- Un texto propio de la página entre las dos tablas, aunque sea un recuadro o una firma, impide heredar (EBI-159
+  heredaba).
+- Una tabla igual en dos páginas seguidas en la misma posición, salvo sus cifras, se toma por cabecera y no hereda
+  (EBI-159 heredaba).
+- Una fila de datos sola, sin números ni celdas vacías, al final de una página se toma por encabezado si la tabla
+  siguiente la continúa sin marca (EBI-159 la dejaba como fila). Es la regla «Encabezado al final» del design.
+- Una fila de rótulos con un año, un número o una celda vacía, o seguida de una página leída por OCR, no pasa (igual).
+- Si la segunda tabla tiene una vertical más (p. 27 a 28 del pliego), no hereda (EBI-159 tampoco, por el número).

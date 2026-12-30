@@ -133,7 +133,7 @@
             "type": "string"
           },
           "localizador": {
-            "description": "Dónde está: `p. 12`, `párrafo 12`, `tabla 2, fila 3`, `nota 4`, `Hoja1!B3`, `pregunta 3.2`, o el encabezado de su sección (`inicio` antes del primero). En una tabla de PDF, `p. 12, tabla 1, fila 3` (fila de datos, desde 1) y `p. 12, tabla 1, encabezado`; los documentos leídos antes conservan `p. 12`.",
+            "description": "Dónde está: `p. 12`, `párrafo 12`, `tabla 2, fila 3`, `nota 4`, `Hoja1!B3`, `pregunta 3.2`, o el encabezado de su sección (`inicio` antes del primero). En una tabla de PDF, `p. 12, tabla 1, fila 3` (fila de datos, desde 1), `p. 12, tabla 1, encabezado` y `p. 12, tabla 1, título` (el de la celda que abarca la tabla); los documentos leídos antes conservan `p. 12`.",
             "title": "Localizador",
             "type": "string"
           },
