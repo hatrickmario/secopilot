@@ -8,9 +8,22 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
+from secopilot.contrato.documentos import Bloque, Documento
 from secopilot.contrato.ejecuciones import Ejecucion
-from secopilot.harness.emparejamiento import Elemento, emparejar
+from secopilot.contrato.requisitos import Requisito
+from secopilot.harness.emparejamiento import Elemento, Par, emparejar
+from secopilot.harness.gold import GoldV1, nombre_canonico
 from secopilot.harness.metricas import coincidencia, exactitud, precision, razon, recall
+from secopilot.harness.precedencia import (
+    ORIGENES,
+    emparejar_por_documento,
+    metricas_celdas,
+    metricas_por_origen,
+    metricas_precedencia,
+    recuento,
+    resumen_celdas,
+    resumen_precedencia,
+)
 
 VALIDADOS = {"validado_automaticamente", "confirmado"}
 
@@ -82,8 +95,173 @@ def metricas_coincidencia(repeticiones: Sequence[Repeticion]) -> dict[str, Any] 
     return {"emparejadas": emparejadas, "coinciden": coinciden, "proporcion": razon(coinciden, emparejadas)}
 
 
+@dataclass(frozen=True)
+class Medicion:
+    """Las métricas de un proceso contra su gold y las parejas, para sumarlas en la partición."""
+
+    gold: dict[str, Any]
+    pares: list[Par]
+
+
+def medir(
+    gold: GoldV1,
+    documentos: Sequence[Documento],
+    propuestas: Sequence[Requisito],
+    estados: Mapping[str, str],
+    bloques: Mapping[str, Sequence[Bloque]],
+) -> Medicion:
+    """`propuestas` son todas las de la API; `bloques`, los de cada documento con celdas, por su nombre."""
+    anotados = [a for a in gold.requisitos if gold.mide(a.documento, a.pagina)]
+    cuentan = [
+        p for p in propuestas if p.documento_vigente and gold.mide(nombre_canonico(p.documento_nombre), p.pagina)
+    ]
+    resultado = emparejar_por_documento(cuentan, anotados)
+    if gold.muestreo_especificaciones:
+        # Las especificaciones se anotan por muestreo: una sin pareja no se sabe si sobra.
+        muestreadas = {e.id for e in resultado.sin_anotado if e.tipo == "especificacion_tecnica"}
+        cuentan = [p for p in cuentan if str(p.id) not in muestreadas]
+    sin_anotado = {e.id for e in resultado.sin_anotado}
+    validadas = [str(p.id) for p in cuentan if estados.get(str(p.id)) in VALIDADOS]
+    paginas_ocr = {nombre_canonico(d.nombre): set(d.paginas_requieren_ocr or ()) for d in documentos}
+    celdas = [c for c in gold.celdas if gold.mide(c.documento, c.pagina) and c.pagina in paginas_ocr[c.documento]]
+    metricas = {
+        **recuento(len(anotados), len(cuentan), len(resultado.pares)),
+        "exactitud_tipo": exactitud(resultado.pares, "tipo"),
+        "exactitud_categoria": exactitud(resultado.pares, "categoria"),
+        "validadas": len(validadas),
+        "pendientes": sum(estados.get(str(p.id)) == "pendiente_revision" for p in cuentan),
+        "validadas_sin_anotado": sum(i in sin_anotado for i in validadas),
+        "por_origen": metricas_por_origen(anotados, cuentan, paginas_ocr),
+        "precedencia": metricas_precedencia(anotados, documentos, propuestas),
+        "celdas": metricas_celdas(celdas, bloques),
+    }
+    return Medicion(metricas, resultado.pares)
+
+
+def _suma(filas: Sequence[Mapping[str, Any]], *claves: str) -> list[int]:
+    return [sum(f[clave] for f in filas) for clave in claves]
+
+
+def agregar(mediciones: Sequence[Medicion]) -> dict[str, Any]:
+    """Micropromedio de la partición: suma numeradores y denominadores de todos los procesos."""
+    golds = [m.gold for m in mediciones]
+    pares = [par for m in mediciones for par in m.pares]
+    claves = ("anotados", "propuestas", "emparejados")
+    validadas, pendientes, sin_anotado = _suma(golds, "validadas", "pendientes", "validadas_sin_anotado")
+    return {
+        **recuento(*_suma(golds, *claves)),
+        "exactitud_tipo": exactitud(pares, "tipo"),
+        "exactitud_categoria": exactitud(pares, "categoria"),
+        "validadas": validadas,
+        "pendientes": pendientes,
+        "validadas_sin_anotado": sin_anotado,
+        "por_origen": {o: recuento(*_suma([g["por_origen"][o] for g in golds], *claves)) for o in ORIGENES},
+        "precedencia": resumen_precedencia(
+            *_suma(
+                [g["precedencia"] for g in golds],
+                "numerador",
+                "denominador",
+                "con_propuesta_de_sustituido",
+                "propuestas_de_sustituido_sin_contar",
+            )
+        ),
+        "celdas": resumen_celdas(*_suma([g["celdas"] for g in golds], "correctas", "total", "tildes_distintas")),
+    }
+
+
+def metricas_coincidencia_por_documento(repeticiones: Sequence[Mapping[str, list[Elemento]]]) -> dict[str, Any] | None:
+    """Como `metricas_coincidencia`, con las propuestas de cada repetición separadas por nombre de documento."""
+    if len(repeticiones) < 2:
+        return None
+    emparejadas = coinciden = 0
+    for anterior, siguiente in pairwise(repeticiones):
+        for nombre, propuestas in anterior.items():
+            parcial = coincidencia(emparejar(propuestas, siguiente.get(nombre, [])).pares)
+            emparejadas += parcial.emparejadas
+            coinciden += parcial.coinciden
+    return {"emparejadas": emparejadas, "coinciden": coinciden, "proporcion": razon(coinciden, emparejadas)}
+
+
 def _porcentaje(valor: float | None) -> str:
     return "sin datos" if valor is None else f"{100 * valor:.1f} %"
+
+
+def _lineas_gold(gold: Mapping[str, Any]) -> list[str]:
+    return [
+        f"- Anotados: {gold['anotados']}; propuestas: {gold['propuestas']}; emparejados: {gold['emparejados']}",
+        f"- Precisión: {_porcentaje(gold['precision'])}; recall: {_porcentaje(gold['recall'])}",
+        f"- Exactitud de tipo: {_porcentaje(gold['exactitud_tipo'])}; "
+        f"de categoría: {_porcentaje(gold['exactitud_categoria'])}",
+        f"- Validadas: {gold['validadas']}; pendientes: {gold['pendientes']}; "
+        f"validadas sin anotado: {gold['validadas_sin_anotado']}",
+        "",
+    ]
+
+
+def _secciones_particion(gold: Mapping[str, Any]) -> list[str]:
+    """Precedencia, texto nativo u OCR y celdas."""
+    lineas = ["## Precedencia por documento de origen", ""]
+    p = gold["precedencia"]
+    if p["aplica"]:
+        lineas += [
+            f"- Con el valor vigente: {p['numerador']} de {p['denominador']} ({_porcentaje(p['proporcion'])})",
+            f"- Requisitos con propuesta del sustituido: {p['con_propuesta_de_sustituido']}; "
+            f"propuestas del sustituido sin contar: {p['propuestas_de_sustituido_sin_contar']}",
+            "",
+        ]
+    else:
+        lineas += ["No aplica: ningún anotado está en un definitivo con un proyecto de su mismo rol.", ""]
+    lineas += ["## Texto nativo y OCR", ""]
+    for origen, nombre in zip(ORIGENES, ("Texto nativo", "OCR"), strict=True):
+        o = gold["por_origen"][origen]
+        lineas.append(
+            f"- {nombre}: anotados {o['anotados']}; propuestas {o['propuestas']}; emparejados {o['emparejados']}; "
+            f"precisión {_porcentaje(o['precision'])}; recall {_porcentaje(o['recall'])}"
+        )
+    lineas += ["", "## Celdas de tabla leídas por OCR", ""]
+    c = gold["celdas"]
+    if c["medido"]:
+        lineas += [
+            f"- Correctas: {c['correctas']} de {c['total']} ({_porcentaje(c['proporcion'])}); "
+            f"solo con tildes distintas: {c['tildes_distintas']}",
+            "",
+        ]
+    else:
+        lineas += ["Celdas: no medido (el gold no trae celdas de páginas leídas por OCR).", ""]
+    return lineas
+
+
+def _seccion_ocr(repeticiones: Sequence[Mapping[str, Any]]) -> list[str]:
+    lineas = ["## Tiempos de OCR", ""]
+    for i, r in enumerate(repeticiones, start=1):
+        o = r["ocr"]
+        segundos = "sin datos" if o["segundos_por_pagina"] is None else f"{o['segundos_por_pagina']:.1f}"
+        paralelo = "sin datos" if o["paginas_en_paralelo"] is None else o["paginas_en_paralelo"]
+        lineas.append(
+            f"- Repetición {i}: páginas de OCR {o['paginas']}; segundos por página {segundos}; "
+            f"páginas en paralelo {paralelo}; documentos con fallo {r['documentos_con_fallo']}"
+        )
+    return [*lineas, ""]
+
+
+def markdown_conjunto(datos: Mapping[str, Any]) -> str:
+    """El informe legible de la partición."""
+    agregado = datos["agregado"]
+    lineas = [
+        f"# Informe del harness: partición {datos['conjunto']} ({datos['fecha']})",
+        "",
+        "## Procesos",
+        "",
+        *(f"- {p['proceso']}: {p['informe']}" for p in datos["procesos"]),
+        "",
+        "## Gold",
+        "",
+        "Suma de todos los procesos, primera repetición de cada uno.",
+        "",
+        *_lineas_gold(agregado),
+        *_secciones_particion(agregado),
+    ]
+    return "\n".join(lineas)
 
 
 def markdown(datos: Mapping[str, Any]) -> str:
@@ -128,17 +306,14 @@ def markdown(datos: Mapping[str, Any]) -> str:
     if gold is None:
         lineas += ["Sin métricas contra el gold: falta el gold (`--gold`).", ""]
     else:
-        lineas += [
-            f"Páginas {gold['tramo'][0]} a {gold['tramo'][1]}, primera repetición.",
-            "",
-            f"- Anotados: {gold['anotados']}; propuestas: {gold['propuestas']}; emparejados: {gold['emparejados']}",
-            f"- Precisión: {_porcentaje(gold['precision'])}; recall: {_porcentaje(gold['recall'])}",
-            f"- Exactitud de tipo: {_porcentaje(gold['exactitud_tipo'])}; "
-            f"de categoría: {_porcentaje(gold['exactitud_categoria'])}",
-            f"- Validadas: {gold['validadas']}; pendientes: {gold['pendientes']}; "
-            f"validadas sin anotado: {gold['validadas_sin_anotado']}",
-            "",
-        ]
+        medido = (
+            f"Páginas {gold['tramo'][0]} a {gold['tramo'][1]}"
+            if "tramo" in gold
+            else f"Documentos y tramos anotados ({datos['documentos']} archivos subidos)"
+        )
+        lineas += [f"{medido}, primera repetición.", "", *_lineas_gold(gold)]
+        if "por_origen" in gold:
+            lineas += [*_secciones_particion(gold), *_seccion_ocr(datos["repeticiones"])]
     lineas += ["## Coincidencia entre ejecuciones", ""]
     c = datos["coincidencia"]
     if c is None and datos["entorno_compartido"]:

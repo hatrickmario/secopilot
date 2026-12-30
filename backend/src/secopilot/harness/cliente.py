@@ -1,12 +1,13 @@
 """Cliente HTTP del harness sobre `secopilot.contrato` (EBI-114). Solo habla con la API; no conoce sus servicios."""
 
 import hashlib
+import mimetypes
 from typing import Any
 from uuid import UUID
 
 import httpx
 
-from secopilot.contrato.documentos import Documento, ListaBloques, ListaDocumentos, ResultadoSubida
+from secopilot.contrato.documentos import Bloque, Documento, ListaBloques, ListaDocumentos, ResultadoSubida
 from secopilot.contrato.ejecuciones import Ejecucion
 from secopilot.contrato.licitaciones import FichasProceso, Licitacion
 from secopilot.contrato.requisitos import ListaRequisitos, Requisito
@@ -71,12 +72,13 @@ class ClienteApi:
         return ListaDocumentos.model_validate(respuesta.json()).elementos
 
     def adjuntar(self, licitacion_id: UUID, nombre: str, contenido: bytes) -> Documento:
-        """Adjunta el PDF. Si la licitación ya lo tenía (huella igual), usa ese documento: el flujo es idempotente."""
+        """Adjunta el archivo, con el tipo MIME que dice su nombre. Si la licitación ya lo tenía (huella igual), usa ese documento: el flujo es idempotente."""
+        tipo = mimetypes.guess_type(nombre)[0] or "application/octet-stream"
         subida = self._http.post(
             f"{RUTA}/licitaciones/{licitacion_id}/documentos",
-            files=[("archivos", (nombre, contenido, "application/pdf"))],
+            files=[("archivos", (nombre, contenido, tipo))],
         )
-        _exigir(subida, (201,), "adjuntar el pliego")
+        _exigir(subida, (201,), "adjuntar el archivo")
         resultado = ResultadoSubida.model_validate(subida.json())
         if resultado.guardados:
             return resultado.guardados[0]
@@ -94,18 +96,21 @@ class ClienteApi:
         _exigir(respuesta, (200,), "consultar la ejecución")
         return Ejecucion.model_validate(respuesta.json())
 
-    def requisitos(self, licitacion_id: UUID, documento_id: UUID) -> list[Requisito]:
+    def requisitos(self, licitacion_id: UUID, documento_id: UUID | None = None) -> list[Requisito]:
+        """Los requisitos de un documento o, sin `documento_id`, de toda la licitación (también los que no cuentan)."""
         crudos = self._paginado(
             f"{RUTA}/licitaciones/{licitacion_id}/requisitos",
-            {"documento_id": str(documento_id)},
+            {} if documento_id is None else {"documento_id": str(documento_id)},
             "listar los requisitos",
         )
         return ListaRequisitos.model_validate({"elementos": crudos, "total": len(crudos)}).elementos
 
-    def orden_de_bloques(self, licitacion_id: UUID, documento_id: UUID) -> dict[UUID, int]:
-        """La posición en su página de cada bloque del documento, por `bloque_id`."""
+    def bloques(self, licitacion_id: UUID, documento_id: UUID) -> list[Bloque]:
         crudos = self._paginado(
             f"{RUTA}/licitaciones/{licitacion_id}/documentos/{documento_id}/bloques", {}, "listar los bloques"
         )
-        bloques = ListaBloques.model_validate({"elementos": crudos, "total": len(crudos)}).elementos
-        return {b.id: b.orden for b in bloques}
+        return ListaBloques.model_validate({"elementos": crudos, "total": len(crudos)}).elementos
+
+    def orden_de_bloques(self, licitacion_id: UUID, documento_id: UUID) -> dict[UUID, int]:
+        """La posición en su página de cada bloque del documento, por `bloque_id`."""
+        return {b.id: b.orden for b in self.bloques(licitacion_id, documento_id)}
