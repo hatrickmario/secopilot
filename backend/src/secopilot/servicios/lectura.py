@@ -91,7 +91,15 @@ def _leer_original(
         raise EtapaFallida(fallo.causa) from None
     tiempos, con_ocr = None, formato is Formato.pdf and contenedor.motor_ocr is not None
     if con_ocr:
-        lectura, tiempos = leer_paginas_sin_texto(contenedor, trabajo, documento.huella_sha256, original, lectura)
+        # Una relectura no se fía de la caché: se pide para corregir una mala lectura (EBI-156).
+        lectura, tiempos = leer_paginas_sin_texto(
+            contenedor,
+            trabajo,
+            documento.huella_sha256,
+            original,
+            lectura,
+            forzar=trabajo.revision_unidad > 1,
+        )
     bloques = tuple(
         Bloque(
             id=uuid4(),
@@ -122,6 +130,7 @@ def _leer_original(
         bloques=bloques,
         ocr=tiempos,
         codigos_aviso=_codigos_aviso(contenedor, trabajo, bloques),
+        revision=trabajo.revision_unidad,
     )
 
 

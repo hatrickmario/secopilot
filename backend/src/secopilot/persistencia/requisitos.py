@@ -63,13 +63,14 @@ class ExtraccionFila(Base):
     ambito_id: Mapped[UUID] = mapped_column(Uuid(native_uuid=True))
     requisitos_descartados: Mapped[int] = mapped_column(Integer)
     paginas_sin_extraer: Mapped[list[int]] = mapped_column(JSON, server_default="[]")
+    revision: Mapped[int] = mapped_column(Integer, server_default="1")  # la del documento en la última extracción
 
 
 class RequisitoFila(Base):
     """Fila de `requisitos`. `orden` es la posición en el documento; la huella es única por documento.
 
-    `bloque_id` no es clave foránea: repetir la lectura sustituye los bloques, y qué pasa entonces con los requisitos ya
-    revisados lo decide la reextracción (S2-08).
+    `bloque_id` no es clave foránea: repetir la lectura sustituye los bloques, y la propuesta que ya no aparece sigue
+    apuntando al que había (su `fragmento_citado` se conserva).
     """
 
     __tablename__ = "requisitos"
@@ -96,6 +97,7 @@ class RequisitoFila(Base):
     motivo_revision: Mapped[str | None] = mapped_column(TEXTO_LARGO)
     lectura_deficiente: Mapped[bool] = mapped_column(Boolean, server_default=false())
     localizador: Mapped[str] = mapped_column(String(255), server_default="")  # ver `BloqueFila.localizador`
+    revision_extraccion: Mapped[int] = mapped_column(Integer, server_default="1")
 
 
 class DecisionFila(Base):
@@ -153,9 +155,16 @@ def a_fila_decision(decision: Decision, owner_id: OwnerId) -> DecisionFila:
 _DECIDIDO = (DecisionFila.licitacion_id == RequisitoFila.ambito_id) & (DecisionFila.huella == RequisitoFila.huella)
 _ESTADO = func.coalesce(DecisionFila.estado, RequisitoFila.estado_revision)
 _DOCUMENTO = (DocumentoFila.id == RequisitoFila.documento_id) & (DocumentoFila.owner_id == RequisitoFila.owner_id)
+_EXTRACCION = (ExtraccionFila.documento_id == RequisitoFila.documento_id) & (
+    ExtraccionFila.owner_id == RequisitoFila.owner_id
+)
+# La propuso la última extracción de su documento (sin fila de extracción no hay con qué comparar).
+_EN_ULTIMA = func.coalesce(ExtraccionFila.revision, RequisitoFila.revision_extraccion) == (
+    RequisitoFila.revision_extraccion
+)
 
 
-def a_requisito(fila: RequisitoFila) -> Requisito:
+def a_requisito(fila: RequisitoFila, en_ultima: bool = True) -> Requisito:
     return Requisito(
         id=fila.id,
         documento_id=fila.documento_id,
@@ -170,6 +179,8 @@ def a_requisito(fila: RequisitoFila) -> Requisito:
         motivo_revision=fila.motivo_revision,
         lectura_deficiente=bool(fila.lectura_deficiente),
         localizador=fila.localizador or f"p. {fila.pagina}",
+        revision_extraccion=fila.revision_extraccion,
+        en_ultima_extraccion=en_ultima,
     )
 
 
@@ -194,18 +205,35 @@ def valores_de_requisitos(resultado: ResultadoExtraccion) -> list[dict[str, obje
             "motivo_revision": r.motivo_revision,
             "lectura_deficiente": r.lectura_deficiente,
             "localizador": r.localizador,
+            "revision_extraccion": resultado.revision,
         }
         for orden, r in enumerate(resultado.requisitos)
     ]
 
 
 def escribir_extraccion(sesion: Session, resultado: ResultadoExtraccion) -> None:
-    """Sustituye la extracción del documento (requisitos y descartes) dentro de la transacción de `sesion`."""
-    sesion.execute(
-        delete(RequisitoFila).where(
-            RequisitoFila.documento_id == resultado.documento_id, RequisitoFila.owner_id == resultado.owner_id
-        )
-    )
+    """Escribe la extracción del documento dentro de la transacción de `sesion`, que ya bloqueó su fila.
+
+    La propuesta cuya huella ya tenía fila la conserva (su `id` y, por huella, su decisión) con los datos nuevos y sin
+    validar; las demás se insertan. Las de una revisión anterior que no aparecen se quedan como estaban, detrás: nunca
+    se borran (EBI-156). Las de esta misma revisión que no aparecen se sustituyen.
+    """
+    propios = (RequisitoFila.documento_id == resultado.documento_id, RequisitoFila.owner_id == resultado.owner_id)
+    anteriores = sesion.execute(
+        select(RequisitoFila.huella, RequisitoFila.id, RequisitoFila.revision_extraccion)
+        .where(*propios)
+        .order_by(RequisitoFila.orden, RequisitoFila.id)
+        .with_for_update()
+    ).all()
+    propuestas = {r.huella for r in resultado.requisitos}
+    repetidas = [
+        fila.id
+        for fila in anteriores
+        if fila.revision_extraccion >= resultado.revision and fila.huella not in propuestas
+    ]
+    if repetidas:
+        sesion.execute(delete(RequisitoFila).where(RequisitoFila.id.in_(repetidas), *propios))
+    ids = {fila.huella: fila.id for fila in anteriores if fila.id not in repetidas}
     sesion.execute(
         delete(ExtraccionFila).where(
             ExtraccionFila.documento_id == resultado.documento_id, ExtraccionFila.owner_id == resultado.owner_id
@@ -219,26 +247,43 @@ def escribir_extraccion(sesion: Session, resultado: ResultadoExtraccion) -> None
             ambito_id=resultado.ambito_id,
             requisitos_descartados=resultado.descartados,
             paginas_sin_extraer=list(resultado.paginas_sin_extraer),
+            revision=resultado.revision,
         )
     )
-    filas = valores_de_requisitos(resultado)
-    if filas:
-        sesion.execute(insert(RequisitoFila), filas)
+    nuevas: list[dict[str, object]] = []
+    for valores in valores_de_requisitos(resultado):
+        requisito_id = ids.pop(str(valores["huella"]), None)
+        if requisito_id is None:
+            nuevas.append(valores)
+            continue
+        del valores["id"]
+        sesion.execute(update(RequisitoFila).where(RequisitoFila.id == requisito_id, *propios).values(**valores))
+    for orden, requisito_id in enumerate(ids.values(), start=len(resultado.requisitos)):
+        sesion.execute(update(RequisitoFila).where(RequisitoFila.id == requisito_id, *propios).values(orden=orden))
+    if nuevas:
+        sesion.execute(insert(RequisitoFila), nuevas)
 
 
 def escribir_validacion(
-    sesion: Session, requisito_id: UUID, *, owner_id: UUID, estado: EstadoRevision, motivo: str
+    sesion: Session, requisito_id: UUID, *, owner_id: UUID, estado: EstadoRevision, motivo: str, revision: int
 ) -> None:
-    """Guarda lo que decidió la validación dentro de la transacción de `sesion`."""
+    """Guarda lo que decidió la validación dentro de la transacción de `sesion`.
+
+    Si una extracción posterior a la que la pidió reescribió la propuesta, no hace nada: la validará la suya.
+    """
     sesion.execute(
         update(RequisitoFila)
-        .where(RequisitoFila.id == requisito_id, RequisitoFila.owner_id == owner_id)
+        .where(
+            RequisitoFila.id == requisito_id,
+            RequisitoFila.owner_id == owner_id,
+            RequisitoFila.revision_extraccion <= revision,
+        )
         .values(estado_revision=estado.value, motivo_revision=motivo)
     )
 
 
-def _con_decision(requisito: RequisitoFila, decision: DecisionFila | None) -> Requisito:
-    return con_decision(a_requisito(requisito), a_decision(decision) if decision is not None else None)
+def _con_decision(requisito: RequisitoFila, decision: DecisionFila | None, en_ultima: object) -> Requisito:
+    return con_decision(a_requisito(requisito, bool(en_ultima)), a_decision(decision) if decision is not None else None)
 
 
 class RequisitoRepositorio:
@@ -260,6 +305,7 @@ class RequisitoRepositorio:
         limite: int | None,
         desplazamiento: int = 0,
         excluidos: Collection[UUID] = (),
+        solo_ultima: bool = False,
     ) -> tuple[list[RequisitoConDocumento], int]:
         """Los requisitos de la licitación (de un documento o en esos estados, si se pide) y cuántos hay con ese filtro.
 
@@ -274,12 +320,15 @@ class RequisitoRepositorio:
             condiciones.append(RequisitoFila.documento_id == documento_id)
         if excluidos:
             condiciones.append(RequisitoFila.documento_id.not_in(list(excluidos)))
+        if solo_ultima:
+            condiciones.append(_EN_ULTIMA)
         if estados is not None:
             condiciones.append(_ESTADO.in_([e.value for e in estados]))
         consulta = (
-            select(RequisitoFila, DecisionFila, DocumentoFila.nombre, func.count().over())
+            select(RequisitoFila, DecisionFila, _EN_ULTIMA, DocumentoFila.nombre, func.count().over())
             .join(DocumentoFila, _DOCUMENTO)
             .outerjoin(DecisionFila, _DECIDIDO)
+            .outerjoin(ExtraccionFila, _EXTRACCION)
             .where(*condiciones)
             .order_by(RequisitoFila.documento_id, RequisitoFila.orden)
             .limit(limite)
@@ -288,24 +337,27 @@ class RequisitoRepositorio:
         with self._fabrica() as sesion:
             filas = sesion.execute(consulta).all()
             if filas:
-                total = filas[0][3]
+                total = filas[0][4]
             else:  # una página sin filas no trae la ventana: se cuenta aparte, con la misma unión
                 total = sesion.execute(
                     select(func.count())
                     .select_from(RequisitoFila)
                     .join(DocumentoFila, _DOCUMENTO)
                     .outerjoin(DecisionFila, _DECIDIDO)
+                    .outerjoin(ExtraccionFila, _EXTRACCION)
                     .where(*condiciones)
                 ).scalar_one()
-            elementos = [RequisitoConDocumento(_con_decision(r, d), nombre) for r, d, nombre, _ in filas]
+            elementos = [RequisitoConDocumento(_con_decision(r, d, u), nombre) for r, d, u, nombre, _ in filas]
             return elementos, int(total)
 
     def pendientes(self, ambito_id: UUID, *, owner_id: OwnerId) -> list[Requisito]:
-        """Los que no tienen decisión y la validación no dio por buenos (o todavía no los vio)."""
+        """De la última extracción, los que no tienen decisión y la validación no dio por buenos (o no los vio)."""
         consulta = (
-            select(RequisitoFila, DecisionFila)
+            select(RequisitoFila, DecisionFila, _EN_ULTIMA)
             .outerjoin(DecisionFila, _DECIDIDO)
+            .outerjoin(ExtraccionFila, _EXTRACCION)
             .where(
+                _EN_ULTIMA,
                 RequisitoFila.ambito_id == ambito_id,
                 RequisitoFila.owner_id == owner_id,
                 _ESTADO.is_(None) | (EstadoRevision.pendiente_revision.value == _ESTADO),
@@ -342,8 +394,9 @@ class RequisitoRepositorio:
 
     def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None:
         consulta = (
-            select(RequisitoFila, DecisionFila)
+            select(RequisitoFila, DecisionFila, _EN_ULTIMA)
             .outerjoin(DecisionFila, _DECIDIDO)
+            .outerjoin(ExtraccionFila, _EXTRACCION)
             .where(
                 RequisitoFila.id == requisito_id,
                 RequisitoFila.ambito_id == ambito_id,

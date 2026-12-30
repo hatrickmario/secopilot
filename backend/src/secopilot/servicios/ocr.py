@@ -116,12 +116,18 @@ def _de_la_cache(datos: dict[str, object] | None) -> ocr.PaginaOcr | None:
 
 
 def leer_paginas_sin_texto(
-    contenedor: "Contenedor", trabajo: Trabajo, huella_sha256: str, original: bytes, lectura: Lectura
+    contenedor: "Contenedor",
+    trabajo: Trabajo,
+    huella_sha256: str,
+    original: bytes,
+    lectura: Lectura,
+    *,
+    forzar: bool = False,
 ) -> tuple[Lectura, TiemposOcr | None]:
     """La lectura con los bloques de OCR en sus páginas sin texto, y los tiempos de las que leyó el motor.
 
     Sin motor, o sin páginas que lo requieran, devuelve la lectura tal cual. `EtapaFallida` si el motor no responde o
-    el documento pasa de los topes.
+    el documento pasa de los topes. Con `forzar` no lee la caché: pide cada página al motor y la sustituye.
     """
     motor = contenedor.motor_ocr
     pendientes = [u for u in lectura.unidades if u.requiere_ocr]
@@ -137,7 +143,9 @@ def leer_paginas_sin_texto(
     segundos, reconocidas, paralelo = 0.0, 0, 0
     for hechas, unidad in enumerate(pendientes, start=1):
         numero = unidad.numero
-        pagina = _de_la_cache(contenedor.ocr.cache(huella_sha256, motor.version, numero, owner_id=propietario))
+        pagina = None
+        if not forzar:
+            pagina = _de_la_cache(contenedor.ocr.cache(huella_sha256, motor.version, numero, owner_id=propietario))
         nueva = False
         try:
             if pagina is None:

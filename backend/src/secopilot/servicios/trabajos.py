@@ -42,7 +42,9 @@ def reintentar_trabajo(contenedor: Contenedor, licitacion_id: UUID, trabajo_id: 
     documento_id = _documento_del_trabajo(contenedor, trabajo, owner_id)
     if esta_retirado(contenedor, licitacion_id, documento_id, owner_id=owner_id):
         raise DocumentoRetirado(documento_id)
-    if trabajo.estado is not EstadoTrabajo.fallido:
+    documento = contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=owner_id)
+    anterior = documento is not None and trabajo.revision_unidad < documento.revision
+    if anterior or trabajo.estado is not EstadoTrabajo.fallido:  # el de una revisión anterior ya no se reintenta
         raise TrabajoNoFallido(trabajo_id)
     reabierto = escribir_en_borrador(
         contenedor,

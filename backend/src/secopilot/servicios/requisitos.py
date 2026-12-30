@@ -29,13 +29,18 @@ class TransicionNoValida(Exception):
     """El requisito no está pendiente de revisión: ya se validó o ya tiene una decisión."""
 
 
+def _cuenta(requisito: Requisito, no_vigentes: set[UUID]) -> bool:
+    """El `documento_vigente` del contrato: documento vigente y propuesta de su última extracción (EBI-156)."""
+    return requisito.documento_id not in no_vigentes and requisito.en_ultima_extraccion
+
+
 def _con_documento(
     contenedor: Contenedor, licitacion_id: UUID, requisitos: list[Requisito], no_vigentes: set[UUID]
 ) -> list[RequisitoConDocumento]:
     nombres = {d.id: d.nombre for d in contenedor.documentos.listar(licitacion_id, owner_id=OWNER_ADMINISTRACION)}
     # Un documento retirado entre las dos lecturas se lleva sus requisitos.
     return [
-        RequisitoConDocumento(r, nombres[r.documento_id], r.documento_id not in no_vigentes)
+        RequisitoConDocumento(r, nombres[r.documento_id], _cuenta(r, no_vigentes))
         for r in requisitos
         if r.documento_id in nombres
     ]
@@ -46,7 +51,8 @@ def obtener_requisito(
 ) -> RequisitoConDocumento | None:
     """El requisito de esa licitación, o `None`. `LicitacionInexistente` si el perfil no puede ver la licitación.
 
-    Para una empresa, un requisito que no está activo, o de un documento no vigente, no existe.
+    Para una empresa, un requisito que no está activo, o que no cuenta (documento no vigente, o ya no está en su última
+    extracción), no existe.
     """
     if obtener_licitacion(contenedor, perfil, licitacion_id) is None:
         raise LicitacionInexistente(licitacion_id)
@@ -54,7 +60,7 @@ def obtener_requisito(
     if requisito is not None and perfil is Perfil.EMPRESA:
         requisito = para_empresa(requisito) if requisito.estado_revision in ESTADOS_ACTIVOS else None
     no_vigentes = documentos_no_vigentes(contenedor, licitacion_id, owner_id=OWNER_ADMINISTRACION)
-    if requisito is not None and perfil is Perfil.EMPRESA and requisito.documento_id in no_vigentes:
+    if requisito is not None and perfil is Perfil.EMPRESA and not _cuenta(requisito, no_vigentes):
         requisito = None
     requisitos = [requisito] if requisito is not None else []
     return next(iter(_con_documento(contenedor, licitacion_id, requisitos, no_vigentes)), None)
@@ -75,7 +81,8 @@ def listar_requisitos(
 
     `None` si la licitación no existe. Una empresa solo ve las publicadas (`CatalogoPublicado`), y de ellas los
     requisitos activos (`ESTADOS_ACTIVOS`) de documentos vigentes, sin lo interno de administración. Con `solo_vigentes`,
-    administración tampoco recibe los de documentos no vigentes.
+    administración tampoco recibe los que no cuentan: los de documentos no vigentes y los que ya no están en su última
+    extracción.
     """
     if obtener_licitacion(contenedor, perfil, licitacion_id) is None:
         return None
@@ -91,8 +98,9 @@ def listar_requisitos(
         limite=limite,
         desplazamiento=desplazamiento,
         excluidos=no_vigentes if solo_vigentes or perfil is Perfil.EMPRESA else (),
+        solo_ultima=solo_vigentes or perfil is Perfil.EMPRESA,
     )
-    requisitos = [replace(x, documento_vigente=x.requisito.documento_id not in no_vigentes) for x in requisitos]
+    requisitos = [replace(x, documento_vigente=_cuenta(x.requisito, no_vigentes)) for x in requisitos]
     if perfil is Perfil.EMPRESA:
         requisitos = [replace(x, requisito=para_empresa(x.requisito)) for x in requisitos]
     return requisitos, total

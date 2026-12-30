@@ -45,6 +45,7 @@ def validar_requisito(contenedor: "Contenedor", trabajo: Trabajo, modelo: Client
         requisito_id=requisito.id,
         estado=estado,
         motivo=motivo,
+        revision=trabajo.revision_unidad,
     )
 
 

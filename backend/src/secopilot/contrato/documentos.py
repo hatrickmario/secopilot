@@ -108,6 +108,7 @@ class Documento(BaseModel):
     huella_sha256: str
     tamano_bytes: int
     estado: EstadoDocumento
+    revision: int = Field(default=1, description="Desde 1; sube cada vez que se reextrae el documento.")
     paginas: int | None = Field(
         default=None,
         description="Unidades de extracción: las páginas de un PDF y, en los demás formatos, tramos consecutivos del "
@@ -218,6 +219,7 @@ class Documento(BaseModel):
             huella_sha256=documento.huella_sha256,
             tamano_bytes=documento.tamano_bytes,
             estado=estado,
+            revision=documento.revision if isinstance(documento, DocumentoDominio) else 1,
             paginas=lectura.paginas if lectura is not None else None,
             paginas_requieren_ocr=list(lectura.paginas_requieren_ocr) if lectura is not None else None,
             paginas_ocr=PaginasOcr(hechas=paginas_ocr.hechas, total=paginas_ocr.total)

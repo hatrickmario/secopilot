@@ -81,6 +81,21 @@ def documento_retirado() -> ProblemaError:
     return ProblemaError(409, "documento-retirado", "Documento retirado", "El documento está retirado.")
 
 
+def documento_en_proceso() -> ProblemaError:
+    return ProblemaError(
+        409, "documento-en-proceso", "Documento en proceso", "El documento todavía se está procesando."
+    )
+
+
+def documento_no_reextraible() -> ProblemaError:
+    return ProblemaError(
+        409,
+        "documento-no-reextraible",
+        "Documento no reextraíble",
+        "Un ZIP no tiene requisitos: reextrae los documentos que salieron de él.",
+    )
+
+
 def documento_duplicado() -> ProblemaError:
     return ProblemaError(
         409, "documento-duplicado", "Documento duplicado", "La licitación ya tiene un documento con ese contenido."

@@ -410,23 +410,28 @@ def _reparar_duplicado(
         return None
     if isinstance(existente, Documento) and existente.retirado_en is not None:
         return existente  # retirado: no se vuelve a leer
+    revision = existente.revision if isinstance(existente, Documento) else 1
     nuevo = destino.trabajo_lectura(contenedor, existente.id, owner_id)
     trabajos = contenedor.trabajos.listar_ambito(
         nuevo.ambito, nuevo.ambito_id, tipo_propietario=nuevo.tipo_propietario, owner_id=owner_id
     )
-    if not any(t.etapa is Etapa.lectura and t.unidad_id == existente.id for t in trabajos):
+    if not any((t.etapa, t.unidad_id, t.revision_unidad) == (Etapa.lectura, existente.id, revision) for t in trabajos):
         destino.anotar(contenedor, owner_id)
-        _encolar(contenedor, destino, existente.id, owner_id)
+        _encolar(contenedor, destino, existente.id, owner_id, revision)
     return existente
 
 
-def pedir_lectura(contenedor: Contenedor, destino: DestinoSubida, documento_id: UUID, *, owner_id: OwnerId) -> None:
+def pedir_lectura(
+    contenedor: Contenedor, destino: DestinoSubida, documento_id: UUID, *, owner_id: OwnerId, revision: int = 1
+) -> None:
     """La `lectura` de un documento que ya está guardado (la reconciliación). Encolarla dos veces no la duplica."""
-    _encolar(contenedor, destino, documento_id, owner_id)
+    _encolar(contenedor, destino, documento_id, owner_id, revision)
 
 
-def _encolar(contenedor: Contenedor, destino: DestinoSubida, documento_id: UUID, owner_id: OwnerId) -> None:
+def _encolar(
+    contenedor: Contenedor, destino: DestinoSubida, documento_id: UUID, owner_id: OwnerId, revision: int = 1
+) -> None:
     """Un trabajo `lectura` por documento y la ejecución de su versión."""
-    nuevo = destino.trabajo_lectura(contenedor, documento_id, owner_id)
+    nuevo = replace(destino.trabajo_lectura(contenedor, documento_id, owner_id), revision_unidad=revision)
     abrir_ejecucion(contenedor, nuevo)  # idempotente: solo el primer trabajo de la versión la abre
     contenedor.trabajos.encolar(nuevo)  # lo último: si falla, no queda un trabajo de un documento que se va a borrar

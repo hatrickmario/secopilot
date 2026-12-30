@@ -148,6 +148,14 @@ def extraer_requisitos(
         descartados += fuera
         for requisito in requisitos:
             por_huella.setdefault(requisito.huella, replace(requisito, lectura_deficiente=pagina in mal_leidas))
+    # La propuesta que ya tenía fila la conserva, y con ella su `id`: la `validacion` que se encola es la suya.
+    anteriores, _ = contenedor.requisitos.listar(
+        ambito_id, owner_id=propietario, documento_id=documento_id, limite=None
+    )
+    for anterior in anteriores:
+        huella = anterior.requisito.huella
+        if huella in por_huella:
+            por_huella[huella] = replace(por_huella[huella], id=anterior.requisito.id)
     return ResultadoExtraccion(
         tipo_propietario=trabajo.tipo_propietario,
         owner_id=propietario,
@@ -156,6 +164,7 @@ def extraer_requisitos(
         requisitos=tuple(por_huella.values()),
         descartados=descartados,
         paginas_sin_extraer=tuple(sin_extraer),
+        revision=trabajo.revision_unidad,
     )
 
 

@@ -16,6 +16,7 @@ from secopilot.dominio.trabajos import (
     TipoPropietario,
     Trabajo,
     causa_fallo_documento,
+    de_la_ultima_revision,
     estado_documento,
 )
 from secopilot.servicios.contenedor import Contenedor
@@ -78,7 +79,8 @@ def _documentos(trabajos: list[Trabajo], ambito: Ambito, con_rol_fijado: Collect
 def construir_avance(
     ambito: Ambito, ambito_id: UUID, trabajos: list[Trabajo], con_rol_fijado: Collection[UUID] = ()
 ) -> Avance:
-    """Avance agregado de los trabajos de un ámbito (no vacío)."""
+    """Avance agregado de los trabajos de un ámbito (no vacío); de cada unidad, los de su revisión más alta."""
+    trabajos = de_la_ultima_revision(trabajos)
     etapas = [_contar(trabajos, etapa) for etapa in Etapa if any(t.etapa is etapa for t in trabajos)]
     en_curso = next((e.etapa for e in etapas if e.pendiente + e.en_curso > 0), None)
     return Avance(
