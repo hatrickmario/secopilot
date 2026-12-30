@@ -1,14 +1,14 @@
 ## 1. Tareas
 
-- [ ] 1.1 Migración de `documentos.linaje_id` (relleno con `id`), `reemplaza_a`, `reemplazado_por` y `retirado_en`
-- [ ] 1.2 `huella_requisito` con el linaje (100 % de ramas en `dominio`) y la vigencia `retirado`
-- [ ] 1.3 `retirar_documento` y `DELETE …/documentos/{d}` con `escribir_en_borrador`
-- [ ] 1.4 `reemplazar_documento` y `PUT …/documentos/{d}` sobre la subida común
-- [ ] 1.5 `reintentar_trabajo` y `POST …/trabajos/{t}/reintentar`; `Documento.trabajo_fallido_id`
-- [ ] 1.6 `reconciliar_documentos_sin_trabajo` (`@acceso_global`), que también encola las extracciones que faltan, y
+- [x] 1.1 Migración de `documentos.linaje_id` (relleno con `id`), `reemplaza_a`, `reemplazado_por` y `retirado_en`
+- [x] 1.2 `huella_requisito` con el linaje (100 % de ramas en `dominio`) y la vigencia `retirado`
+- [x] 1.3 `retirar_documento` y `DELETE …/documentos/{d}` con `escribir_en_borrador`
+- [x] 1.4 `reemplazar_documento` y `PUT …/documentos/{d}` sobre la subida común
+- [x] 1.5 `reintentar_trabajo` y `POST …/trabajos/{t}/reintentar`; `Documento.trabajo_fallido_id`
+- [x] 1.6 `reconciliar_documentos_sin_trabajo` (`@acceso_global`), que también encola las extracciones que faltan, y
   su llamada desde el worker
-- [ ] 1.8 Fábrica `pliego_sint_variante(sufijo)`; retirar un ZIP retira sus hijos; actualizar ADR-008 §3.5 y §3.7
-- [ ] 1.7 Regenerar `backend/openapi.json`
+- [x] 1.8 Fábrica `pliego_sint_variante(sufijo)`; retirar un ZIP retira sus hijos; actualizar ADR-008 §3.5 y §3.7
+- [x] 1.7 Regenerar `backend/openapi.json`
 
 ## 2. Lista de pruebas
 
@@ -64,4 +64,24 @@ linaje sobre filas existentes.
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- **Dos pruebas de aceptación quedan en rojo por un defecto del simulador** (`test_reemplazo_que_conserva_las_decisiones`
+  y `test_las_decisiones_se_conservan_en_una_cadena_de_reemplazos`): la validación simulada busca los `dudosos` en toda
+  la petición, que incluye el bloque anterior y el siguiente (`fragmento_citado`, FR-30), así que el requisito vecino de
+  uno dudoso también queda `pendiente_revision`. Las corrige el tester.
+- `vigencia` de un documento sin clasificar ni corregir: era siempre `null`; ahora es `vigente` en el listado una vez
+  extraídos sus requisitos (lo exige `test_retirar_un_zip_…`). Con la clasificación activa no se da el caso.
+- `DELETE` devuelve `vigencia.efectivo = "retirado"` también en un ZIP.
+- Reemplazar un ZIP retira el anterior y sus hijos; el nuevo se expande como cualquiera y sus hijos no heredan linaje
+  (limitación). Reemplazar un hijo de un ZIP se permite: el nuevo es un documento suelto con su linaje.
+- Reintentar un trabajo de un documento retirado: 409 `documento-retirado`; su `trabajo_fallido_id` es `null`.
+- Los trabajos de un documento retirado no impiden publicar. Ninguna etapa suya se ejecuta, tampoco la `lectura`: se
+  borra el trabajo, así que un documento retirado antes de leerse queda `en_cola`.
+- `trabajo_fallido_id` es el del trabajo que explica el estado actual: el de una clasificación fallida con rol ya fijado
+  no cuenta.
+- La reconciliación devuelve la suma de lecturas y extracciones encoladas; revisa todas las licitaciones en borrador.
+- Hallazgo 30: retirar o reemplazar purga `ocr_paginas` de esa huella y propietario si ningún documento sin retirar la
+  tiene. Hallazgo 26: ADR-008 §3.5 aclara que la huella usa linaje, unidad y texto. Hallazgo 15: retirar un ZIP retira
+  sus hijos.
+- `Requisito.huella` mantiene en su descripción la cláusula de los pares citados de las tablas (EBI-135).
+- Reemplazar crea el nuevo y retira el anterior en una sola transacción del repositorio (anotando antes con
+  `escribir_en_borrador`); si no se puede encolar su `lectura`, se deshace entero.
