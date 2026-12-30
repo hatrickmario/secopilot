@@ -6,8 +6,8 @@ Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) previsto el 26-dic y sin fe
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
 Actualizado: 2026-12-30, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: Fabián revisa los roles de la evaluación de #156 (30-dic, Mac de MJ: 3 de 3 exigidos y los 12 documentos con
-rol), pone `hitl-approved` y lo fusiona. Después la sesión del run fusiona, en este orden y con la CI repetida contra `master`, #161, #163, #164, #166 y #165.
+Próxima acción: MJ ya revisó los roles dudosos de la evaluación de #156 (30-dic: 3 de 3 exigidos; un pliego falso y una copia
+escaneada, en EBI-162 y EBI-161, Triage). Fabián lo revisa, pone `hitl-approved` y lo fusiona. Después la sesión del run fusiona, en este orden y con la CI repetida contra `master`, #161, #163, #164, #166 y #165.
 Para EBI-159 y EBI-160: el diagnóstico de MJ (30-dic) confirmó las causas y el design ya está corregido. El importe de la
 p. 4 está así en el PDF (hallazgo 68). Falta que Fabián apruebe #162.
 Un ingeniero lanza `make e2e-navegador` para EBI-153, EBI-154 y EBI-101. Hay que decidir el calendario (abajo).
