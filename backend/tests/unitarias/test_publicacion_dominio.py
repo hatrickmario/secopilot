@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
-from secopilot.dominio.publicacion import CondicionPublicacion, condiciones_incumplidas
+from secopilot.dominio.publicacion import CondicionPublicacion, condiciones_incumplidas, sin_extraccion_pedida
 from secopilot.dominio.requisitos import (
     CategoriaRequisito,
     Decision,
@@ -104,3 +104,18 @@ def test_la_decision_manda_sobre_la_validacion_y_la_empresa_no_ve_lo_interno() -
 @pytest.mark.parametrize("estado", [None, *EstadoRevision])
 def test_esta_pendiente_lo_no_validado_y_lo_pendiente_de_revision(estado: EstadoRevision | None) -> None:
     assert esta_pendiente(_requisito(estado)) is (estado in (None, EstadoRevision.pendiente_revision))
+
+
+@pytest.mark.parametrize("estado", list(EstadoTrabajo))
+def test_una_extraccion_en_cualquier_estado_cuenta_como_pedida(estado: EstadoTrabajo) -> None:
+    assert sin_extraccion_pedida([DOCUMENTO], [_trabajo(estado, Etapa.extraccion)]) == set()
+
+
+def test_un_listo_para_extraer_sin_extraccion_sigue_en_proceso() -> None:
+    otro = uuid4()
+    trabajos = [_trabajo(EstadoTrabajo.hecho), _trabajo(EstadoTrabajo.hecho, Etapa.extraccion, otro)]
+
+    assert sin_extraccion_pedida([DOCUMENTO, otro], trabajos) == {DOCUMENTO}
+    assert condiciones_incumplidas([DOCUMENTO], trabajos, hay_pendientes=False, listos_para_extraer=[DOCUMENTO]) == [
+        EN_PROCESO
+    ]

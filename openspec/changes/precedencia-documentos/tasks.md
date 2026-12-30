@@ -59,6 +59,8 @@ Integración (G2, del dev): `encolar_pendientes` en la cola real y el recálculo
 - POST /api/v1/licitaciones/{licitacion_id}/requisitos/confirmar-pendientes: solo documentos vigentes
 - POST /api/v1/licitaciones/{licitacion_id}/publicar: las condiciones cuentan solo los documentos vigentes
 - `Documento.vigencia`: el valor del sistema pasa a ser el calculado
+- POST y PATCH de licitación, y POST …/publicar: la respuesta incluye `avisos`
+- GET y PATCH /api/v1/licitaciones/{licitacion_id}/requisitos/{requisito_id}: campo `documento_vigente`
 
 ## Desviaciones
 
@@ -73,7 +75,14 @@ Integración (G2, del dev): `encolar_pendientes` en la cola real y el recálculo
   `encolar_pendientes` para los demás. Así no se abre una ventana en la que se pueda publicar sin haberla pedido, ni se
   pierde por una caída antes de la reconciliación de S2-08.
 - `encolar_pendientes` tampoco cuenta un documento que ya tiene un trabajo con la misma huella (una extracción
-  `fallido` no se reabre: se reintenta).
+  `fallido` no se reabre: se reintenta). La condición es «sin ningún trabajo de `extraccion` en la versión vigente
+  de la licitación»: un `PATCH` no la reencola aunque cambie `version_prompt`.
+- `publicar` cuenta como `documentos_en_proceso`, con la etapa `extraccion` activa, todo documento vigente, leído, no
+  `sin_clasificar` y listo para extraer que no tiene trabajo de `extraccion` en su versión: la vigencia se confirma en
+  una transacción y la extracción se encola en otra.
+- `encolar_pendientes` llama a `escribir_en_borrador` con un `deshacer` vacío (S2-plan §4.2 pide quitar el trabajo).
+  No hace falta: solo crea extracciones de documentos que, sin ellas, ya impiden publicar, así que la publicación no
+  puede colarse; en una publicada el cierre las descarta, y en un borrador hacen falta aunque falle la anotación.
 - `RepositorioRequisitos.listar` añade `excluidos` para filtrar antes de paginar.
 - `avisos` también viene en la respuesta de `POST`, `PATCH` y `publicar` de una licitación.
 - Los resultados de una postulación muestran todo lo que fijó su confirmación, sin volver a filtrar por vigencia.

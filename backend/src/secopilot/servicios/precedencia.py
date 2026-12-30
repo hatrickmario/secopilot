@@ -22,6 +22,7 @@ from secopilot.dominio.documentos import (
 )
 from secopilot.dominio.licitaciones import EstadoLicitacion, LicitacionPublicada
 from secopilot.dominio.precedencia import Aviso, DocumentoPrecedencia, ReglaAviso, avisos, calcular_vigencia
+from secopilot.dominio.publicacion import sin_extraccion_pedida
 from secopilot.dominio.trabajos import (
     Ambito,
     EstadoTrabajo,
@@ -29,7 +30,6 @@ from secopilot.dominio.trabajos import (
     NuevoTrabajo,
     TipoPropietario,
     Trabajo,
-    huella_trabajo,
 )
 
 if TYPE_CHECKING:  # el contenedor registra las etapas que usan este módulo: importarlo aquí daría un ciclo
@@ -132,7 +132,7 @@ def avisos_del_borrador(contenedor: "Contenedor", licitacion_id: UUID, *, owner_
     )
 
 
-def _lista_para_extraer(documento: Documento, propios: Collection[Trabajo]) -> bool:
+def lista_para_extraer(documento: Documento, propios: Collection[Trabajo]) -> bool:
     """Leído y no `sin_clasificar`: con clasificación encolada, ya terminada o fallida con rol del usuario."""
     if not any((t.etapa, t.estado) == (Etapa.lectura, EstadoTrabajo.hecho) for t in propios):
         return False
@@ -145,8 +145,8 @@ def _lista_para_extraer(documento: Documento, propios: Collection[Trabajo]) -> b
 def encolar_pendientes(contenedor: "Contenedor", licitacion_id: UUID, *, owner_id: OwnerId) -> int:
     """Encola la `extraccion` de los documentos vigentes que la necesitan y devuelve cuántas.
 
-    La necesita el leído y no `sin_clasificar` sin extracción `pendiente`, `en_curso` o `hecho`. Repetirlo no la
-    duplica. En una licitación publicada o inexistente no encola nada.
+    La necesita el leído y no `sin_clasificar` sin trabajo de `extraccion` en la versión vigente de la licitación; una
+    `fallido` no se reabre aunque cambie la versión del prompt. Repetirlo no la duplica. En una licitación publicada o inexistente no encola nada.
     """
     # importación local: esos módulos importan el contenedor
     from secopilot.servicios.borrador import escribir_en_borrador
@@ -162,33 +162,30 @@ def encolar_pendientes(contenedor: "Contenedor", licitacion_id: UUID, *, owner_i
         Ambito.licitacion, licitacion_id, tipo_propietario=TipoPropietario.administracion, owner_id=owner_id
     )
     calculadas = vigencias(contenedor, licitacion_id, owner_id=owner_id)
-    nuevos: list[NuevoTrabajo] = []
-    for documento in _documentos(contenedor, licitacion_id, owner_id):
-        propios = [t for t in trabajos if t.unidad_id == documento.id]
-        if calculadas.get(documento.id) is not Vigencia.vigente or not _lista_para_extraer(documento, propios):
-            continue
-        nuevo = NuevoTrabajo(
+    propios = {
+        d.id: [t for t in trabajos if t.unidad_id == d.id]
+        for d in _documentos(contenedor, licitacion_id, owner_id)
+        if calculadas.get(d.id) is Vigencia.vigente
+        and lista_para_extraer(d, [t for t in trabajos if t.unidad_id == d.id])
+    }
+    sin_pedir = sin_extraccion_pedida(
+        propios, [t for t in trabajos if t.version_ambito == licitacion.version_extraccion]
+    )
+    nuevos = [
+        NuevoTrabajo(
             tipo_propietario=TipoPropietario.administracion,
             owner_id=owner_id,
             ambito=Ambito.licitacion,
             ambito_id=licitacion_id,
             etapa=Etapa.extraccion,
-            unidad_id=documento.id,
+            unidad_id=documento_id,
             version_prompt=contenedor.etapas.version_prompt(Etapa.extraccion),
             version_ambito=licitacion.version_extraccion,
-            traceparent=next((t.traceparent for t in propios if t.etapa is Etapa.lectura), None),
+            traceparent=next((t.traceparent for t in suyos if t.etapa is Etapa.lectura), None),
         )
-        huella = huella_trabajo(nuevo)
-        if not any(
-            t.huella_trabajo == huella
-            or (
-                t.etapa is Etapa.extraccion
-                and t.version_ambito == nuevo.version_ambito
-                and t.estado is not EstadoTrabajo.fallido
-            )
-            for t in propios
-        ):
-            nuevos.append(nuevo)
+        for documento_id, suyos in propios.items()
+        if documento_id in sin_pedir
+    ]
     if not nuevos:
         return 0
 
