@@ -64,15 +64,18 @@ linaje sobre filas existentes.
 
 ## Desviaciones
 
-- **Dos pruebas de aceptación quedan en rojo por un defecto del simulador** (`test_reemplazo_que_conserva_las_decisiones`
-  y `test_las_decisiones_se_conservan_en_una_cadena_de_reemplazos`): la validación simulada busca los `dudosos` en toda
-  la petición, que incluye el bloque anterior y el siguiente (`fragmento_citado`, FR-30), así que el requisito vecino de
-  uno dudoso también queda `pendiente_revision`. Las corrige el tester.
 - `vigencia` de un documento sin clasificar ni corregir: era siempre `null`; ahora es `vigente` en el listado una vez
   extraídos sus requisitos (lo exige `test_retirar_un_zip_…`). Con la clasificación activa no se da el caso.
 - `DELETE` devuelve `vigencia.efectivo = "retirado"` también en un ZIP.
-- Reemplazar un ZIP retira el anterior y sus hijos; el nuevo se expande como cualquiera y sus hijos no heredan linaje
-  (limitación). Reemplazar un hijo de un ZIP se permite: el nuevo es un documento suelto con su linaje.
+- Reemplazar un ZIP retira el anterior y sus hijos. El archivo que el nuevo trae igual no da `duplicado`: la fila
+  retirada por ese reemplazo pasa al ZIP nuevo (`origen_zip_id`, nombre, ruta, sin `retirado_en`) y conserva id, linaje,
+  requisitos, decisiones y original; se le vuelve a encolar lo que se omitió. Un hijo retirado a mano antes sigue dando
+  `duplicado`. Si el ZIP reemplazado se reemplazó antes de expandirse (no tiene hijos), se miran los del anterior. Los
+  archivos que cambian no heredan linaje. Reemplazar un hijo de un ZIP se permite: el nuevo es un documento suelto.
+- El documento nuevo de un reemplazo hereda como valores del sistema el rol, la versión y las categorías del anterior,
+  provisionales hasta que su `clasificacion` los sobrescriba, además de las correcciones del usuario. Si esa
+  clasificación falla y no hay corrección de rol ni de vigencia, impide publicar aunque lo heredado lo dé por
+  sustituido.
 - Reintentar un trabajo de un documento retirado: 409 `documento-retirado`; su `trabajo_fallido_id` es `null`.
 - Los trabajos de un documento retirado no impiden publicar. Ninguna etapa suya se ejecuta, tampoco la `lectura`: se
   borra el trabajo, así que un documento retirado antes de leerse queda `en_cola`.
