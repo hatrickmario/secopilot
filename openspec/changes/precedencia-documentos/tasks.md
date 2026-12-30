@@ -1,14 +1,14 @@
 ## 1. Tareas
 
-- [ ] 1.1 `calcular_vigencia`, `codigos_en_texto` y `avisos` en `dominio/precedencia.py` (100 % de ramas)
-- [ ] 1.2 Migración de `documentos.codigos_aviso`; los códigos se calculan en la etapa `lectura` y viajan en
+- [x] 1.1 `calcular_vigencia`, `codigos_en_texto` y `avisos` en `dominio/precedencia.py` (100 % de ramas)
+- [x] 1.2 Migración de `documentos.codigos_aviso`; los códigos se calculan en la etapa `lectura` y viajan en
   `ResultadoLectura`
-- [ ] 1.3 `servicios.precedencia`: `cargar_reglas`, `vigencias` y `encolar_pendientes`; la cola encola la
+- [x] 1.3 `servicios.precedencia`: `cargar_reglas`, `vigencias` y `encolar_pendientes`; la cola encola la
   `extraccion` de un documento de licitación a través de `encolar_pendientes`, y la etapa comprueba la vigencia al
   empezar (`ExtraccionOmitida`: `cerrar` borra el trabajo y emite `secopilot.extraccion_omitida`)
-- [ ] 1.4 `Documento.vigencia` calculada, `Requisito.documento_vigente`, filtro `solo_vigentes`, `confirmar-pendientes`,
+- [x] 1.4 `Documento.vigencia` calculada, `Requisito.documento_vigente`, filtro `solo_vigentes`, `confirmar-pendientes`,
   condiciones de publicación y catálogo con solo los vigentes
-- [ ] 1.5 `Licitacion.avisos`; regenerar `backend/openapi.json`
+- [x] 1.5 `Licitacion.avisos`; regenerar `backend/openapi.json`
 
 ## 2. Lista de pruebas
 
@@ -62,4 +62,18 @@ Integración (G2, del dev): `encolar_pendientes` en la cola real y el recálculo
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- `vigencia.sistema` es la calculada sin la corrección de administración de ese documento; `efectivo` es la del usuario
+  si existe. Las correcciones de los demás documentos solo cambian el emparejado por sus valores efectivos de rol y
+  versión.
+- Los avisos repetidos «por rol» siguen el orden del enumerado `RolDocumento`; dentro, por nombre del documento. Un
+  documento sin rol (con vigencia fijada a mano) va al final.
+- Un documento no vigente sin propuestas no genera aviso.
+- La cola no deja toda la extracción a `encolar_pendientes` (tarea 1.3): el cierre de `lectura` o `clasificacion` sigue
+  encolando en su misma transacción la del documento del trabajo, si está vigente, y después llama a
+  `encolar_pendientes` para los demás. Así no se abre una ventana en la que se pueda publicar sin haberla pedido, ni se
+  pierde por una caída antes de la reconciliación de S2-08.
+- `encolar_pendientes` tampoco cuenta un documento que ya tiene un trabajo con la misma huella (una extracción
+  `fallido` no se reabre: se reintenta).
+- `RepositorioRequisitos.listar` añade `excluidos` para filtrar antes de paginar.
+- `avisos` también viene en la respuesta de `POST`, `PATCH` y `publicar` de una licitación.
+- Los resultados de una postulación muestran todo lo que fijó su confirmación, sin volver a filtrar por vigencia.
