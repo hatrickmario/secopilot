@@ -4,10 +4,13 @@ Objetivo: cualquier proceso del dataset entra completo en el borrador: ZIP, todo
 proyecto y definitivo, adendas cargadas al crear y la ficha completa de SECOP II (`S2-plan.md`).
 Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) previsto el 26-dic y sin fecha nueva.
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
-Actualizado: 2026-12-29, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
+Actualizado: 2026-12-30, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: Fabián lanza la fila `S2-05-clasificacion` sobre #156 (sola y con una base de datos nueva), lo aprueba y lo
-fusiona; después la sesión del run sigue con S2-06 (EBI-79). Un ingeniero lanza `make e2e-navegador` para EBI-153 y EBI-154. Hay que decidir el calendario (abajo).
+Próxima acción: MJ ya revisó los roles dudosos de la evaluación de #156 (30-dic: 3 de 3 exigidos; un pliego falso y una copia
+escaneada, en EBI-162 y EBI-161, Triage). Fabián lo revisa, pone `hitl-approved` y lo fusiona. Después la sesión del run fusiona, en este orden y con la CI repetida contra `master`, #161, #163, #164, #166 y #165.
+Para EBI-159 y EBI-160: el diagnóstico de MJ (30-dic) confirmó las causas y el design ya está corregido. El importe de la
+p. 4 está así en el PDF (hallazgo 68). Falta que Fabián apruebe #162.
+Un ingeniero lanza `make e2e-navegador` para EBI-153, EBI-154 y EBI-101. Hay que decidir el calendario (abajo).
 
 ## Historias
 
@@ -31,14 +34,16 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 1 | 12 | S2-03 · EBI-47 · DOCX, XLSX y HTML | `leer-docx-xlsx-html` | 8 | merged | [#145](https://github.com/hatrickmario/secopilot/pull/145) | HITL-4 de Fabián (24-dic), sin regresión; formatos 3 de 3 |
 | 1 | 13 | S2-04 · EBI-48 · OCR en segundo plano | `ocr-segundo-plano` | 8 | merged | [#148](https://github.com/hatrickmario/secopilot/pull/148) | HITL-4 de Fabián (28-dic), 9 de 9 y sin regresión; medido en CPU, no en el Mac de referencia |
 | 1 | 14 | EBI-135 · Normalizar tablas | `normalizar-tablas` | 8 | merged | [#151](https://github.com/hatrickmario/secopilot/pull/151) | HITL-4 de Fabián (29-dic): 95,0 % de citas verificadas; celda 14 de 16. La especificación cambió en [#154](https://github.com/hatrickmario/secopilot/pull/154) |
-| 1 | 15 | S2-05 · EBI-78 · Clasificar documentos | `clasificar-documentos` | 8 | awaiting-human | [#156](https://github.com/hatrickmario/secopilot/pull/156) | HITL-3 y HITL-4: evaluar la fila `S2-05-clasificacion` y poner `hitl-approved` (Fabián) |
-| 1 | 16 | S2-06 · EBI-79 · Precedencia y avisos | `precedencia-documentos` | 5 | todo | — | — |
-| 1 | 17 | S2-08 · EBI-84 · Agregar, retirar, reemplazar y reintentar | `operar-documentos` | 8 | todo | — | — |
-| 1 | 18 | S2-08b · EBI-156 · Reextraer | `reextraer-documento` | 5 | todo | — | — |
+| 1 | 15 | S2-05 · EBI-78 · Clasificar documentos | `clasificar-documentos` | 8 | awaiting-human | [#156](https://github.com/hatrickmario/secopilot/pull/156) | HITL-3 revisado sin bloqueos (Fabián, 30-dic). HITL-4 medido en el Mac de MJ (30-dic): 3 de 3. Falta revisar los otros nueve roles y poner `hitl-approved` (Fabián) |
+| 1 | 16 | S2-06 · EBI-79 · Precedencia y avisos | `precedencia-documentos` | 5 | in-review | [#161](https://github.com/hatrickmario/secopilot/pull/161) | Gate 1 y Gate 2 en verde. Borrador apilado sobre #156: se fusiona después |
+| 1 | 17 | S2-08 · EBI-84 · Agregar, retirar, reemplazar y reintentar | `operar-documentos` | 8 | in-review | [#163](https://github.com/hatrickmario/secopilot/pull/163) | Gate 1 y Gate 2 en verde. Borrador apilado sobre #161 |
+| 1 | 18 | S2-08b · EBI-156 · Reextraer | `reextraer-documento` | 5 | in-review | [#164](https://github.com/hatrickmario/secopilot/pull/164) | Gate 2 cerrado. Borrador apilado sobre #163. |
 | 2 | 1 | EBI-153 · Formulario de «Descartar» | `formulario-descartar` | 2 | merged | [#129](https://github.com/hatrickmario/secopilot/pull/129) | Falta `make e2e-navegador` (ingeniero) |
 | 2 | 2 | EBI-154 · Tabla con más de 200 requisitos | `tabla-requisitos-completa` | 3 | merged | [#131](https://github.com/hatrickmario/secopilot/pull/131) | Falta `make e2e-navegador` (ingeniero) |
-| 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | todo | — | Empieza con S2-08b fusionada |
-| 3 | 1 | S2-10 · EBI-102 · Harness: precedencia y OCR | `harness-precedencia` | 5 | todo | — | Empieza con S2-06 fusionada; `make eval CONJUNTO=dev` espera a S2-11 |
+| 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | in-review | [#166](https://github.com/hatrickmario/secopilot/pull/166) | Borrador apilado sobre #164. Falta `make e2e-navegador` (ingeniero) |
+| 3 | 1 | S2-10 · EBI-102 · Harness: precedencia y OCR | `harness-precedencia` | 5 | in-review | [#165](https://github.com/hatrickmario/secopilot/pull/165) | Gate 2 cerrado. Borrador apilado sobre #161. `make eval CONJUNTO=dev` espera a S2-11 |
+| 4 | 1 | EBI-159 · Texto con fondo y texto superpuesto | `fondos-y-texto-superpuesto` | 5 | todo | — | Añadida el 29-dic (P26). Falta aprobar el change y el diagnóstico de MJ (P27); HITL-4 |
+| 4 | 2 | EBI-160 · Encabezados y filas entre páginas | `encabezados-entre-paginas` | 5 | todo | — | Añadida el 29-dic (P26). Empieza con EBI-159 fusionada; HITL-4 |
 
 Fuera del run:
 
@@ -61,6 +66,13 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
   corrigen antes de que la interfaz resalte zonas.
 - 29-dic, MJ (#154, aprobada por Fabián): la cita que copia los pares `encabezado: valor` se acepta y el requisito guarda el
   texto literal de la fila entera. Sin esto, `S1-06-extraccion` bajaba al 87,5 % de citas verificadas.
+- 29-dic, MJ: EBI-159 y EBI-160 (hallazgos 36 y 43 a 47) entran en el Sprint 2 (P26 de `S2-plan.md`).
+- 30-dic, MJ: si al reextraer el modelo rechaza una página, los requisitos que ya tenía y cuyo texto sigue ahí se conservan y
+  cuentan (hallazgo 57, #164).
+- 30-dic, MJ: autoriza la fila `S2-05-clasificacion` en su Mac, con el modelo real.
+- 30-dic, MJ: EBI-161 (copias escaneadas) y EBI-162 (cartas de cotización) quedan para el Sprint 3. Salen de Triage en su planning.
+- 29-dic, MJ: adelantar las historias que dependen de #156 sin esperar a su fusión. Van en ramas apiladas y no se fusionan antes
+  que su base.
 - 29-dic, MJ: autoriza `make grabar` para EBI-78, una vez. Lanzada en su Mac: 10 grabaciones.
 - 29-dic, Fabián (#151): se aceptan los hallazgos 35 y 36, sin efecto visible en el pliego real; las celdas 18 y 26 (`OBJETO`
   largo) no bloquean.
@@ -78,13 +90,13 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
   close si se amplía.
 - Texto en diagonal legítimo (hallazgo 16): aceptar la regla del ángulo o afinarla.
 
-- Texto leído como tabla y filas partidas (hallazgos 43 a 46, revisión de MJ del 29-dic): la sesión del run propone dos
-  historias HITL-4 en el Sprint 3, primero el 43, que es el más extendido. Lo deciden los ingenieros en el close.
 - Qué historia lleva el localizador a `Cita` (hallazgo 22): S2-09 o una nueva, porque cambia el contrato.
 
 
 ## Pendiente para el close
 
+- Llevar a los design de `precedencia-documentos`, `operar-documentos`, `reextraer-documento` y `harness-precedencia` sus
+  Desviaciones; en especial, que `encolar_pendientes` no reabre una extracción `fallido` (EBI-79).
 - Corregir `S2-plan.md` §4.2: `publicar` lee `version_cambios` antes de comprobar las condiciones, no después (EBI-141).
 - Actualizar ADR-009 §3.2 con el cierre descartado y el evento `secopilot.escritura_descartada` (EBI-141).
 - Antes de aplicar la migración `0015` en una base con datos, comprobar que no hay vínculos huérfanos: se para y dice

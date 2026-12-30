@@ -126,6 +126,16 @@ Preguntas a Fabián, una a una, el 19-dic. La respuesta queda aquí.
 | P24 | ¿EBI-135 cambia el prompt de extracción? | **No: solo la petición.** El texto y la versión del prompt no cambian; se regraban solo las peticiones de páginas con tabla y lo que dependa de sus respuestas, y se borran las grabaciones huérfanas. Una instrucción sobre el formato iría en EBI-136 (Sprint 3) |
 | P25 | El criterio de EBI-84 «los requisitos añadidos a mano se conservan» no se puede probar hasta S3-05 | **Pasa a S3-05 (EBI-111)** con una nota en los dos issues |
 
+### 3.1 Ampliación del 29-dic
+
+MJ revisó las tablas del pliego de la demo tras fusionarse EBI-135 y decidió incluir en este sprint las dos historias que
+salen de ahí. El PR que añade esta sección las aprueba (HITL-1 y HITL-3) y lo revisa Fabián.
+
+| # | Pregunta | Respuesta |
+|---|---|---|
+| P26 | ¿Las historias de los hallazgos 36 y 43 a 47 van en el Sprint 2 o en el 3? | **En el Sprint 2** (MJ, 29-dic): EBI-159 y EBI-160, en un lote 4 propio. Suma: 117 puntos en 24 historias |
+| P27 | ¿Dónde se confirma la causa en el pliego real? | **La mide MJ en su Mac** con un script que enmascara letras y cifras, antes del rojo de EBI-159. Ningún agente abre el pliego |
+
 ## 4. Diseño común (paso 5)
 
 Lo que comparten varias historias. Cada change lo cita en su `design.md` y no lo redefine. Manda sobre los textos de
@@ -362,6 +372,20 @@ y `test_documentos.py`). No comparte archivos con el lote 1.
 |---|---|---|---|---|
 | 1 | S2-10 · EBI-102 · Harness: precedencia y OCR | `harness-precedencia` | 5 | S2-06 fusionada (lote 1, #16). `make eval CONJUNTO=dev` espera además a S2-11 |
 
+### 5.3.1 Lote 4 · tablas (serie, 2 historias, 10 puntos; añadido el 29-dic)
+
+`lectores/pdf.py`, `lectores/tablas.py` y sus fábricas. No comparte código con las historias que quedan en los lotes 1 a 3;
+con EBI-79 a EBI-156 solo coincide en `docs/adr/ADR-008-backend-api.md` y, EBI-160, en la descripción de un campo de
+`backend/openapi.json`.
+
+| # | Historia | Change | Pts | IA | Empieza cuando |
+|---|---|---|---|---|---|
+| 1 | EBI-159 · Texto con fondo y texto superpuesto | `fondos-y-texto-superpuesto` | 5 | Sí | Este PR fusionado y el diagnóstico de MJ contrastado (P27) |
+| 2 | EBI-160 · Encabezados y filas entre páginas | `encabezados-entre-paginas` | 5 | Sí | EBI-159 fusionada |
+
+Paso humano de las dos: evaluación local de `S1-06-extraccion` y revisión de las páginas que miró MJ. Ninguna espera
+`make grabar`.
+
 ### 5.4 Dependencias entre lotes y paralelismo
 
 - Lote 2, #3, espera al lote 1, #18 (S2-08b).
@@ -436,6 +460,14 @@ cumple cuando MJ aprueba este PR. `openspec validate --all --strict`: 40 de 40 e
 | EBI-154 | `tabla-requisitos-completa` | 3 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 2, #2 | ✓ | Listo tras HITL-1 y tras salir de *Triage* (Fabián) |
 | S2-09 · EBI-101 | `detalle-licitacion` | 8 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 2, #3 | ✓ | Listo tras HITL-1 |
 | S2-10 · EBI-102 | `harness-precedencia` | 5 | ✓ | ✓ | ✓ | PR | ✓ | — | ✓ | Lote 3, #1 | ✓ | Listo tras HITL-1; `make eval CONJUNTO=dev` espera a S2-11 |
+
+**Ampliación del 29-dic (§3.1).** La lectura en frío la hizo un subagente nuevo; sus preguntas están respondidas al final de
+cada `design.md`. Los puntos los propone la sesión del run, con EBI-140 (5) como referencia.
+
+| Issue | Change | Pts | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | Resultado |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| EBI-159 | `fondos-y-texto-superpuesto` | 5 | ✓ | ✓ | ✓ | PR | ✓ | Diagnóstico de MJ (P27) | ✓ | Lote 4, #1 | ✓ | Listo tras aprobar el PR y contrastar el diagnóstico |
+| EBI-160 | `encabezados-entre-paginas` | 5 | ✓ | ✓ | EBI-159 | PR | ✓ | El mismo | ✓ | Lote 4, #2 | ✓ | Listo cuando se fusione EBI-159 |
 
 S2-11 (EBI-103, anotación) no es de código: no lleva change. Su DoR es la del tipo «anotación» de `dor-dod.md`:
 Fabián la anota en paralelo con el run y su guía v1 usa el formato de §4.12. Los 22 issues de código quedan listos
