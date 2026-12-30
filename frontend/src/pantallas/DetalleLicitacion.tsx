@@ -4,6 +4,8 @@ import {
   adjuntarDocumentos,
   confirmarPendientes,
   confirmarRequisito,
+  corregirDocumento,
+  corregirFicha,
   descartarRequisito,
   ErrorApi,
   leerAvance,
@@ -11,7 +13,12 @@ import {
   listarDocumentos,
   listarRequisitos,
   publicarLicitacion,
+  reemplazarDocumento,
+  reextraerDocumento,
+  reintentarTrabajo,
+  retirarDocumento,
   type Avance,
+  type CambiosFicha,
   type Documento,
   type EstadoRevision,
   type Licitacion,
@@ -22,8 +29,12 @@ import {
 import { etiqueta } from "../etiquetas";
 import { fecha } from "../fechas";
 import { Enlace } from "./Enlace";
+import { Ficha } from "./Ficha";
 import { FormularioCarga, textoError } from "./FormularioCarga";
 import { hayTrabajo, PanelAvance, SONDEO_MS } from "./PanelAvance";
+import { Avisos, Rechazados } from "./RechazadosYAvisos";
+import { TablaDocumentos, type Operacion } from "./TablaDocumentos";
+import { useUltima } from "./useUltima";
 
 const ESTADOS_REVISION: EstadoRevision[] = [
   "validado_automaticamente",
@@ -45,17 +56,35 @@ export function DetalleLicitacion({ id }: { id: string }) {
   const [aviso, setAviso] = useState<string | null>(null);
   const trabajabaAntes = useRef(false);
   const tituloPropuestas = useRef<HTMLHeadingElement>(null);
-  const enVuelo = useRef(new Set<string>()); // propuestas con una decisión enviada y sin respuesta
+  const enVuelo = useRef(new Set<string>()); // propuestas, documentos y ficha con un envío sin respuesta
+
+  const lecturaLicitacion = useUltima();
+  const lecturaDocumentos = useUltima();
+  const lecturaAvance = useUltima();
+
+  const refrescarLicitacion = useCallback(() => {
+    const vigente = lecturaLicitacion.turno();
+    leerLicitacion(id)
+      .then((nueva) => vigente() && setLicitacion(nueva))
+      .catch(
+        (e: unknown) =>
+          vigente() &&
+          setError(e instanceof ErrorApi && e.status === 404 ? "La licitación no existe." : "No se pudo cargar."),
+      );
+  }, [id, lecturaLicitacion]);
 
   const refrescarDocumentos = useCallback(() => {
+    const vigente = lecturaDocumentos.turno();
     listarDocumentos(id)
-      .then((lista) => setDocumentos(lista.elementos))
-      .catch(() => setError("No se pudieron cargar los documentos."));
-  }, [id]);
+      .then((lista) => vigente() && setDocumentos(lista.elementos))
+      .catch(() => vigente() && setError("No se pudieron cargar los documentos."));
+  }, [id, lecturaDocumentos]);
 
   const refrescarAvance = useCallback(() => {
+    const vigente = lecturaAvance.turno();
     leerAvance(id)
       .then((nuevo) => {
+        if (!vigente()) return;
         setAvance(nuevo);
         setSondeos((n) => n + 1);
         setDocumentos((actuales) =>
@@ -65,18 +94,24 @@ export function DetalleLicitacion({ id }: { id: string }) {
           }),
         );
       })
-      .catch(() => setError("No se pudo leer el avance."));
-  }, [id]);
+      .catch(() => vigente() && setError("No se pudo leer el avance."));
+  }, [id, lecturaAvance]);
+
+  /** Vuelve a leer lo que una escritura puede haber cambiado: documentos, avisos y avance. */
+  const releer = useCallback(() => {
+    lecturaDocumentos.descartarEnVuelo();
+    lecturaAvance.descartarEnVuelo();
+    lecturaLicitacion.descartarEnVuelo();
+    refrescarDocumentos();
+    refrescarLicitacion();
+    refrescarAvance();
+  }, [lecturaDocumentos, lecturaAvance, lecturaLicitacion, refrescarDocumentos, refrescarLicitacion, refrescarAvance]);
 
   useEffect(() => {
-    leerLicitacion(id)
-      .then(setLicitacion)
-      .catch((e: unknown) =>
-        setError(e instanceof ErrorApi && e.status === 404 ? "La licitación no existe." : "No se pudo cargar."),
-      );
+    refrescarLicitacion();
     refrescarDocumentos();
     refrescarAvance();
-  }, [id, refrescarDocumentos, refrescarAvance]);
+  }, [refrescarLicitacion, refrescarDocumentos, refrescarAvance]);
 
   useEffect(() => {
     let vigente = true;
@@ -92,19 +127,68 @@ export function DetalleLicitacion({ id }: { id: string }) {
     };
   }, [id, filtro, versionRequisitos]);
 
-  // Sondeo: cada respuesta (también un 304) programa la siguiente mientras quede trabajo. Al terminar, se vuelven a
-  // leer los documentos y las propuestas, que la API ya tiene completos.
+  // Sondeo: cada respuesta (también un 304) programa la siguiente mientras quede trabajo. Mientras tanto se releen los
+  // documentos (el avance del OCR solo lo traen ellos) y, al terminar, también los avisos y las propuestas.
   useEffect(() => {
     const trabaja = hayTrabajo(avance);
     if (trabajabaAntes.current && !trabaja) {
       refrescarDocumentos();
+      refrescarLicitacion();
       setVersionRequisitos((v) => v + 1);
     }
     trabajabaAntes.current = trabaja;
     if (!trabaja) return;
-    const temporizador = setTimeout(refrescarAvance, SONDEO_MS);
+    const temporizador = setTimeout(() => {
+      refrescarAvance();
+      refrescarDocumentos();
+    }, SONDEO_MS);
     return () => clearTimeout(temporizador);
-  }, [avance, sondeos, refrescarAvance, refrescarDocumentos]);
+  }, [avance, sondeos, refrescarAvance, refrescarDocumentos, refrescarLicitacion]);
+
+  /**
+   * Envía una escritura del borrador, una a la vez por `clave`, y relee. Devuelve `null` si salió bien, el texto del
+   * error si no, o `undefined` si ya había una en curso.
+   */
+  async function escribir(clave: string, enviar: () => Promise<unknown>, porDefecto: string) {
+    if (enVuelo.current.has(clave)) return undefined;
+    enVuelo.current.add(clave);
+    setAviso(null);
+    try {
+      await enviar();
+      releer();
+      setVersionRequisitos((v) => v + 1);
+      return null;
+    } catch (e) {
+      releer();
+      if (e instanceof ErrorApi && e.problema?.type.endsWith("/documento-no-reextraible")) {
+        return etiqueta("documento-no-reextraible");
+      }
+      return textoError(e, porDefecto);
+    } finally {
+      enVuelo.current.delete(clave);
+    }
+  }
+
+  const corregirLaFicha = (cambios: CambiosFicha) =>
+    escribir("ficha", () => corregirFicha(id, cambios), "No se pudo corregir la ficha.");
+
+  function operar(documento: Documento, operacion: Operacion) {
+    const enviar = () => {
+      switch (operacion.tipo) {
+        case "corregir":
+          return corregirDocumento(id, documento.id, operacion.cambios);
+        case "reemplazar":
+          return reemplazarDocumento(id, documento.id, operacion.archivo);
+        case "retirar":
+          return retirarDocumento(id, documento.id);
+        case "reintentar":
+          return reintentarTrabajo(id, operacion.trabajoId);
+        case "reextraer":
+          return reextraerDocumento(id, documento.id);
+      }
+    };
+    return escribir(documento.id, enviar, "No se pudo completar la operación.");
+  }
 
   async function alSubir(archivos: File[]): Promise<Rechazado[]> {
     const resultado = await adjuntarDocumentos(id, archivos);
@@ -112,7 +196,7 @@ export function DetalleLicitacion({ id }: { id: string }) {
       ...actuales.filter((d) => !resultado.guardados.some((g) => g.id === d.id)),
       ...resultado.guardados,
     ]);
-    if (resultado.guardados.length > 0) refrescarAvance();
+    if (resultado.guardados.length > 0) releer();
     return resultado.rechazados;
   }
 
@@ -171,7 +255,9 @@ export function DetalleLicitacion({ id }: { id: string }) {
     setError(null);
     setAviso(null);
     try {
-      setLicitacion(await publicarLicitacion(id));
+      const publicada = await publicarLicitacion(id);
+      lecturaLicitacion.descartarEnVuelo();
+      setLicitacion(publicada);
       setAviso("La licitación está publicada: las empresas ya pueden verla.");
     } catch (e) {
       setError(textoError(e, "No se pudo publicar."));
@@ -196,7 +282,6 @@ export function DetalleLicitacion({ id }: { id: string }) {
   }
 
   const editable = licitacion.estado === "borrador";
-  const ficha = licitacion.ficha;
 
   return (
     <main>
@@ -208,18 +293,7 @@ export function DetalleLicitacion({ id }: { id: string }) {
         Estado: <strong>{etiqueta(licitacion.estado)}</strong>
         {licitacion.publicada_en && ` desde ${fecha(licitacion.publicada_en)}`}
       </p>
-      <dl className="ficha">
-        <dt>Nombre</dt>
-        <dd>{ficha.nombre ?? "—"}</dd>
-        <dt>Entidad</dt>
-        <dd>{ficha.entidad ?? "—"}</dd>
-        <dt>Objeto</dt>
-        <dd>{ficha.descripcion ?? "—"}</dd>
-        <dt>Cierre</dt>
-        <dd>{fecha(ficha.fecha_cierre)}</dd>
-        <dt>Presupuesto oficial</dt>
-        <dd>{ficha.presupuesto_oficial ?? "—"}</dd>
-      </dl>
+      <Ficha licitacion={licitacion} editable={editable} alCorregir={corregirLaFicha} />
 
       {error && <p role="alert">{error}</p>}
       {aviso && <p role="status">{aviso}</p>}
@@ -227,8 +301,11 @@ export function DetalleLicitacion({ id }: { id: string }) {
       <section aria-label="Documentos del proceso">
         <h2>Documentos</h2>
         {editable && <FormularioCarga titulo="Adjuntar documentos" alSubir={alSubir} />}
-        <TablaDocumentos documentos={documentos} />
+        <TablaDocumentos documentos={documentos} editable={editable} operar={operar} />
       </section>
+
+      <Rechazados documentos={documentos} />
+      <Avisos avisos={licitacion.avisos} />
 
       <PanelAvance avance={avance} />
 
@@ -288,42 +365,6 @@ function otraFilaPendiente(fila: HTMLTableRowElement): HTMLElement | undefined {
   if (posicion < 0) return undefined;
   const pendiente = (otra: HTMLElement) => otra.dataset.pendiente === "true";
   return filas.slice(posicion + 1).find(pendiente) ?? filas.slice(0, posicion).reverse().find(pendiente);
-}
-
-function notasDe(d: Documento): string {
-  const notas: string[] = [];
-  if (d.causa_fallo) notas.push(`Causa: ${d.causa_fallo}`);
-  if (d.paginas_sin_extraer?.length) {
-    notas.push(`Páginas sin extraer: ${d.paginas_sin_extraer.join(", ")}. Busca a mano sus requisitos`);
-  }
-  if (d.paginas_requieren_ocr?.length) notas.push(`Páginas sin texto (OCR): ${d.paginas_requieren_ocr.join(", ")}`);
-  return notas.join(". ");
-}
-
-function TablaDocumentos({ documentos }: { documentos: Documento[] }) {
-  if (documentos.length === 0) return <p>Aún no hay documentos adjuntados.</p>;
-  return (
-    <table aria-label="Documentos">
-      <thead>
-        <tr>
-          <th>Nombre</th>
-          <th>Estado</th>
-          <th>Páginas</th>
-          <th>Notas</th>
-        </tr>
-      </thead>
-      <tbody>
-        {documentos.map((d) => (
-          <tr key={d.id}>
-            <td>{d.nombre}</td>
-            <td>{etiqueta(d.estado)}</td>
-            <td>{d.paginas ?? "—"}</td>
-            <td>{notasDe(d)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
 }
 
 function TablaPropuestas({

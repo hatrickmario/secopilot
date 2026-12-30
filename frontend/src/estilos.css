@@ -58,3 +58,15 @@ td {
 .ficha dt {
   font-weight: 600;
 }
+.deficiente {
+  display: inline-block;
+  color: #a4161a;
+}
+[role="alertdialog"] {
+  border: 1px solid #a4161a;
+  padding: 0.5rem 0.75rem;
+}
+fieldset label {
+  display: inline-block;
+  margin-right: 1rem;
+}

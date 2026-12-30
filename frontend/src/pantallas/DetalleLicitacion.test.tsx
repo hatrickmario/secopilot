@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -43,4 +43,123 @@ test.each([
   await waitFor(() => {
     for (const ruta of RECARGAS) expect(gets.filter((g) => g === ruta)).toHaveLength(lecturas);
   });
+});
+
+// --- Detalle sobre el borrador sembrado (detalle-licitacion) --------------------------------------------------------
+
+const DEFINITIVO = "SINT-pliego-definitivo.pdf";
+
+async function abrirSembrada(fetch?: typeof globalThis.fetch) {
+  const api = crearApiFalsa({ conSesion: true, licitacion: "sembrada" });
+  vi.stubGlobal("fetch", fetch ?? api.fetch);
+  window.history.pushState(null, "", `/licitaciones/${LICITACION_ID}`);
+  render(<Aplicacion />);
+  await screen.findByRole("table", { name: "Documentos" });
+  await screen.findByText(DEFINITIVO);
+  return api;
+}
+
+const filaDe = (nombre: string) => screen.getByText(nombre, { selector: "td" }).closest("tr")!;
+const en = (fila: HTMLElement, nombre: string) => within(fila).getByRole("button", { name: nombre });
+
+test("cancelar y guardar devuelven el foco al botón que abrió el formulario", async () => {
+  await abrirSembrada();
+  const corregir = en(filaDe(DEFINITIVO), "Corregir");
+
+  await userEvent.click(corregir);
+  expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Rol" }));
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  expect(document.activeElement).toBe(corregir);
+
+  await userEvent.click(corregir);
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Rol" }), "Otro");
+  await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(screen.queryByRole("form", { name: "Corregir documento" })).toBeNull());
+  expect(document.activeElement).toBe(corregir);
+
+  const ficha = screen.getByRole("button", { name: "Corregir ficha" });
+  await userEvent.click(ficha);
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Corregir ficha" }));
+});
+
+test("el retiro se cancela con Escape y, al confirmarlo, el foco va a la fila", async () => {
+  await abrirSembrada();
+
+  await userEvent.click(en(filaDe(DEFINITIVO), "Retirar"));
+  expect(document.activeElement?.textContent).toBe("Cancelar");
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(document.activeElement).toBe(en(filaDe(DEFINITIVO), "Retirar"));
+
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(screen.getByRole("button", { name: "Retirar documento" }));
+  await waitFor(() => expect(within(filaDe(DEFINITIVO)).queryByRole("button")).toBeNull());
+  expect(document.activeElement).toBe(filaDe(DEFINITIVO));
+});
+
+test("un error deja el formulario abierto con lo escrito", async () => {
+  const api = await abrirSembrada();
+  api.fallar("corregirDocumento", 422, "validacion", "SINT valor no válido");
+
+  await userEvent.click(en(filaDe(DEFINITIVO), "Corregir"));
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Rol" }), "Otro");
+  await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe("SINT valor no válido");
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Rol" }).value).toBe("otro");
+});
+
+test("la fecha se envía con la zona de Bogotá y el presupuesto, como cadena exacta", async () => {
+  const api = await abrirSembrada();
+  await userEvent.click(screen.getByRole("button", { name: "Corregir ficha" }));
+  const fecha = screen.getByLabelText<HTMLInputElement>("Fecha de cierre");
+  expect(fecha.value).toBe("2027-02-03T17:00");
+  fireEvent.change(fecha, { target: { value: "2027-03-01T09:30" } });
+  const presupuesto = screen.getByLabelText("Presupuesto oficial");
+
+  await userEvent.clear(presupuesto);
+  await userEvent.type(presupuesto, "200.000.000");
+  await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("separadores de miles");
+  expect(api.a("PATCH", base)).toHaveLength(0);
+
+  await userEvent.clear(presupuesto);
+  await userEvent.type(presupuesto, "9007199254740993.25");
+  await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(api.a("PATCH", base)).toHaveLength(1));
+  expect(api.a("PATCH", base)[0].cuerpo).toEqual({
+    fecha_cierre: "2027-03-01T09:30:00-05:00",
+    presupuesto_oficial: "9007199254740993.25",
+  });
+});
+
+test("una lectura anterior que llega tarde no pisa la posterior a la operación", async () => {
+  const api = crearApiFalsa({ conSesion: true, licitacion: "sembrada" });
+  let retener = false;
+  let soltar = () => {};
+  vi.stubGlobal("fetch", async (entrada: RequestInfo | URL, init?: RequestInit) => {
+    const ruta = new URL(String(entrada), window.location.origin).pathname;
+    const respuesta = await api.fetch(entrada, init);
+    if (!retener || ruta !== `${base}/documentos` || (init?.method ?? "GET") !== "GET") return respuesta;
+    // La respuesta se arma ya y se entrega cuando la prueba quiera.
+    retener = false;
+    const copia = new Response(await respuesta.text(), respuesta);
+    await new Promise<void>((resolver) => (soltar = resolver));
+    return copia;
+  });
+  window.history.pushState(null, "", `/licitaciones/${LICITACION_ID}`);
+  render(<Aplicacion />);
+  await screen.findByText(DEFINITIVO, { selector: "td" });
+
+  retener = true;
+  await userEvent.click(en(filaDe(DEFINITIVO), "Reextraer requisitos")); // su relectura queda retenida
+  await waitFor(() => expect(filaDe(DEFINITIVO).textContent).toContain("En cola"));
+  await userEvent.click(en(filaDe(DEFINITIVO), "Retirar"));
+  await userEvent.click(screen.getByRole("button", { name: "Retirar documento" }));
+  await waitFor(() => expect(filaDe(DEFINITIVO).textContent).toContain("Retirado"));
+
+  await act(async () => soltar());
+
+  expect(filaDe(DEFINITIVO).textContent).toContain("Retirado");
 });
