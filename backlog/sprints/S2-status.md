@@ -6,10 +6,11 @@ Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) previsto el 26-dic y sin fe
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
 Actualizado: 2026-12-30, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: aprobar y fusionar #170 (EBI-159, HITL-4). MJ autorizó el 30-dic una corrida de `S1-06-extraccion` en su Mac;
-con el resultado en el PR, un ingeniero revisa a mano las páginas 4, 12, 14 a 17, 25, 29, 32 y 35, pone `hitl-approved`
-y lo fusiona. La sesión del run prepara EBI-160 en una rama apilada sobre #170, que se fusiona después y también es HITL-4.
-Con las dos fusionadas acaba el run: S2-11 y el close. Hay que decidir el calendario (abajo).
+Próxima acción: **no aprobar todavía #170** (EBI-159, HITL-4). La evaluación local del 30-dic en el Mac de MJ mostró que el lector
+pierde texto en las páginas 30, 31 y 33 a 36 del pliego (hallazgo 73). La sesión del run lo corrige; después hay que repetir
+`S1-06-extraccion`, con autorización de MJ, y revisar a mano las páginas de la tarea 1.6.
+EBI-160 va en una rama apilada sobre #170 y se fusiona después; también es HITL-4. Con las dos fusionadas acaba el run: quedan
+S2-11 y el close. Hay que decidir el calendario (abajo).
 
 ## Historias
 
@@ -41,7 +42,7 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 2 | 2 | EBI-154 · Tabla con más de 200 requisitos | `tabla-requisitos-completa` | 3 | merged | [#131](https://github.com/hatrickmario/secopilot/pull/131) | `make e2e-navegador`: 4 de 4 en el Mac de MJ (30-dic) |
 | 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | merged | [#166](https://github.com/hatrickmario/secopilot/pull/166) | `make e2e-navegador`: 4 de 4 en el Mac de MJ (30-dic) |
 | 3 | 1 | S2-10 · EBI-102 · Harness: precedencia y OCR | `harness-precedencia` | 5 | merged | [#165](https://github.com/hatrickmario/secopilot/pull/165) | `make eval CONJUNTO=dev` espera a S2-11 |
-| 4 | 1 | EBI-159 · Texto con fondo y texto superpuesto | `fondos-y-texto-superpuesto` | 5 | awaiting-human | [#170](https://github.com/hatrickmario/secopilot/pull/170) | Gate 2 sin bloqueantes. Falta `## Evaluación local` (autorizada) y `hitl-approved` |
+| 4 | 1 | EBI-159 · Texto con fondo y texto superpuesto | `fondos-y-texto-superpuesto` | 5 | in-progress | [#170](https://github.com/hatrickmario/secopilot/pull/170) | La evaluación local encontró pérdida de texto (hallazgo 73): en corrección. Después, repetirla y `hitl-approved` |
 | 4 | 2 | EBI-160 · Encabezados y filas entre páginas | `encabezados-entre-paginas` | 5 | in-progress | — | Rama apilada sobre #170; HITL-4 |
 
 Fuera del run:
