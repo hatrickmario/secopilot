@@ -40,20 +40,10 @@ en el que ninguna fila tiene más de una celda con texto (FR-05).
 
 ### Requirement: Texto superpuesto
 
-Dos textos dibujados uno encima de otro SHALL leerse enteros, sin intercalar sus caracteres, y un carácter repetido sobre
-sí mismo SHALL leerse una sola vez (FR-05, FR-07).
+Dos textos dibujados uno encima de otro SHALL leerse enteros, sin intercalar sus caracteres (FR-05,
+FR-07).
 
 #### Scenario: Número de fila encima de una celda
 
 - **WHEN** se lee una celda en la que un número de fila está dibujado encima del texto
 - **THEN** el bloque contiene el texto completo de la celda y el número, sin mezclar sus caracteres
-
-#### Scenario: Cifra repetida encima
-
-- **WHEN** se lee un importe en el que una cifra está dibujada otra vez sobre sí misma
-- **THEN** el bloque contiene el importe con cada cifra una sola vez
-
-#### Scenario: Carácter invisible
-
-- **WHEN** se lee un importe con una cifra blanca, sin fondo de color, pisada por una cifra visible
-- **THEN** el bloque contiene solo las cifras visibles

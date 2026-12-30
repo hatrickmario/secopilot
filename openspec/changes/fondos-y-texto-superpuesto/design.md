@@ -12,7 +12,7 @@ estrategia `lines`, y pdfplumber toma también como bordes los cuatro lados de c
   numeración de las tablas de la página.
 - **Fábricas** (`backend/tests/fabricas/pdf.py`): `texto_con_fondo_sint(variante: VarianteFondo) -> bytes`, con
   `VarianteFondo` en `parrafo`, `celda_de_varios_renglones`, `fondo_gris_por_renglon`, `celdas_de_color`, `lineas_de_relleno`, `recuadro`,
-  `numero_encima`, `cifra_repetida`, `caracter_blanco` y `filas_alternas`. Las escribe el
+  `numero_encima` y `filas_alternas`. Las escribe el
   dev; el tester dice en su informe qué necesita.
 
 ## Decisions
@@ -34,8 +34,6 @@ estrategia `lines`, y pdfplumber toma también como bordes los cuatro lados de c
   (0,5 pt). Si dos trazos de una línea se pisan (dos caracteres comparten más de un tercio del ancho del más estrecho),
   no se intercalan: cada uno se lee entero, en el orden de su primer carácter y separados por un espacio. Sin caracteres
   pisados, la lectura es la de hoy.
-- **Carácter repetido.** El mismo carácter dibujado otra vez encima (más de dos tercios del ancho y misma línea) sale una
-  sola vez, y un carácter blanco pisado por otro visible no sale.
 - **Lo que no se hace.** No se corrigen cifras por su formato: el lector no adivina un importe.
 
 ## Diagnóstico previo
@@ -49,9 +47,10 @@ MJ lanzó `diagnostico_tablas.py` sobre el pliego de la demo el 30-dic (14 pági
   p. 4 y 28. Quitar solo los blancos dejaba esas filas partidas, columnas dobles a 5 o 6 pt y tablas falsas anidadas. La
   regla nueva está probada con PDF sintéticos que reproducen los tres efectos.
 - **Número encima: confirmado en la p. 35.** El número va en negrita sobre el texto, en la misma línea y con otra fuente.
-- **Importe de la p. 4: sin causa todavía.** En esa tabla no hay caracteres pisados, así que «Carácter repetido» y «Carácter
-  blanco» no lo explican. MJ lanza una segunda medición, solo de esa celda, antes del tester. Si no los confirma, se quitan
-  esas dos reglas y sus escenarios.
+- **Importe de la p. 4: no es un fallo del lector.** Una segunda medición de esa celda (`diagnostico_importe.py`, 30-dic)
+  muestra que el PDF trae escrito el cero de más: diez cifras seguidas, del mismo color, letra y tamaño, sin nada encima. El
+  TOTAL de la misma tabla trae nueve. Se retiran las reglas de carácter repetido y carácter blanco, que solo existían por
+  ese importe.
 
 ## Respuestas de la lectura en frío (DoR, 29-dic)
 
@@ -62,8 +61,7 @@ Mandan sobre lo anterior de este archivo.
 2. **Orden y línea.** Los trazos pisados se ordenan por su `x0`, y a igualdad, por su orden en el PDF. Son de una misma
    línea si su `top` dista 3 pt o menos. Los espacios no cuentan como pisados. La regla vale en las celdas y fuera de
    las tablas, con los caracteres ya girados.
-3. **Carácter blanco.** Un carácter blanco pisado por otro visible no sale, salvo que detrás tenga un relleno de color
-   (un rótulo blanco sobre fondo oscuro es visible). Tiene su escenario.
+3. **Carácter blanco.** Retirada el 30-dic con el diagnóstico: ningún caso real la necesita.
 4. **Giro.** `_giro_de_tabla` se calcula con todas las tablas halladas y los recuadros se descartan después. Las líneas
    de un recuadro descartado salen de `_bloques_de_texto`, como el resto del texto. Una celda combinada cuenta como una.
 5. **Herencia.** Un recuadro de texto no hereda ni deja encabezado: rompe la continuación entre las tablas que separa.
