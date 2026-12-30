@@ -2,10 +2,10 @@
 
 - [x] 1.1 Antes del rojo: MJ lanzó `diagnostico_tablas.py` sobre el pliego (30-dic) y el `design.md` se corrigió con él
 - [x] 1.1b Segunda medición, de la celda del importe de la p. 4 (30-dic): el cero de más está en el PDF
-- [ ] 1.2 `lectores/pdf.py`: solo los bordes que cuentan al buscar tablas
-- [ ] 1.3 `lectores/pdf.py`: un recuadro sin más de una celda con texto por fila se lee como texto
-- [ ] 1.4 `lectores/pdf.py`: texto superpuesto por trazos
-- [ ] 1.5 Fábrica `texto_con_fondo_sint`
+- [x] 1.2 `lectores/pdf.py`: solo los bordes que cuentan al buscar tablas
+- [x] 1.3 `lectores/pdf.py`: un recuadro sin más de una celda con texto por fila se lee como texto
+- [x] 1.4 `lectores/pdf.py`: texto superpuesto por trazos
+- [x] 1.5 Fábrica `texto_con_fondo_sint`
 - [ ] 1.6 PR con `## Evaluación local`: `S1-06-extraccion` frente a la medición del 29-dic (propuestas, % de citas
   verificadas y número de tablas), y las páginas 4, 12, 14 a 17, 25, 29 y 32 revisadas a mano
 
@@ -39,4 +39,14 @@ none
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+Sin cambios en `## Public interface`. Precisiones y diferencias con `design.md`:
+
+- **Fino blanco fuera de las tablas dibujadas** (el diseño no lo dice): solo cuenta si toca un relleno de color, que es
+  cuando se ve. Sobre el papel no es un borde.
+- **Tabla cebreada:** los rellenos de color con los que se comparan los lados de un blanco son los de fuera de las tablas
+  dibujadas, los únicos que aportan bordes.
+- **Recuadro de una sola celda:** pdfplumber nunca lo tuvo por tabla, así que sigue como estaba y no corta la herencia.
+- **Texto partido en varios trazos:** el de encima se lee detrás del tramo contiguo que pisa (hueco de hasta 3 pt), no en
+  mitad de una palabra.
+- **Prueba unitaria de `leer-pdf`:** `test_en_una_pagina_girada_cada_etiqueta_sigue_junto_a_su_valor` usaba una tabla con
+  texto en una sola celda, que ahora es un recuadro; lleva texto en las dos.
