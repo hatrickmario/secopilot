@@ -39,6 +39,8 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 2 | 2 | EBI-154 · Tabla con más de 200 requisitos | `tabla-requisitos-completa` | 3 | merged | [#131](https://github.com/hatrickmario/secopilot/pull/131) | Falta `make e2e-navegador` (ingeniero) |
 | 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | todo | — | Empieza con S2-08b fusionada |
 | 3 | 1 | S2-10 · EBI-102 · Harness: precedencia y OCR | `harness-precedencia` | 5 | todo | — | Empieza con S2-06 fusionada; `make eval CONJUNTO=dev` espera a S2-11 |
+| 4 | 1 | EBI-159 · Texto con fondo y texto superpuesto | `fondos-y-texto-superpuesto` | 5 | todo | — | Añadida el 29-dic (P26). Falta aprobar el change y el diagnóstico de MJ (P27); HITL-4 |
+| 4 | 2 | EBI-160 · Encabezados y filas entre páginas | `encabezados-entre-paginas` | 5 | todo | — | Añadida el 29-dic (P26). Empieza con EBI-159 fusionada; HITL-4 |
 
 Fuera del run:
 
@@ -61,6 +63,7 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
   corrigen antes de que la interfaz resalte zonas.
 - 29-dic, MJ (#154, aprobada por Fabián): la cita que copia los pares `encabezado: valor` se acepta y el requisito guarda el
   texto literal de la fila entera. Sin esto, `S1-06-extraccion` bajaba al 87,5 % de citas verificadas.
+- 29-dic, MJ: EBI-159 y EBI-160 (hallazgos 36 y 43 a 47) entran en el Sprint 2 (P26 de `S2-plan.md`).
 - 29-dic, MJ: autoriza `make grabar` para EBI-78, una vez. Lanzada en su Mac: 10 grabaciones.
 - 29-dic, Fabián (#151): se aceptan los hallazgos 35 y 36, sin efecto visible en el pliego real; las celdas 18 y 26 (`OBJETO`
   largo) no bloquean.
@@ -78,8 +81,6 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
   close si se amplía.
 - Texto en diagonal legítimo (hallazgo 16): aceptar la regla del ángulo o afinarla.
 
-- Texto leído como tabla y filas partidas (hallazgos 43 a 46, revisión de MJ del 29-dic): la sesión del run propone dos
-  historias HITL-4 en el Sprint 3, primero el 43, que es el más extendido. Lo deciden los ingenieros en el close.
 - Qué historia lleva el localizador a `Cita` (hallazgo 22): S2-09 o una nueva, porque cambia el contrato.
 
 
