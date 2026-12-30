@@ -25,8 +25,11 @@ from secopilot.api.dependencias import (
     sesion_actual,
 )
 from secopilot.api.errores import (
+    archivo_rechazado,
     archivos_ausentes,
+    documento_duplicado,
     documento_no_encontrado,
+    documento_retirado,
     licitacion_no_encontrada,
     licitacion_publicada,
     peticion_demasiado_grande,
@@ -41,16 +44,20 @@ from secopilot.contrato.documentos import (
     ResultadoSubida,
 )
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.documentos import nombre_base
+from secopilot.dominio.documentos import Causa, DocumentoRetirado, nombre_base
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import (
     ArchivoSubido,
+    DocumentoConEstado,
     DocumentoInexistente,
+    ReemplazoRechazado,
     abrir_contenido,
     adjuntar,
     corregir_documento,
     listar_bloques,
     listar_documentos,
+    reemplazar_documento,
+    retirar_documento,
 )
 from secopilot.servicios.licitaciones import LicitacionInexistente, LicitacionPublicada
 from secopilot.servicios.sesiones import SesionActual
@@ -71,6 +78,19 @@ CUERPO_MULTIPART: dict[str, Any] = {
         }
     },
 }
+CAMPO_REEMPLAZO = "archivo"
+CUERPO_REEMPLAZO: dict[str, Any] = {
+    "required": True,
+    "content": {
+        "multipart/form-data": {
+            "schema": {
+                "type": "object",
+                "properties": {CAMPO_REEMPLAZO: {"type": "string", "format": "binary"}},
+                "required": [CAMPO_REEMPLAZO],
+            }
+        }
+    },
+}
 BINARIO = {"schema": {"type": "string", "format": "binary"}}
 
 
@@ -81,6 +101,22 @@ def disposicion(nombre: str) -> str:
     cabecera.
     """
     return f"attachment; filename*=UTF-8''{quote(nombre_base(nombre))}"
+
+
+def _a_contrato(x: DocumentoConEstado, contenedor: Contenedor) -> Documento:
+    return Documento.desde_dominio(
+        x.documento,
+        x.estado,
+        x.lectura,
+        x.causa_fallo,
+        x.requisitos_descartados,
+        x.paginas_sin_extraer,
+        x.rechazados,
+        paginas_ocr=x.paginas_ocr,
+        vigencia_sistema=x.vigencia_sistema,
+        trabajo_fallido_id=x.trabajo_fallido_id,
+        umbral_calidad=contenedor.umbrales.calidad_lectura_umbral,
+    )
 
 
 def _declarar(extra: dict[int | str, dict[str, Any]], **openapi_extra: Any) -> dict[str, Any]:
@@ -110,8 +146,10 @@ def con_limite(request: Request, limite: int) -> Request:
 
 
 @asynccontextmanager
-async def archivos_subidos(request: Request, contenedor: Contenedor) -> AsyncIterator[list[ArchivoSubido]]:
-    """Los archivos del campo `archivos`, con el límite por petición aplicado por cabecera y mientras llegan.
+async def archivos_subidos(
+    request: Request, contenedor: Contenedor, campo: str = CAMPO
+) -> AsyncIterator[list[ArchivoSubido]]:
+    """Los archivos del campo `campo` (`archivos`), con el límite por petición aplicado por cabecera y mientras llegan.
 
     413 si la petición pasa del límite y 422 si no trae ninguno. Los archivos se cierran al salir.
     """
@@ -122,10 +160,10 @@ async def archivos_subidos(request: Request, contenedor: Contenedor) -> AsyncIte
     formulario = await con_limite(request, limite).form()
     try:
         archivos = [
-            ArchivoSubido(x.filename or "", x.file) for x in formulario.getlist(CAMPO) if isinstance(x, UploadFile)
+            ArchivoSubido(x.filename or "", x.file) for x in formulario.getlist(campo) if isinstance(x, UploadFile)
         ]
         if not archivos:
-            raise archivos_ausentes()
+            raise archivos_ausentes(campo)
         yield archivos
     finally:
         await formulario.close()
@@ -193,21 +231,7 @@ def listar(
         documentos = listar_documentos(contenedor, licitacion_id, owner_id=owner_id)
     except LicitacionInexistente:
         raise licitacion_no_encontrada() from None
-    elementos = [
-        Documento.desde_dominio(
-            x.documento,
-            x.estado,
-            x.lectura,
-            x.causa_fallo,
-            x.requisitos_descartados,
-            x.paginas_sin_extraer,
-            x.rechazados,
-            paginas_ocr=x.paginas_ocr,
-            vigencia_sistema=x.vigencia_sistema,
-            umbral_calidad=contenedor.umbrales.calidad_lectura_umbral,
-        )
-        for x in documentos
-    ]
+    elementos = [_a_contrato(x, contenedor) for x in documentos]
     return ListaDocumentos(elementos=elementos, total=len(elementos))
 
 
@@ -242,18 +266,90 @@ def corregir(
         raise licitacion_publicada() from None
     except DocumentoInexistente:
         raise documento_no_encontrado() from None
-    return Documento.desde_dominio(
-        x.documento,
-        x.estado,
-        x.lectura,
-        x.causa_fallo,
-        x.requisitos_descartados,
-        x.paginas_sin_extraer,
-        x.rechazados,
-        paginas_ocr=x.paginas_ocr,
-        vigencia_sistema=x.vigencia_sistema,
-        umbral_calidad=contenedor.umbrales.calidad_lectura_umbral,
-    )
+    return _a_contrato(x, contenedor)
+
+
+@router.delete(
+    "/licitaciones/{licitacion_id}/documentos/{documento_id}",
+    summary="Retirar un documento de un borrador",
+    response_model=Documento,
+    **_declarar(
+        {
+            404: respuesta_problema("La licitación no existe o el documento no es suyo (`documento-no-encontrado`)"),
+            409: respuesta_problema("La licitación ya está publicada (`licitacion-publicada`)"),
+        }
+    ),
+)
+def retirar(
+    licitacion_id: UUID,
+    documento_id: UUID,
+    owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Documento:
+    """Lo deja `retirado`: sus propuestas dejan de contar sin borrarse. No se deshace.
+
+    El original y los bloques se conservan. Un ZIP retira además los documentos que salieron de él. Retirar uno ya
+    retirado responde 200 sin cambiar nada.
+    """
+    try:
+        x = retirar_documento(contenedor, licitacion_id, documento_id, owner_id=owner_id)
+    except LicitacionInexistente:
+        raise licitacion_no_encontrada() from None
+    except LicitacionPublicada:
+        raise licitacion_publicada() from None
+    except DocumentoInexistente:
+        raise documento_no_encontrado() from None
+    return _a_contrato(x, contenedor)
+
+
+@router.put(
+    "/licitaciones/{licitacion_id}/documentos/{documento_id}",
+    summary="Reemplazar un documento de un borrador",
+    status_code=201,
+    response_model=Documento,
+    **_declarar(
+        {
+            404: respuesta_problema("La licitación no existe o el documento no es suyo (`documento-no-encontrado`)"),
+            409: respuesta_problema(
+                "`licitacion-publicada`, `documento-retirado` o `documento-duplicado` (la huella ya está en la "
+                "licitación)"
+            ),
+            413: respuesta_problema("La petición pasa del límite por petición (`peticion-demasiado-grande`)"),
+            422: respuesta_problema("No trae `archivo`, o el archivo no se admite (`archivo-rechazado`, con `causa`)"),
+        },
+        requestBody=CUERPO_REEMPLAZO,
+    ),
+)
+async def reemplazar(
+    licitacion_id: UUID,
+    documento_id: UUID,
+    request: Request,
+    owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Documento:
+    """El archivo ocupa el lugar del documento, que queda `retirado`, y se procesa como cualquiera.
+
+    Multipart con un campo `archivo`, con las comprobaciones de la subida. Las decisiones sobre los requisitos se
+    conservan donde coinciden el texto literal y la unidad.
+    """
+    try:
+        async with archivos_subidos(request, contenedor, CAMPO_REEMPLAZO) as archivos:
+            x = await run_in_threadpool(
+                reemplazar_documento, contenedor, licitacion_id, documento_id, archivos[0], owner_id=owner_id
+            )
+    except LicitacionInexistente:
+        raise licitacion_no_encontrada() from None
+    except LicitacionPublicada:
+        raise licitacion_publicada() from None
+    except DocumentoInexistente:
+        raise documento_no_encontrado() from None
+    except DocumentoRetirado:
+        raise documento_retirado() from None
+    except ReemplazoRechazado as rechazo:
+        if rechazo.causa is Causa.duplicado:
+            raise documento_duplicado() from None
+        raise archivo_rechazado(rechazo.causa) from None
+    return _a_contrato(x, contenedor)
 
 
 @router.get(

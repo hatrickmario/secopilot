@@ -148,6 +148,15 @@ class Clasificacion:
         return ValorDoble(Vigencia.vigente, self.vigencia_usuario)
 
 
+def clasificacion_heredada(anterior: Clasificacion) -> Clasificacion:
+    """Lo que hereda el documento que reemplaza a otro: las correcciones del usuario, salvo la de vigencia."""
+    return Clasificacion(
+        rol_usuario=anterior.rol_usuario,
+        version_usuario=anterior.version_usuario,
+        categorias_usuario=anterior.categorias_usuario,
+    )
+
+
 def corregir_clasificacion(actual: Clasificacion, cambios: CorreccionClasificacion) -> Clasificacion:
     """La clasificación con los valores del usuario de `cambios`; los del sistema no se tocan."""
     categorias = actual.categorias_usuario
@@ -203,6 +212,20 @@ class Documento:
     formato: Formato = Formato.pdf
     clasificacion: Clasificacion = Clasificacion()
     codigos_aviso: tuple[str, ...] = ()  # los de los términos hallados al leerlo (`dominio.precedencia`)
+    # El id del primer documento de su cadena de reemplazos (S2-plan §4.8); sin indicarlo, el propio.
+    linaje_id: UUID | None = None
+    reemplaza_a: UUID | None = None
+    reemplazado_por: UUID | None = None
+    retirado_en: datetime | None = None  # retirado: no se deshace y manda sobre cualquier vigencia
+
+    def __post_init__(self) -> None:
+        if self.linaje_id is None:
+            object.__setattr__(self, "linaje_id", self.id)
+
+    @property
+    def linaje(self) -> UUID:
+        assert self.linaje_id is not None  # noqa: S101 - lo fija `__post_init__`
+        return self.linaje_id
 
 
 @dataclass(frozen=True)
@@ -222,6 +245,10 @@ class DocumentoEmpresa:
 
 class DocumentoExistente(Exception):
     """La licitación (o el repositorio de la empresa) ya tiene un documento con esa huella."""
+
+
+class DocumentoRetirado(Exception):
+    """El documento está retirado: no se puede reemplazar ni reintentar sus trabajos."""
 
 
 class ClaveAjena(Exception):

@@ -9,7 +9,7 @@ from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.cumplimiento import ResultadoValoracion
 from secopilot.dominio.documentos import ResultadoClasificacion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
-from secopilot.dominio.requisitos import ExtraccionOmitida, ResultadoExtraccion
+from secopilot.dominio.requisitos import EtapaOmitida, ResultadoExtraccion
 from secopilot.dominio.revision import ResultadoValidacion
 from secopilot.dominio.zip import ResultadoExpansion
 
@@ -19,7 +19,7 @@ ResultadoDeDocumento = (
     | ResultadoClasificacion
     | ResultadoIndexacion
     | ResultadoExtraccion
-    | ExtraccionOmitida
+    | EtapaOmitida
     | ResultadoValidacion
     | ResultadoExpansion
 )

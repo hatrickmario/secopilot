@@ -232,6 +232,7 @@ def test_encolar_rechaza_un_tipo_de_propietario_desconocido() -> None:
 FUNCIONES_DE_ACCESO_GLOBAL = {
     "secopilot.trabajos.cola.reclamar",
     "secopilot.trabajos.cola.reencolar_vencidos",
+    "secopilot.trabajos.cola.reconciliar_documentos_sin_trabajo",
 }
 
 
@@ -250,7 +251,7 @@ def _funciones_marcadas_en_todos_los_modulos() -> set[str]:
     return marcadas
 
 
-def test_solo_reclamar_y_reencolar_vencidos_son_acceso_global() -> None:
+def test_la_lista_de_acceso_global_esta_cerrada() -> None:
     assert _funciones_marcadas_en_todos_los_modulos() == FUNCIONES_DE_ACCESO_GLOBAL
     assert FUNCIONES_DE_ACCESO_GLOBAL == cola.ACCESO_GLOBAL
 

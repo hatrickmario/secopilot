@@ -42,7 +42,7 @@ def publicar_licitacion(contenedor: Contenedor, licitacion_id: UUID, *, owner_id
         [d.id for d in documentos if d.tipo_contenido is not TipoContenido.zip and d.id not in no_vigentes],
         [t for t in trabajos if t.unidad_id not in excluidos],
         hay_pendientes=any(r.documento_id not in no_vigentes for r in pendientes),
-        contenedores=[d.id for d in documentos if d.tipo_contenido is TipoContenido.zip],
+        contenedores=[d.id for d in documentos if d.tipo_contenido is TipoContenido.zip and d.id not in no_vigentes],
         con_rol_fijado=[d.id for d in documentos if d.clasificacion.rol_usuario is not None],
     )
     if incumplidas:
