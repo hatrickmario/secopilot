@@ -93,12 +93,78 @@ class BloqueLeido:
 
 
 @dataclass(frozen=True)
+class Rotulo:
+    """Un rótulo de encabezado y los lados de su celda, en las coordenadas de la vista en que se lee la tabla."""
+
+    x0: float
+    x1: float
+    texto: str
+
+
+@dataclass(frozen=True)
+class Linea:
+    """Una línea de texto o una fila de tabla: su caja en la página (`caja`) y en la vista derecha (`vista`)."""
+
+    texto: str
+    caja: Caja
+    vista: Caja
+    negrita: bool = False  # solo se mira en el texto del margen superior
+
+
+@dataclass(frozen=True)
+class Pendiente:
+    """Una fila de rótulos sola al final de una página: pasa a encabezado si la tabla sigue en la siguiente.
+
+    `bloques` son el texto, la caja en la página y el sitio de los que la sustituyen.
+    """
+
+    rotulos: tuple[Rotulo, ...]
+    bloques: tuple[tuple[str, Caja, str], ...]
+
+
+@dataclass(frozen=True)
+class TablaDePagina:
+    """Lo que de una tabla hace falta para saber si la de la página siguiente la continúa.
+
+    `caja`, `verticales` y `con_texto` (las que limitan una celda con texto) van en la vista, girada `giro` grados.
+    `es_texto` marca un recuadro, que no es una tabla. `alcance` es desde y hasta dónde siguen dibujadas todas sus
+    verticales: más allá de `caja` hay una fila cortada por el salto de página, abierta.
+    """
+
+    numero: int
+    filas: tuple[Linea, ...]
+    caja: Caja
+    giro: int
+    verticales: tuple[float, ...]
+    con_texto: tuple[float, ...]
+    rotulos: tuple[Rotulo, ...] = ()
+    es_texto: bool = False
+    pendiente: Pendiente | None = None
+    alcance: tuple[float, float] | None = None
+
+
+@dataclass(frozen=True)
+class Geometria:
+    """Lo que una página de PDF deja a la siguiente. `lineas` es su texto de fuera de las tablas.
+
+    `encabeza_anterior` es la tabla de la página anterior cuya fila sola resultó ser el encabezado de una de esta.
+    """
+
+    arriba: float
+    abajo: float
+    lineas: tuple[Linea, ...] = ()
+    tablas: tuple[TablaDePagina, ...] = ()
+    encabeza_anterior: TablaDePagina | None = None
+
+
+@dataclass(frozen=True)
 class Unidad:
     numero: int
     requiere_ocr: bool
     bloques: list[BloqueLeido]
     tabla_sin_estructura: bool = False
     encabezado_final: tuple[str, ...] | None = None  # el de su última tabla, por si sigue en la página siguiente
+    geometria: Geometria | None = None  # solo en el texto nativo de un PDF
 
 
 @dataclass(frozen=True)

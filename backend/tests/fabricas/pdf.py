@@ -646,3 +646,217 @@ def texto_con_fondo_sint(variante: VarianteFondo) -> bytes:
     lienzo.showPage()
     lienzo.save()
     return salida.getvalue()
+
+
+class VarianteEntrePaginas(StrEnum):
+    """Las tablas entre páginas de EBI-160. Las medidas están en `test_encabezados_entre_paginas`."""
+
+    encabezado_al_final = "encabezado_al_final"
+    tabla_independiente = "tabla_independiente"
+    fila_cortada = "fila_cortada"
+    titulo_combinado = "titulo_combinado"
+    fila_total = "fila_total"
+    columnas_desplazadas = "columnas_desplazadas"
+
+
+_COLUMNAS_ENTRE = (72, 222, 372, 522)
+_COLUMNAS_CORTADA = (72, 142, 402, 522)
+# (alto, verticales, celdas); una celda es un texto o sus renglones.
+_FilaEntre = tuple[float, tuple[float, ...], tuple[str | tuple[str, ...], ...]]
+
+
+def _fila_entre(
+    *celdas: str | tuple[str, ...], xs: tuple[float, ...] = _COLUMNAS_ENTRE, alto: float = 24
+) -> _FilaEntre:
+    return alto, xs, celdas
+
+
+def _texto_entre(lienzo: Canvas, x: float, y: float, texto: str, negrita: bool = False) -> None:
+    lienzo.setFont("Helvetica-Bold" if negrita else "Helvetica", 10)
+    lienzo.drawString(x, y, texto)
+
+
+def _tabla_entre(lienzo: Canvas, arriba: float, filas: Sequence[_FilaEntre], negritas: Sequence[int] = ()) -> None:
+    y = arriba
+    lienzo.line(72, y, 522, y)
+    for n, (alto, xs, celdas) in enumerate(filas):
+        for x in xs:
+            lienzo.line(x, y, x, y - alto)
+        for x, celda in zip(xs, celdas, strict=False):
+            for k, renglon in enumerate((celda,) if isinstance(celda, str) else celda):
+                if renglon:
+                    _texto_entre(lienzo, x + 6, y - 16 - 14 * k, renglon, n in negritas)
+        y -= alto
+        lienzo.line(72, y, 522, y)
+
+
+def _entre_encabezado_al_final(c: Canvas) -> None:
+    _texto_entre(c, 72, 720, "SINT Equipo de trabajo minimo del proceso")
+    _tabla_entre(c, 130, [_fila_entre("SINT Cargo", "SINT Perfil", "SINT Cantidad")])
+    c.showPage()
+    _tabla_entre(
+        c,
+        720,
+        [
+            _fila_entre("SINT director", "SINT ingeniero", "SINT uno"),
+            _fila_entre("SINT analista", "SINT tecnologo", "2"),
+            _fila_entre("SINT gestor", "SINT administrador", "3"),
+        ],
+    )
+    _texto_entre(c, 72, 610, "SINT Fin del equipo de trabajo")
+
+
+def _entre_tabla_independiente(c: Canvas) -> None:
+    cab = _fila_entre("SINT Indicador", "SINT Formula", "SINT Minimo")
+    _tabla_entre(c, 700, [cab, _fila_entre("SINT liquidez", "SINT activo", "1,50")], negritas=(0,))
+    c.showPage()
+    _texto_entre(c, 72, 680, "SINT Documentos que acompanan la oferta")
+    _tabla_entre(
+        c,
+        650,
+        [
+            _fila_entre("SINT acta", "SINT gerente", "SINT original"),
+            _fila_entre("SINT poliza", "SINT contador", "SINT copia"),
+        ],
+    )
+    c.showPage()
+    _texto_entre(c, 72, 680, "SINT Cronograma de la seleccion")
+    _tabla_entre(
+        c,
+        650,
+        [_fila_entre("SINT Etapa", "SINT Lugar", "SINT Dias"), _fila_entre("SINT cierre", "SINT plataforma", "5")],
+        negritas=(0,),
+    )
+    c.showPage()
+    xs = (72, 172, 422, 522)
+    _tabla_entre(
+        c,
+        720,
+        [
+            _fila_entre("SINT anexo", "SINT carta de compromiso", "SINT firmado", xs=xs),
+            _fila_entre("SINT formato", "SINT declaracion juramentada", "SINT escaneado", xs=xs),
+        ],
+    )
+
+
+_COLUMNAS_CORTADA = (72, 142, 402, 522)
+
+
+def _marco_entre(lienzo: Canvas, n: int) -> None:
+    _texto_entre(lienzo, 72, 690, "SINT Entidad Alfa - pliego de condiciones")
+    _texto_entre(lienzo, 72, 100, f"SINT pagina {n} de 9")
+
+
+def _entre_fila_cortada(c: Canvas) -> None:
+    _marco_entre(c, 1)
+    _tabla_entre(
+        c,
+        230,
+        [
+            _fila_entre("SINT Item", "SINT Requisito", "SINT Soporte", xs=_COLUMNAS_CORTADA),
+            _fila_entre("1", "SINT registro mercantil vigente", "SINT certificado", xs=_COLUMNAS_CORTADA),
+            _fila_entre(
+                "2",
+                ("SINT El proponente debe constituir la garantia", "SINT de seriedad de la oferta por el diez"),
+                "SINT poliza",
+                xs=_COLUMNAS_CORTADA,
+                alto=52,
+            ),
+        ],
+        negritas=(0,),
+    )
+    c.showPage()
+    _marco_entre(c, 2)
+    _tabla_entre(
+        c,
+        660,
+        [
+            _fila_entre(
+                "",
+                ("SINT por ciento del presupuesto oficial y por", "SINT todo el plazo del proceso."),
+                "SINT original",
+                xs=_COLUMNAS_CORTADA,
+                alto=38,
+            ),
+            _fila_entre("3", "SINT carta de presentacion", "SINT formato", xs=_COLUMNAS_CORTADA),
+        ],
+    )
+
+
+def _titulo_entre() -> _FilaEntre:
+    return _fila_entre("SINT Capacidad financiera del proponente", xs=(72, 522))
+
+
+def _entre_titulo_combinado(c: Canvas) -> None:
+    cab = _fila_entre("SINT Indicador", "SINT Formula", "SINT Minimo")
+    _tabla_entre(
+        c,
+        700,
+        [
+            _titulo_entre(),
+            cab,
+            _fila_entre("SINT liquidez", "SINT activo sobre pasivo", "1,50"),
+            _fila_entre("SINT endeudamiento", "SINT pasivo sobre activo", "0,70"),
+        ],
+        negritas=(0, 1),
+    )
+    c.showPage()
+    _tabla_entre(
+        c,
+        720,
+        [
+            _titulo_entre(),
+            cab,
+            _fila_entre("SINT cobertura", "SINT utilidad sobre gasto", "2,00"),
+            _fila_entre("SINT capital", "SINT activo menos pasivo", "3,00"),
+        ],
+        negritas=(0, 1),
+    )
+
+
+def _entre_fila_total(c: Canvas) -> None:
+    _tabla_entre(
+        c,
+        700,
+        [
+            _fila_entre("SINT Presupuesto oficial del proceso", xs=(72, 522)),
+            _fila_entre("SINT Numero rubro", "SINT Nombre", "SINT Valor"),
+            _fila_entre("SINT 2.1", "SINT licencias", "1.000.000"),
+            _fila_entre("SINT 2.2", "SINT soporte", "2.500.000"),
+            _fila_entre("SINT TOTAL presupuesto oficial", "3.500.000", xs=(72, 372, 522)),
+        ],
+        negritas=(0, 1),
+    )
+
+
+def _entre_columnas_desplazadas(c: Canvas) -> None:
+    xs = (72, 227, 366, 522)
+    _tabla_entre(
+        c,
+        700,
+        [
+            _fila_entre("SINT Equipo", "SINT Cantidad", "SINT Meses"),
+            _fila_entre("SINT servidor", "2", "12", xs=xs),
+            _fila_entre("SINT portatil", "4", "6", xs=xs),
+            _fila_entre("SINT impresora", "1", "3", xs=xs),
+        ],
+        negritas=(0,),
+    )
+
+
+def tabla_entre_paginas_sint(variante: VarianteEntrePaginas) -> bytes:
+    """PDF sintético de tablas a caballo entre páginas (change `encabezados-entre-paginas`)."""
+    dibujos: dict[VarianteEntrePaginas, Callable[[Canvas], None]] = {
+        VarianteEntrePaginas.encabezado_al_final: _entre_encabezado_al_final,
+        VarianteEntrePaginas.tabla_independiente: _entre_tabla_independiente,
+        VarianteEntrePaginas.fila_cortada: _entre_fila_cortada,
+        VarianteEntrePaginas.titulo_combinado: _entre_titulo_combinado,
+        VarianteEntrePaginas.fila_total: _entre_fila_total,
+        VarianteEntrePaginas.columnas_desplazadas: _entre_columnas_desplazadas,
+    }
+    salida = BytesIO()
+    lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0)
+    dibujos[variante](lienzo)
+    lienzo.showPage()
+    lienzo.save()
+    return salida.getvalue()

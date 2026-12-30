@@ -19,9 +19,11 @@ from reportlab.pdfgen.canvas import Canvas
 from secopilot.lectores.comun import BloqueLeido, Caja
 from secopilot.lectores.pdf import leer_pdf
 from tests.fabricas.pdf import (
+    VarianteEntrePaginas,
     VarianteFondo,
     VarianteTabla,
     pliego_sint,
+    tabla_entre_paginas_sint,
     tabla_sint,
     texto_con_fondo_sint,
 )
@@ -138,6 +140,7 @@ NUEVAS = {
 def _fabricadas() -> dict[str, bytes]:
     return {
         **{v.value: tabla_sint(v) for v in VarianteTabla},
+        **{v.value: tabla_entre_paginas_sint(v) for v in VarianteEntrePaginas},
         **{v.value: texto_con_fondo_sint(v) for v in VarianteFondo if v is not VarianteFondo.numero_encima},
         "pliego_con_tabla": pliego_sint(1, tabla=[["SINT uno", "", "SINT tres"], ["SINT a", "SINT b", "SINT c"]]),
         **{nombre: _pdf(dibujar) for nombre, dibujar in NUEVAS.items()},

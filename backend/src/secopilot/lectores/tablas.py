@@ -41,11 +41,15 @@ Orientacion = Literal["arriba", "abajo", "izquierda", "derecha", "sin_encabezado
 
 @dataclass(frozen=True)
 class Celda:
-    """`negrita` lo da la fuente del PDF; `es_th`, una celda `<th>` del HTML del OCR."""
+    """`negrita` lo da la fuente del PDF; `es_th`, una celda `<th>` del HTML del OCR.
+
+    `abarca` son las columnas que ocupa una celda combinada: el mismo objeto va en todas sus posiciones.
+    """
 
     texto: str
     negrita: bool = False
     es_th: bool = False
+    abarca: int = 1
 
 
 @dataclass(frozen=True)
@@ -53,7 +57,8 @@ class TablaNormalizada:
     """Un registro por fila. Los índices dicen de dónde sale cada cosa en las celdas de entrada.
 
     `registros` es la fila (o la columna, si se transpuso) de cada registro; `lineas_encabezado`, las del encabezado,
-    vacías si se heredó de la página anterior; `campos`, las columnas (o las filas) que se conservan.
+    vacías si se heredó de la página anterior; `campos`, las columnas (o las filas) que se conservan. `titulo` es el
+    de la celda que abarca toda la tabla, apartado de los rótulos, y `linea_titulo`, su fila.
     """
 
     encabezados: list[str]
@@ -62,6 +67,8 @@ class TablaNormalizada:
     registros: list[int] = field(default_factory=list)
     lineas_encabezado: list[int] = field(default_factory=list)
     campos: list[int] = field(default_factory=list)
+    titulo: str = ""
+    linea_titulo: int | None = None
 
 
 @dataclass(frozen=True)
@@ -99,6 +106,11 @@ def _por_marcas(lineas: Lineas, unir: bool, anio_vale: bool) -> int:
         if 0 < k < len(lineas):
             return k if unir else 1
     return 0
+
+
+def es_rotulo(texto: str) -> bool:
+    """Si es un texto que no es un número."""
+    return bool(texto) and not _es_numero(texto)
 
 
 def _rotula(celda: Celda, vecina: Celda) -> bool:
@@ -240,13 +252,54 @@ def _unir(partes: Sequence[str]) -> str:
     return " ".join(unidas)
 
 
+def _es_titulo(fila: list[Celda], columnas: Sequence[int]) -> bool:
+    """Si una sola celda combinada ocupa todas las `columnas`."""
+    celda = fila[columnas[0]]
+    return bool(celda.texto) and all(fila[j] is celda for j in columnas)
+
+
+def _sin_marca_arriba(rejilla: Lineas, orientacion: Orientacion, heredado: Sequence[str] | None) -> bool:
+    return orientacion == "arriba" and heredado is None and not _de_marcas(rejilla, "arriba")
+
+
+def _es_fila_suelta(fila: list[Celda]) -> bool:
+    """Si es una sección o un trozo de fila y no un encabezado.
+
+    Tiene un solo texto, o celdas vacías y algún número. Un encabezado puede dejar vacía una esquina.
+    """
+    con_texto = {id(c): c for c in fila if c.texto}.values()
+    vacias = any(not c.texto for c in fila)
+    return len(fila) > 1 and (len(con_texto) < 2 or (vacias and not all(es_rotulo(c.texto) for c in con_texto)))
+
+
+def _leer_rejilla(
+    completas: Lineas, utiles: list[int], previo: Sequence[str] | None, continua: bool
+) -> tuple[list[int], Lineas, list[str] | None, Orientacion, int]:
+    """Las columnas con texto, la rejilla de esas filas y columnas, lo que hereda y dónde está su encabezado."""
+    ancho = len(completas[0])
+    columnas = [j for j in range(ancho) if any(completas[i][j].texto for i in utiles)]
+    rejilla = [[completas[i][j] for j in columnas] for i in utiles]
+    heredado = _heredado(previo, ancho, columnas)
+    orientacion, k = _encabezado(rejilla, heredado)
+    # La primera fila de una continuación puede ser el final de otra: sin marca no es un encabezado.
+    if continua and _sin_marca_arriba(rejilla, orientacion, heredado):
+        orientacion, k = "sin_encabezado", 0
+    # En una continuación, una fila así marcada no sustituye al encabezado heredado, salvo que lo repita.
+    if continua and heredado is not None and k and _es_fila_suelta(rejilla[0]) and not _repetido(rejilla, heredado):
+        k = 0
+    return columnas, rejilla, heredado, orientacion, k
+
+
 def normalizar_tabla(
-    celdas: Sequence[Sequence[Celda]], *, encabezado_previo: Sequence[str] | None = None
+    celdas: Sequence[Sequence[Celda]], *, encabezado_previo: Sequence[str] | None = None, continua: bool = False
 ) -> TablaNormalizada | None:
     """La tabla con un registro por fila, o `None` si su estructura no se recupera.
 
     Con `encabezado_previo` (el de la última tabla de la página anterior) y las mismas columnas, contando o sin contar
-    las vacías, la tabla lo hereda salvo que su primera fila vaya marcada como encabezado o lo repita.
+    las vacías, la tabla lo hereda salvo que su primera fila vaya marcada como encabezado o lo repita. Con `continua`,
+    la tabla sigue a otra: sin marca, su primera fila no es un encabezado.
+
+    Una primera fila de una sola celda que abarca toda la tabla, seguida de dos rótulos o más, es su título.
     """
     anchos = Counter(len(fila) for fila in celdas if fila)
     if not anchos:
@@ -257,12 +310,20 @@ def normalizar_tabla(
     ancho = max(anchos)
     completas = [[*fila, *[Celda("")] * (ancho - len(fila))] for fila in celdas]
     utiles = [i for i, fila in enumerate(completas) if any(c.texto for c in fila)]
-    columnas = [j for j in range(ancho) if any(completas[i][j].texto for i in utiles)]
     if not utiles:
         return TablaNormalizada([], [], "sin_encabezado")
-    rejilla = [[completas[i][j] for j in columnas] for i in utiles]
-    heredado = _heredado(encabezado_previo, ancho, columnas)
-    orientacion, k = _encabezado(rejilla, heredado)
+    linea_titulo = None
+    if len(utiles) > 1:
+        resto = utiles[1:]
+        leida = _leer_rejilla(completas, resto, encabezado_previo, continua)
+        columnas, rejilla, _, orientacion, k = leida
+        rotulos = {id(c) for c in rejilla[0] if c.texto}
+        if orientacion == "arriba" and k and len(rotulos) > 1 and _es_titulo(completas[utiles[0]], columnas):
+            linea_titulo, utiles = utiles[0], resto
+    if linea_titulo is None:
+        leida = _leer_rejilla(completas, utiles, encabezado_previo, continua)
+    columnas, rejilla, heredado, orientacion, k = leida
+    titulo = "" if linea_titulo is None else completas[linea_titulo][columnas[0]].texto
 
     transpuesta = orientacion in ("izquierda", "derecha")
     lineas = [list(c) for c in zip(*rejilla, strict=True)] if transpuesta else rejilla
@@ -278,8 +339,9 @@ def normalizar_tabla(
     filas = [[c.texto for c in lineas[i]] for i in cuerpo]
     if (sum(map(len, encabezados)) + 2 * len(encabezados)) * len(filas) > PARES_MAX:
         return None
+    registros, lineas_encabezado = [origen[i] for i in cuerpo], [origen[i] for i in cabeza]
     return TablaNormalizada(
-        encabezados, filas, orientacion, [origen[i] for i in cuerpo], [origen[i] for i in cabeza], list(campos)
+        encabezados, filas, orientacion, registros, lineas_encabezado, list(campos), titulo, linea_titulo
     )
 
 
@@ -294,14 +356,22 @@ def encabezado_para_seguir(tabla: TablaNormalizada) -> tuple[str, ...] | None:
     return tuple(tabla.encabezados) or None if tabla.orientacion in ("arriba", "abajo") else None
 
 
-def bloques_de_tabla(tabla: TablaNormalizada, numero: int) -> list[BloqueDeTabla]:
-    """El bloque `encabezado` (si la tabla lo trae) y un `fila_tabla` por registro, con `sitio` en la tabla `numero`."""
+def bloques_de_tabla(
+    tabla: TablaNormalizada, numero: int, rotulos: Sequence[Sequence[str]] | None = None
+) -> list[BloqueDeTabla]:
+    """El título y el `encabezado` (si la tabla los trae) y un `fila_tabla` por registro, con `sitio` en la tabla `numero`.
+
+    `rotulos` son los de cada registro, si no todos llevan el mismo encabezado.
+    """
     bloques: list[BloqueDeTabla] = []
+    if tabla.titulo:
+        bloques.append(BloqueDeTabla(tabla.titulo, TipoBloque.encabezado, None, f"tabla {numero}, título", None))
     if tabla.lineas_encabezado:
         texto = SEPARADOR_CELDAS.join(tabla.encabezados)
         bloques.append(BloqueDeTabla(texto, TipoBloque.encabezado, None, f"tabla {numero}, encabezado", None))
     for posicion, fila in enumerate(tabla.filas):
-        extraccion = pares(tabla.encabezados, fila) if tabla.encabezados else None
+        propios = tabla.encabezados if rotulos is None else rotulos[posicion]
+        extraccion = pares(propios, fila) if tabla.encabezados else None
         sitio = f"tabla {numero}, fila {posicion + 1}"
         bloques.append(BloqueDeTabla(SEPARADOR_CELDAS.join(fila), TipoBloque.fila_tabla, extraccion, sitio, posicion))
     return bloques
@@ -333,7 +403,7 @@ def _expandir(filas: Sequence[Sequence[CeldaHtml]]) -> list[list[Celda]] | None:
             ancho, alto = _span(origen.colspan), _span(origen.rowspan)
             if ancho is None or alto is None or ancho > COLUMNAS_MAX:
                 return None
-            celda = Celda(origen.texto, es_th=origen.es_th)
+            celda = Celda(origen.texto, es_th=origen.es_th, abarca=ancho)
             for _ in range(ancho):
                 while columna in hechas:
                     columna += 1
