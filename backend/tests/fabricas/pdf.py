@@ -456,7 +456,9 @@ FilasDeRenglones = Sequence[Sequence[tuple[str, ...]]]
 FondoDeRenglon = Callable[[int, int, float, float, float], None]
 
 
-def _relleno(lienzo: Canvas, color: float | tuple[float, float, float], caja: tuple[float, float, float, float]) -> None:
+def _relleno(
+    lienzo: Canvas, color: float | tuple[float, float, float], caja: tuple[float, float, float, float]
+) -> None:
     """Un rectángulo (`x`, `y`, ancho, alto) con relleno (gris o RGB) y sin trazo."""
     lienzo.saveState()
     if isinstance(color, tuple):

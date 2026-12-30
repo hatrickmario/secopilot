@@ -587,6 +587,7 @@ def test_en_una_pagina_girada_cada_etiqueta_sigue_junto_a_su_valor(giro: int, co
             for y in (60, 40):
                 lienzo.line(500, y, 580, y)
             lienzo.drawString(505, 48, "SINT a")
+            lienzo.drawString(545, 48, "SINT b")  # con una sola celda con texto sería un recuadro (EBI-159)
         lienzo.translate(300, 400)
         lienzo.rotate(giro)
         for n in range(4):
