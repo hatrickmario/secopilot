@@ -1,13 +1,13 @@
 ## 1. Tareas
 
-- [ ] 1.1 `revision_unidad` en `NuevoTrabajo` y en `huella_trabajo`, solo cuando es mayor que 1, y el estado del
+- [x] 1.1 `revision_unidad` en `NuevoTrabajo` y en `huella_trabajo`, solo cuando es mayor que 1, y el estado del
   documento derivado de su revisión más alta (100 % de ramas en `dominio`)
-- [ ] 1.2 Migración de `documentos.revision`, `requisitos.revision_extraccion` y `trabajos.revision_unidad` (campo
+- [x] 1.2 Migración de `documentos.revision`, `requisitos.revision_extraccion` y `trabajos.revision_unidad` (campo
   en `Trabajo`); `encolar_pendientes` mira la revisión actual; la relectura salta la caché de OCR; actualizar
   ADR-008 §3.7
-- [ ] 1.3 Escritura de la extracción que conserva las filas por huella y marca las que ya no aparecen
-- [ ] 1.4 `reextraer_documento` y `POST …/documentos/{d}/reextraer` con `escribir_en_borrador`
-- [ ] 1.5 `Documento.revision`, `Requisito.en_ultima_extraccion` y «cuenta» en la publicación, los pendientes, el
+- [x] 1.3 Escritura de la extracción que conserva las filas por huella y marca las que ya no aparecen
+- [x] 1.4 `reextraer_documento` y `POST …/documentos/{d}/reextraer` con `escribir_en_borrador`
+- [x] 1.5 `Documento.revision`, `Requisito.en_ultima_extraccion` y «cuenta» en la publicación, los pendientes, el
   filtro y el catálogo; regenerar `backend/openapi.json`
 
 ## 2. Lista de pruebas
@@ -55,4 +55,22 @@ de la fila (sin vínculo: los vínculos solo existen en publicadas).
 
 ## Desviaciones
 
-Ninguna todavía. El PR de la historia anota aquí lo que se aparte de `## Public interface` (L3).
+- Reintentar un trabajo `fallido` de una revisión anterior del documento: 409 `trabajo-no-fallido`, como si ya no fuera
+  reintentable.
+- Si falla el encolado no queda la revisión subida: revisión, `lectura` y `version_cambios` van en una transacción
+  (`AlmacenTrabajos.reextraer`), como `reabrir`, así que no hace falta compensar. El servicio anota además antes, con
+  `escribir_en_borrador(orden="anotar_antes")`. La reconciliación busca documentos sin trabajo en su revisión actual.
+- Reextraer un ZIP: 409 `documento-no-reextraible`, código nuevo; ninguno de los existentes encajaba.
+- Orden de errores: 404, `licitacion-publicada`, `documento-retirado`, `documento-no-reextraible`,
+  `documento-en-proceso`.
+- Un documento sustituido se puede releer y no impide publicar: el cierre de una relectura (revisión 2 o más) de una
+  licitación ya publicada se descarta.
+- Dos reextracciones a la vez: la comprobación y la subida de revisión son atómicas con las filas bloqueadas.
+- `PATCH` de una propuesta que ya no está en la última extracción: se admite, como hoy el de una propuesta de un
+  documento no vigente.
+- Columna `extracciones.revision`, además de las tres del design: es la última extracción escrita. Sacarla de los
+  trabajos `hecho` no vale: uno descartado u omitido también queda `hecho`, y una extracción sin propuestas no deja filas.
+- La `extraccion` de una revisión anterior que cierre tarde se omite, y una `validacion` anterior no pisa la propuesta
+  que reescribió una extracción posterior.
+- El avance de la licitación cuenta, de cada unidad, los trabajos de su revisión más alta.
+- `persistencia/interbloqueos.py` reintenta también el error 1020.
