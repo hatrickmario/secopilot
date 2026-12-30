@@ -6,11 +6,9 @@ Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) previsto el 26-dic y sin fe
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
 Actualizado: 2026-12-30, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: **no aprobar todavía #170** (EBI-159, HITL-4). La evaluación local del 30-dic en el Mac de MJ mostró que el lector
-pierde texto en las páginas 30, 31 y 33 a 36 del pliego (hallazgo 73). La sesión del run lo corrige; después hay que repetir
-`S1-06-extraccion`, con autorización de MJ, y revisar a mano las páginas de la tarea 1.6.
-EBI-160 va en una rama apilada sobre #170 y se fusiona después; también es HITL-4. Con las dos fusionadas acaba el run: quedan
-S2-11 y el close. Hay que decidir el calendario (abajo).
+Próxima acción: un ingeniero revisa a mano la lectura del pliego (los HTML están en el Mac de MJ) y, si está bien, pone
+`hitl-approved` y fusiona, con commit de merge y en este orden, #170 (EBI-159) y #172 (EBI-160). Al fusionar #170, la sesión
+del run pasa #172 a `master` y repite la CI. Con las dos fusionadas acaba el run: quedan S2-11 (Fabián) y `/sprint-close 2`.
 
 ## Historias
 
@@ -42,8 +40,8 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 2 | 2 | EBI-154 · Tabla con más de 200 requisitos | `tabla-requisitos-completa` | 3 | merged | [#131](https://github.com/hatrickmario/secopilot/pull/131) | `make e2e-navegador`: 4 de 4 en el Mac de MJ (30-dic) |
 | 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | merged | [#166](https://github.com/hatrickmario/secopilot/pull/166) | `make e2e-navegador`: 4 de 4 en el Mac de MJ (30-dic) |
 | 3 | 1 | S2-10 · EBI-102 · Harness: precedencia y OCR | `harness-precedencia` | 5 | merged | [#165](https://github.com/hatrickmario/secopilot/pull/165) | `make eval CONJUNTO=dev` espera a S2-11 |
-| 4 | 1 | EBI-159 · Texto con fondo y texto superpuesto | `fondos-y-texto-superpuesto` | 5 | in-progress | [#170](https://github.com/hatrickmario/secopilot/pull/170) | La evaluación local encontró pérdida de texto (hallazgo 73): en corrección. Después, repetirla y `hitl-approved` |
-| 4 | 2 | EBI-160 · Encabezados y filas entre páginas | `encabezados-entre-paginas` | 5 | in-progress | — | Rama apilada sobre #170; HITL-4 |
+| 4 | 1 | EBI-159 · Texto con fondo y texto superpuesto | `fondos-y-texto-superpuesto` | 5 | awaiting-human | [#170](https://github.com/hatrickmario/secopilot/pull/170) | Gate 1 y Gate 2 en verde. Evaluación local hecha (30-dic): 98,4 % de citas verificadas y sin pérdida de texto. Falta la revisión a mano y `hitl-approved` |
+| 4 | 2 | EBI-160 · Encabezados y filas entre páginas | `encabezados-entre-paginas` | 5 | awaiting-human | [#172](https://github.com/hatrickmario/secopilot/pull/172) | Gate 1 y Gate 2 en verde. Evaluación local hecha (30-dic): 99,7 % de citas verificadas. Duda abierta: la p. 38 pasa de 9 requisitos a 0. Falta la revisión a mano y `hitl-approved` |
 
 Fuera del run:
 
@@ -78,11 +76,15 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
   largo) no bloquean.
 - 30-dic, MJ: aprueba en solitario y fusiona #156 y #162.
 - 30-dic, MJ: autoriza `S1-06-extraccion` en su Mac para EBI-159, una vez.
+- 30-dic, MJ: autoriza repetir `S1-06-extraccion` para EBI-159 con el lector corregido, y avanzar todo lo posible para cerrar el
+  sprint hoy. Con esa autorización se lanzó también la corrida de EBI-160.
 
 ## Pendiente de decidir
 
 - Replanificar los Sprints 3 a 8 con las horas reales de S1 y S2: en el close de S2 (P0).
 - R6 (gold set de 4 procesos): se puede decidir en el close de S2 (P5).
+- Encabezado al final de página (EBI-160): una fila de datos sola al pie, toda de texto, puede tomarse por encabezado de la página
+  siguiente. En el pliego de la demo acierta las tres veces. Aceptar la regla o exigir negrita o fondo.
 - **Calendario:** el close era el 26-dic. El 30-dic solo quedan EBI-159, EBI-160 y S2-11 (Fabián). Falta poner fecha al close.
 
 - Lista de palabras legibles de EBI-155 (hallazgo 17): el pliego real da 0,934 de mínima, así que no urge. Decidir en el
@@ -98,6 +100,7 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
   run: decidir si se acepta para casos así.
 - Llevar al design de `fondos-y-texto-superpuesto` sus Desviaciones y límites: en especial el sombreado de lado a lado, el ancho
   de 5 pt para los rellenos de color y las tintas planas.
+- Lo mismo con `encabezados-entre-paginas`: «más ancho en común» quedó más estrecha que en el design.
 - Llevar a los design de `precedencia-documentos`, `operar-documentos`, `reextraer-documento` y `harness-precedencia` sus
   Desviaciones; en especial, que `encolar_pendientes` no reabre una extracción `fallido` (EBI-79).
 - Corregir `S2-plan.md` §4.2: `publicar` lee `version_cambios` antes de comprobar las condiciones, no después (EBI-141).
