@@ -7,9 +7,9 @@ Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ)
 Actualizado: 2026-12-30, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
 Próxima acción: Fabián lanza la fila `S2-05-clasificacion` sobre #156 (sola y con una base de datos nueva), lo aprueba y lo
-fusiona. Después la sesión del run fusiona, en este orden y con la CI repetida contra `master`, #161, #163, #164 y #165.
+fusiona. Después la sesión del run fusiona, en este orden y con la CI repetida contra `master`, #161, #163, #164, #166 y #165.
 Para EBI-159 y EBI-160: aprobar #162, sacarlas de *Triage* y que MJ lance el script de diagnóstico sobre el pliego (P27).
-Un ingeniero lanza `make e2e-navegador` para EBI-153 y EBI-154. Hay que decidir el calendario (abajo).
+Un ingeniero lanza `make e2e-navegador` para EBI-153, EBI-154 y EBI-101. Hay que decidir el calendario (abajo).
 
 ## Historias
 
@@ -39,7 +39,7 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 1 | 18 | S2-08b · EBI-156 · Reextraer | `reextraer-documento` | 5 | in-review | [#164](https://github.com/hatrickmario/secopilot/pull/164) | Gate 2 cerrado. Borrador apilado sobre #163. Decidir el hallazgo 57 |
 | 2 | 1 | EBI-153 · Formulario de «Descartar» | `formulario-descartar` | 2 | merged | [#129](https://github.com/hatrickmario/secopilot/pull/129) | Falta `make e2e-navegador` (ingeniero) |
 | 2 | 2 | EBI-154 · Tabla con más de 200 requisitos | `tabla-requisitos-completa` | 3 | merged | [#131](https://github.com/hatrickmario/secopilot/pull/131) | Falta `make e2e-navegador` (ingeniero) |
-| 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | in-progress | — | Se adelanta, apilada sobre #164 |
+| 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | in-review | [#166](https://github.com/hatrickmario/secopilot/pull/166) | Borrador apilado sobre #164. Falta `make e2e-navegador` (ingeniero) |
 | 3 | 1 | S2-10 · EBI-102 · Harness: precedencia y OCR | `harness-precedencia` | 5 | in-review | [#165](https://github.com/hatrickmario/secopilot/pull/165) | Gate 2 cerrado. Borrador apilado sobre #161. `make eval CONJUNTO=dev` espera a S2-11 |
 | 4 | 1 | EBI-159 · Texto con fondo y texto superpuesto | `fondos-y-texto-superpuesto` | 5 | todo | — | Añadida el 29-dic (P26). Falta aprobar el change y el diagnóstico de MJ (P27); HITL-4 |
 | 4 | 2 | EBI-160 · Encabezados y filas entre páginas | `encabezados-entre-paginas` | 5 | todo | — | Añadida el 29-dic (P26). Empieza con EBI-159 fusionada; HITL-4 |

@@ -66,3 +66,5 @@ backlog, el PRD o un contrato las aceptan los ingenieros (HITL-2).
 | 59 | EBI-156 | La primera lectura de un documento retirado o sustituido todavía escribe bloques si la licitación se publica mientras tanto | #164; es anterior a la historia | Descartar también ese cierre |
 | 60 | EBI-102 | La API guarda solo el nombre base al subir, y el design suponía la ruta relativa. Dos archivos con el mismo nombre en subcarpetas distintas paran la corrida | #165 | S2-11: en el gold, `documento` es el nombre que queda en la API; para el hijo de un ZIP, `<zip>/<ruta interna>` |
 | 61 | EBI-102 | Un archivo de `1-Pliegos/` que la API rechace para toda la corrida, y uno duplicado por contenido puede no casar con el gold | #165 | Decidir antes de `make eval CONJUNTO=dev` si se saltan y se cuentan |
+| 62 | EBI-101 | El campo de carga sigue rotulado «Documentos PDF», aunque ya admite DOCX, XLSX, HTML y ZIP | #166 | Renombrarlo junto con la spec y las pruebas de aceptación |
+| 63 | EBI-101 | Dos avisos `propuestas_de_documento_no_vigente` se ven iguales, sin decir de qué documento son | Gate 2 de #166, reproducido | Mostrar el documento, que ya viene en `detalle.documento_id` |
