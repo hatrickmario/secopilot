@@ -9,6 +9,7 @@ El documento «En cola» sin trabajo se provoca como dice el plan (§4.1): falla
 `tests.fabricas.pdf.pliego_sint_variante` (la escribe el dev) se busca al usarla.
 """
 
+import hashlib
 import importlib
 import io
 import re
@@ -76,7 +77,7 @@ class _Montaje:
 
     El modelo simulado extrae los `REQUISITOS` (y los de `pliego_sint_s1()`) que aparezcan en la página pedida. La
     validación no respalda los de `dudosos`. Una petición cuyo `(prompt_id, texto)` esté en `rotas` recibe una salida
-    que incumple el esquema.
+    que incumple el esquema. La clasificación responde según el nombre de archivo de `clasificaciones`.
     """
 
     def __init__(
@@ -84,6 +85,7 @@ class _Montaje:
         *,
         dudosos: tuple[str, ...] = (),
         etapas: tuple[str, ...] = ("lectura", "extraccion", "validacion"),
+        clasificaciones: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         modelo = _importar("secopilot.ia.modelo")
         fabrica = _importar("tests.fabricas.pdf")
@@ -95,6 +97,7 @@ class _Montaje:
         )
         peticiones: list[Any] = []
         rotas: set[tuple[str, str]] = set()
+        roles = dict(clasificaciones or {})
 
         def _respuesta(peticion: Any) -> dict[str, Any]:
             crudo = "\n".join(m.contenido for m in peticion.mensajes)
@@ -103,6 +106,9 @@ class _Montaje:
             propio = enviado.split("<fragmento>")[0]
             if any(peticion.prompt_id == prompt and texto in propio for prompt, texto in rotas):
                 return {"SINT": "salida que incumple el esquema"}
+            if peticion.prompt_id == "clasificacion":
+                (nombre,) = [n for n in roles if n in enviado]
+                return roles[nombre]
             if peticion.prompt_id == "validacion":
                 respalda = not any(d in propio for d in dudosos)
                 return {"respalda": respalda, "motivo": "SINT motivo"}
@@ -644,6 +650,143 @@ def test_si_no_se_puede_guardar_el_nuevo_el_anterior_no_cambia(falla: str, monke
     assert montaje.instantanea() == estado
 
 
+def _por_huella(montaje: _Montaje, contenido: bytes) -> list[dict[str, Any]]:
+    huella = hashlib.sha256(contenido).hexdigest()
+    return [d for d in montaje.documentos() if d["huella_sha256"] == huella]
+
+
+def _zip_procesado(montaje: _Montaje) -> tuple[str, bytes, bytes, bytes]:
+    """`SINT-v1.zip` con `a` y `b` procesados; devuelve `(id del zip, a, b, v2)`, con el mismo `a` y otro `b` en v2."""
+    a, b, otro_b = _pdf(REQ_A), _pdf(REQ_B), _pdf(REQ_C)
+    v1 = montaje.adjuntar("SINT-v1.zip", zip_sint({"SINT-a.pdf": a, "SINT-b.pdf": b}))
+    montaje.drenar()
+    return v1, a, b, zip_sint({"SINT-a.pdf": a, "SINT-b.pdf": otro_b})
+
+
+@pytest.mark.fr("FR-30")
+@pytest.mark.scenario(f"{CHANGE}:reemplazar-un-documento")
+def test_reemplazar_un_zip_conserva_el_hijo_que_no_cambia() -> None:
+    montaje = _Montaje(dudosos=(REQ_A,))
+    v1, a, b, contenido_v2 = _zip_procesado(montaje)
+    (hijo_a,) = _por_huella(montaje, a)
+    montaje.decidir(montaje.por_texto(str(hijo_a["id"]))[REQ_A]["id"], "confirmar")
+    decidido = montaje.por_texto(str(hijo_a["id"]))[REQ_A]
+
+    v2 = str(montaje.reemplazado(v1, contenido_v2, "SINT-v2.zip")["id"])
+    montaje.drenar()
+
+    filas = _por_huella(montaje, a)
+    activas = [d for d in filas if d["vigencia"]["efectivo"] != "retirado"]
+    assert len(activas) == 1, "`a.pdf` debe seguir vigente, en una sola fila activa"
+    (activa,) = activas
+    assert activa["vigencia"]["efectivo"] == "vigente"
+    assert str(activa["origen_zip_id"]) == v2
+    assert montaje.documento(v2)["rechazados"] == []
+    requisito = montaje.por_texto(str(activa["id"]))[REQ_A]
+    assert requisito["documento_vigente"] is True
+    for campo in ("estado_revision", "decidido_por", "decidido_en", "huella"):
+        assert requisito[campo] == decidido[campo], campo
+    vigentes = [_normalizado(r["texto_literal"]) for r in montaje.requisitos(solo_vigentes=True)]
+    assert sorted(vigentes) == sorted([REQ_A, REQ_C])
+    (viejo_b,) = _por_huella(montaje, b)
+    assert viejo_b["vigencia"]["efectivo"] == "retirado"
+    assert str(viejo_b["origen_zip_id"]) == v1
+
+
+@pytest.mark.fr("FR-30")
+@pytest.mark.scenario(f"{CHANGE}:reemplazar-un-documento")
+def test_reemplazar_un_zip_no_recupera_un_hijo_retirado_a_mano() -> None:
+    montaje = _Montaje()
+    v1, a, _, contenido_v2 = _zip_procesado(montaje)
+    (hijo_a,) = _por_huella(montaje, a)
+    montaje.retirado(str(hijo_a["id"]))
+
+    v2 = str(montaje.reemplazado(v1, contenido_v2, "SINT-v2.zip")["id"])
+    montaje.drenar()
+
+    (fila,) = _por_huella(montaje, a)
+    assert fila["vigencia"]["efectivo"] == "retirado"
+    assert str(fila["origen_zip_id"]) == v1
+    assert [r["causa"] for r in montaje.documento(v2)["rechazados"]] == ["duplicado"]
+    vigentes = [_normalizado(r["texto_literal"]) for r in montaje.requisitos(solo_vigentes=True)]
+    assert vigentes == [REQ_C]
+
+
+@pytest.mark.fr("FR-30")
+@pytest.mark.scenario(f"{CHANGE}:reemplazar-un-documento")
+def test_si_no_se_puede_encolar_el_zip_nuevo_los_hijos_quedan_como_estaban(monkeypatch: pytest.MonkeyPatch) -> None:
+    montaje = _Montaje()
+    v1, _, _, contenido_v2 = _zip_procesado(montaje)
+    estado = montaje.instantanea()
+    servicio = _importar("secopilot.servicios.documentos")
+    owner_id = _importar("secopilot.dominio.cuentas").OWNER_ADMINISTRACION
+    monkeypatch.setattr(montaje.contenedor.trabajos, "encolar", _fallar)
+
+    archivo = servicio.ArchivoSubido("SINT-v2.zip", io.BytesIO(contenido_v2))
+    with pytest.raises(RuntimeError):
+        servicio.reemplazar_documento(
+            montaje.contenedor, uuid.UUID(montaje.id), uuid.UUID(v1), archivo, owner_id=owner_id
+        )
+
+    monkeypatch.undo()
+    assert montaje.instantanea() == estado
+
+
+def _pliegos_clasificados_por_el_sistema() -> tuple[_Montaje, str, str]:
+    """Un proyecto y su definitivo, con rol y versión puestos por la clasificación; devuelve sus ids."""
+
+    def pliego(version: str) -> dict[str, Any]:
+        return {"rol": "pliego", "version": version, "categorias": [], "motivo": "SINT"}
+
+    montaje = _Montaje(
+        etapas=("lectura", "clasificacion", "extraccion", "validacion"),
+        clasificaciones={
+            "SINT-proyecto.pdf": pliego("proyecto"),
+            "SINT-definitivo.pdf": pliego("definitivo"),
+            "SINT-nuevo.pdf": pliego("definitivo"),
+        },
+    )
+    definitivo = montaje.adjuntar("SINT-definitivo.pdf", _pdf(REQ_B))
+    proyecto = montaje.adjuntar("SINT-proyecto.pdf", _pdf(REQ_A))
+    montaje.drenar()
+    assert montaje.vigencia(proyecto) == "sustituido"
+    assert montaje.extracciones(proyecto) == []
+    return montaje, proyecto, definitivo
+
+
+@pytest.mark.fr("FR-30")
+@pytest.mark.scenario(f"{CHANGE}:reemplazar-un-documento")
+def test_reemplazar_el_definitivo_no_devuelve_la_vigencia_al_proyecto() -> None:
+    montaje, proyecto, definitivo = _pliegos_clasificados_por_el_sistema()
+
+    cuerpo = montaje.reemplazado(definitivo, _pdf(REQ_C))
+    nuevo = str(cuerpo["id"])
+
+    assert montaje.vigencia(proyecto) == "sustituido", "antes de procesar el nuevo, el proyecto no vuelve"
+    assert montaje.extracciones(proyecto) == []
+    documento = montaje.documento(nuevo)
+    for campo, valor in (("rol", "pliego"), ("version", "definitivo")):
+        assert documento[campo] is not None, f"el nuevo hereda `{campo}`"
+        assert (documento[campo]["sistema"], documento[campo]["usuario"]) == (valor, None), campo
+    montaje.drenar()
+    assert montaje.vigencia(proyecto) == "sustituido"
+    assert montaje.veces_enviado(REQ_A) == 0
+
+
+@pytest.mark.fr("FR-30")
+@pytest.mark.scenario(f"{CHANGE}:reemplazar-un-documento")
+def test_si_la_lectura_del_nuevo_definitivo_falla_el_proyecto_sigue_sustituido() -> None:
+    montaje, proyecto, definitivo = _pliegos_clasificados_por_el_sistema()
+
+    nuevo = str(montaje.reemplazado(definitivo, pdf_cifrado())["id"])
+    montaje.drenar()
+
+    assert montaje.documento(nuevo)["estado"] == "error_lectura"
+    assert montaje.vigencia(proyecto) == "sustituido"
+    assert montaje.extracciones(proyecto) == []
+    assert montaje.veces_enviado(REQ_A) == 0
+
+
 @pytest.mark.fr("FR-30")
 @pytest.mark.scenario(f"{CHANGE}:reemplazo-que-conserva-las-decisiones")
 def test_reemplazo_que_conserva_las_decisiones() -> None:
@@ -830,6 +973,64 @@ def test_reintentar_las_demas_etapas(etapa: str) -> None:
 
 
 @pytest.mark.fr("FR-30")
+@pytest.mark.scenario(f"{CHANGE}:reintentar-una-lectura-fallida")
+def test_reintentar_una_clasificacion_fallida() -> None:
+    montaje = _Montaje(
+        etapas=("lectura", "clasificacion", "extraccion", "validacion"),
+        clasificaciones={
+            "SINT-anexo.pdf": {"rol": "anexo_tecnico", "version": "unica", "categorias": [], "motivo": "SINT"}
+        },
+    )
+    montaje.rotas.add(("clasificacion", "SINT-anexo.pdf"))
+    anexo = montaje.adjuntar("SINT-anexo.pdf", _pdf(REQ_A))
+    montaje.drenar()
+    assert montaje.documento(anexo)["estado"] == "sin_clasificar"
+    trabajo_id = str(montaje.trabajo_de("clasificacion", anexo).id)
+    assert montaje.documento(anexo)["trabajo_fallido_id"] == trabajo_id
+    montaje.rotas.clear()
+
+    montaje.reintentado(trabajo_id)
+    montaje.drenar()
+
+    documento = montaje.documento(anexo)
+    assert (documento["estado"], documento["trabajo_fallido_id"]) == ("procesado", None)
+    assert documento["rol"]["efectivo"] == "anexo_tecnico"
+    assert set(montaje.por_texto(anexo)) == {REQ_A}
+    montaje.publicada()
+
+
+@pytest.mark.fr("FR-30")
+@pytest.mark.scenario(f"{CHANGE}:reintentar-una-lectura-fallida")
+def test_reintentar_mientras_se_publica_no_deja_publicar_con_un_trabajo_pendiente(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    montaje = _Montaje()
+    _, _, trabajo_id = _con_lectura_fallida(montaje)
+    servicio = _importar("secopilot.servicios.trabajos")
+    owner_id = _importar("secopilot.dominio.cuentas").OWNER_ADMINISTRACION
+    requisitos = montaje.contenedor.requisitos
+    original = requisitos.pendientes
+    actuaciones: list[int] = []
+
+    def envoltura(*args: Any, **kwargs: Any) -> Any:
+        if not actuaciones:
+            actuaciones.append(1)
+            servicio.reintentar_trabajo(
+                montaje.contenedor, uuid.UUID(montaje.id), uuid.UUID(trabajo_id), owner_id=owner_id
+            )
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(requisitos, "pendientes", envoltura)
+
+    cuerpo = _problema(montaje.publicar(), 409, "publicacion-no-permitida")
+
+    assert actuaciones
+    assert cuerpo["condiciones_incumplidas"] == ["cambios_concurrentes"]
+    assert montaje.detalle()["estado"] == "borrador"
+    assert montaje.trabajos()[trabajo_id].estado.value == "pendiente"
+
+
+@pytest.mark.fr("FR-30")
 @pytest.mark.scenario(f"{CHANGE}:la-lectura-vuelve-a-fallar")
 def test_la_lectura_vuelve_a_fallar() -> None:
     montaje = _Montaje()
@@ -1006,6 +1207,51 @@ def test_el_worker_reconcilia_al_arrancar() -> None:
         hilo.join(timeout=20)
 
     assert montaje.documento(huerfano)["estado"] == "procesado", "el worker no reconcilió el documento sin trabajo"
+
+
+def _esperar(condicion: Any, tope_s: float = 10) -> bool:
+    limite = time.monotonic() + tope_s
+    while not condicion():
+        if time.monotonic() >= limite:
+            return False
+        time.sleep(0.02)
+    return True
+
+
+@pytest.mark.fr("FR-30")
+@pytest.mark.scenario(f"{CHANGE}:reconciliar-un-documento-sin-trabajo")
+def test_el_worker_reconcilia_tambien_despues_de_arrancar(monkeypatch: pytest.MonkeyPatch) -> None:
+    montaje = _Montaje()
+    worker = _importar("secopilot.trabajos.worker")
+    cola = _importar("secopilot.trabajos.cola")
+    assert hasattr(worker, "INTERVALO_RECONCILIACION_S"), "falta el intervalo de la reconciliación"
+    monkeypatch.setattr(worker, "INTERVALO_RECONCILIACION_S", 0.05)
+    montaje.contenedor.umbrales = montaje.contenedor.umbrales.model_copy(update={"latido_intervalo_s": 1})
+    original = cola.reconciliar_documentos_sin_trabajo
+    cerrojo = threading.Lock()
+    pasadas: list[int] = []
+
+    def contada(contenedor: Any) -> int:
+        with cerrojo:
+            encolados = int(original(contenedor))
+            pasadas.append(encolados)
+            return encolados
+
+    monkeypatch.setattr(cola, "reconciliar_documentos_sin_trabajo", contada)
+    parar = threading.Event()
+    hilo = threading.Thread(target=worker.ejecutar, args=(montaje.contenedor, parar), daemon=True)
+    hilo.start()
+    try:
+        assert _esperar(lambda: bool(pasadas)), "el worker no reconcilió al arrancar"
+        # Sin pasadas mientras se provoca el doble fallo: el huérfano aparece cuando la primera ya terminó.
+        with cerrojo:
+            huerfano = _huerfano(montaje, _pdf(REQ_A))
+        procesado = _esperar(lambda: montaje.documento(huerfano)["estado"] == "procesado")
+    finally:
+        parar.set()
+        hilo.join(timeout=20)
+
+    assert procesado, "el worker no volvió a reconciliar después de arrancar"
 
 
 # --- Solo en borrador ---------------------------------------------------------------------------------------------
