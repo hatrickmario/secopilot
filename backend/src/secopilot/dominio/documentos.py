@@ -224,6 +224,7 @@ class Documento:
     reemplaza_a: UUID | None = None
     reemplazado_por: UUID | None = None
     retirado_en: datetime | None = None  # retirado: no se deshace y manda sobre cualquier vigencia
+    revision: int = 1  # sube con cada reextracción y entra en la huella de sus trabajos (EBI-156)
 
     def __post_init__(self) -> None:
         if self.linaje_id is None:
@@ -256,6 +257,14 @@ class DocumentoExistente(Exception):
 
 class DocumentoRetirado(Exception):
     """El documento está retirado: no se puede reemplazar ni reintentar sus trabajos."""
+
+
+class DocumentoEnProceso(Exception):
+    """El documento tiene un trabajo de documento sin terminar: no se puede reextraer todavía."""
+
+
+class DocumentoNoReextraible(Exception):
+    """El documento es un ZIP: solo contiene a otros, no tiene requisitos que extraer."""
 
 
 class ClaveAjena(Exception):

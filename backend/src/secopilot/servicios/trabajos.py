@@ -4,6 +4,7 @@ from uuid import UUID
 
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.documentos import DocumentoRetirado
+from secopilot.dominio.requisitos import Requisito
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario, Trabajo
 from secopilot.servicios.borrador import escribir_en_borrador
 from secopilot.servicios.contenedor import Contenedor
@@ -19,12 +20,11 @@ class TrabajoNoFallido(Exception):
     """El trabajo no está `fallido`."""
 
 
-def _documento_del_trabajo(contenedor: Contenedor, trabajo: Trabajo, owner_id: OwnerId) -> UUID:
-    """La unidad del trabajo o, en una `validacion`, el documento de su requisito."""
+def _requisito_del_trabajo(contenedor: Contenedor, trabajo: Trabajo, owner_id: OwnerId) -> Requisito | None:
+    """El requisito de una `validacion`; `None` en las demás etapas."""
     if trabajo.etapa is not Etapa.validacion:
-        return trabajo.unidad_id
-    requisito = contenedor.requisitos.obtener(trabajo.unidad_id, ambito_id=trabajo.ambito_id, owner_id=owner_id)
-    return requisito.documento_id if requisito is not None else trabajo.unidad_id
+        return None
+    return contenedor.requisitos.obtener(trabajo.unidad_id, ambito_id=trabajo.ambito_id, owner_id=owner_id)
 
 
 def reintentar_trabajo(contenedor: Contenedor, licitacion_id: UUID, trabajo_id: UUID, *, owner_id: OwnerId) -> Trabajo:
@@ -39,10 +39,18 @@ def reintentar_trabajo(contenedor: Contenedor, licitacion_id: UUID, trabajo_id: 
     trabajo = next((t for t in trabajos if t.id == trabajo_id), None)
     if trabajo is None:
         raise TrabajoInexistente(trabajo_id)
-    documento_id = _documento_del_trabajo(contenedor, trabajo, owner_id)
+    requisito = _requisito_del_trabajo(contenedor, trabajo, owner_id)
+    documento_id = requisito.documento_id if requisito is not None else trabajo.unidad_id
     if esta_retirado(contenedor, licitacion_id, documento_id, owner_id=owner_id):
         raise DocumentoRetirado(documento_id)
-    if trabajo.estado is not EstadoTrabajo.fallido:
+    documento = contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=owner_id)
+    # El de una revisión anterior ya no se reintenta. La `validacion` se compara con la extracción que propuso su
+    # requisito: la de una propuesta que sigue contando vale aunque el documento ya tenga otra revisión.
+    if requisito is not None:
+        actual = requisito.revision_extraccion
+    else:
+        actual = documento.revision if documento is not None else 1
+    if trabajo.revision_unidad < actual or trabajo.estado is not EstadoTrabajo.fallido:
         raise TrabajoNoFallido(trabajo_id)
     reabierto = escribir_en_borrador(
         contenedor,

@@ -358,7 +358,15 @@ def test_el_hijo_recuperado_vuelve_a_pedir_la_validacion_que_falta(monkeypatch: 
     hijo = _hijo_de(montaje, v1, "SINT-a.pdf")
     sin_validar, validado = uuid4(), uuid4()
     requisitos = [
-        type("_X", (), {"requisito": type("_R", (), {"id": i, "documento_id": hijo.id, "estado_revision": e})()})()
+        type(
+            "_X",
+            (),
+            {
+                "requisito": type(
+                    "_R", (), {"id": i, "documento_id": hijo.id, "estado_revision": e, "revision_extraccion": 1}
+                )()
+            },
+        )()
         for i, e in ((sin_validar, None), (validado, "SINT"))
     ]
     _reemplazar(montaje, v1, "SINT-v2.zip", _zip(a="a", b="b"))

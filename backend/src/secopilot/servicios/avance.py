@@ -16,6 +16,7 @@ from secopilot.dominio.trabajos import (
     TipoPropietario,
     Trabajo,
     causa_fallo_documento,
+    de_la_ultima_revision,
     estado_documento,
 )
 from secopilot.servicios.contenedor import Contenedor
@@ -78,7 +79,8 @@ def _documentos(trabajos: list[Trabajo], ambito: Ambito, con_rol_fijado: Collect
 def construir_avance(
     ambito: Ambito, ambito_id: UUID, trabajos: list[Trabajo], con_rol_fijado: Collection[UUID] = ()
 ) -> Avance:
-    """Avance agregado de los trabajos de un ámbito (no vacío)."""
+    """Avance agregado de los trabajos de un ámbito (no vacío); de cada unidad, los de su revisión más alta."""
+    trabajos = de_la_ultima_revision(trabajos)
     etapas = [_contar(trabajos, etapa) for etapa in Etapa if any(t.etapa is etapa for t in trabajos)]
     en_curso = next((e.etapa for e in etapas if e.pendiente + e.en_curso > 0), None)
     return Avance(
@@ -121,6 +123,17 @@ def _resultado(
     return ResultadoAvance(avance=avance, etag=etag, no_modificado=False)
 
 
+def _sin_validaciones_que_no_cuentan(
+    contenedor: Contenedor, licitacion_id: UUID, trabajos: list[Trabajo], *, owner_id: OwnerId
+) -> list[Trabajo]:
+    """Quita las `validacion` de las propuestas que la última extracción de su documento ya no hizo (EBI-156)."""
+    if all(t.revision_unidad == 1 for t in trabajos):  # sin reextracciones no hay ninguna
+        return trabajos
+    requisitos, _ = contenedor.requisitos.listar(licitacion_id, owner_id=owner_id, limite=None)
+    fuera = {x.requisito.id for x in requisitos if not x.requisito.en_ultima_extraccion}
+    return [t for t in trabajos if t.etapa is not Etapa.validacion or t.unidad_id not in fuera]
+
+
 def obtener_avance_de(
     contenedor: Contenedor,
     ambito: Ambito,
@@ -141,6 +154,7 @@ def obtener_avance_de(
     if ambito is Ambito.licitacion:
         documentos = contenedor.documentos.listar(ambito_id, owner_id=owner_id)
         con_rol_fijado = {d.id for d in documentos if d.clasificacion.rol_usuario is not None}
+        trabajos = _sin_validaciones_que_no_cuentan(contenedor, ambito_id, trabajos, owner_id=owner_id)
     return _resultado(ambito, ambito_id, trabajos, si_no_coincide, con_rol_fijado)
 
 

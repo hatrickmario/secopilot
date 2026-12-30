@@ -11,7 +11,7 @@ from secopilot.dominio.publicacion import (
     clasificaciones_sin_terminar,
     condiciones_incumplidas,
 )
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario
+from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario, de_la_ultima_revision
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.licitaciones import LicitacionPublicada, exigir_borrador
 from secopilot.servicios.precedencia import documentos_no_vigentes, lista_para_extraer
@@ -60,10 +60,15 @@ def publicar_licitacion(contenedor: Contenedor, licitacion_id: UUID, *, owner_id
         esperan = clasificaciones_sin_terminar(heredados, todos)
         no_vigentes -= {
             t.unidad_id
-            for t in trabajos
+            for t in de_la_ultima_revision(trabajos)
             if t.unidad_id in heredados and (t.etapa, t.estado) == (Etapa.clasificacion, EstadoTrabajo.fallido)
         }
-    excluidos = no_vigentes | {x.requisito.id for x in requisitos if x.requisito.documento_id in no_vigentes}
+    # Tampoco los de una propuesta que la última extracción de su documento ya no hizo (EBI-156).
+    excluidos = no_vigentes | {
+        x.requisito.id
+        for x in requisitos
+        if x.requisito.documento_id in no_vigentes or not x.requisito.en_ultima_extraccion
+    }
     # La extracción se pide en otra transacción que la que deja vigente al documento: si no llegó, sigue en proceso.
     listos: list[UUID] = []
     if Etapa.extraccion in contenedor.etapas.activas():

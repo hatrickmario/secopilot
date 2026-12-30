@@ -1,7 +1,8 @@
 """Etapa `extraccion` (FR-07, FR-08): de los bloques de un documento a sus requisitos con cita verificada.
 
 Se pide al modelo página a página, en orden. Una página que el modelo se niega a responder queda «sin extraer» y se
-guardan las demás. Con cualquier otro fallo tras el reintento del cliente, o si rechaza todas las páginas, falla el
+guardan las demás; al reextraer, esa página
+conserva además los requisitos que contaban y cuyo texto sigue en ella (EBI-156). Con cualquier otro fallo tras el reintento del cliente, o si rechaza todas las páginas, falla el
 trabajo y no se guarda nada. Como la lectura, la etapa no escribe: devuelve el
 `ResultadoExtraccion` y `cerrar` lo guarda con el token de reclamo (ADR-008 §3.7).
 """
@@ -21,6 +22,8 @@ from secopilot.dominio.requisitos import (
     ExtraccionOmitida,
     Requisito,
     ResultadoExtraccion,
+    bloque_de_cita,
+    fragmento_de_cita,
     verificar_propuesta,
 )
 from secopilot.dominio.trabajos import Trabajo
@@ -112,6 +115,29 @@ def _avisar_sin_extraer(documento_id: UUID, pagina: int) -> None:
     )
 
 
+def _releido(previo: Requisito, bloques: list[Bloque], mal_leida: bool) -> Requisito | None:
+    """El requisito de una página que el modelo rechazó al reextraer, sobre los bloques releídos (EBI-156).
+
+    `None` si su texto literal ya no está en ellos. La decisión va por huella y se une al leer: no se copia aquí.
+    """
+    bloque_id = bloque_de_cita(previo.texto_literal, bloques)
+    if bloque_id is None:
+        return None
+    (bloque,) = [b for b in bloques if b.id == bloque_id]
+    return replace(
+        previo,
+        bloque_id=bloque_id,
+        localizador=bloque.localizador,
+        fragmento_citado=fragmento_de_cita(bloque_id, bloques),
+        lectura_deficiente=mal_leida,
+        estado_revision=None,
+        motivo_revision=None,
+        decidido_por=None,
+        decidido_en=None,
+        motivo_descarte=None,
+    )
+
+
 def extraer_requisitos(
     contenedor: "Contenedor", trabajo: Trabajo, modelo: ClienteModelo, tracer: Tracer
 ) -> ResultadoExtraccion:
@@ -148,14 +174,32 @@ def extraer_requisitos(
         descartados += fuera
         for requisito in requisitos:
             por_huella.setdefault(requisito.huella, replace(requisito, lectura_deficiente=pagina in mal_leidas))
+    # La propuesta que ya tenía fila la conserva, y con ella su `id`: la `validacion` que se encola es la suya.
+    anteriores, _ = contenedor.requisitos.listar(
+        ambito_id, owner_id=propietario, documento_id=documento_id, limite=None
+    )
+    conservados = False
+    for anterior in anteriores:
+        previo = anterior.requisito
+        if previo.huella in por_huella:
+            por_huella[previo.huella] = replace(por_huella[previo.huella], id=previo.id)
+        elif previo.en_ultima_extraccion and previo.pagina in sin_extraer:
+            releido = _releido(previo, paginas[previo.pagina], previo.pagina in mal_leidas)
+            if releido is not None:
+                por_huella[previo.huella] = releido
+                conservados = True
+    requisitos_finales = list(por_huella.values())
+    if conservados:  # el orden del resultado es el del documento
+        requisitos_finales.sort(key=lambda r: r.pagina)
     return ResultadoExtraccion(
         tipo_propietario=trabajo.tipo_propietario,
         owner_id=propietario,
         ambito_id=ambito_id,
         documento_id=documento_id,
-        requisitos=tuple(por_huella.values()),
+        requisitos=tuple(requisitos_finales),
         descartados=descartados,
         paginas_sin_extraer=tuple(sin_extraer),
+        revision=trabajo.revision_unidad,
     )
 
 

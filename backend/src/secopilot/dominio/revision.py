@@ -35,6 +35,7 @@ class ResultadoValidacion:
     requisito_id: UUID
     estado: EstadoRevision
     motivo: str
+    revision: int = 1  # la del trabajo: no se escribe sobre una propuesta de una extracción posterior
 
 
 def estado_tras_validacion(respuesta: RespuestaValidacion | None) -> tuple[EstadoRevision, str]:

@@ -55,6 +55,7 @@ class DocumentoSinTrabajo:
     owner_id: UUID
     ambito_id: UUID  # la licitación o, en el repositorio, la empresa
     documento_id: UUID
+    revision: int = 1
 
 
 class TipoPropietario(StrEnum):
@@ -107,6 +108,7 @@ class NuevoTrabajo:
     version_prompt: str = "-"
     version_ambito: int = 1
     traceparent: str | None = None
+    revision_unidad: int = 1  # la revisión del documento: sube al reextraerlo (EBI-156)
 
 
 @dataclass(frozen=True)
@@ -131,6 +133,7 @@ class Trabajo:
     traceparent: str | None
     creado_en: datetime
     actualizado_en: datetime
+    revision_unidad: int = 1
 
 
 def hora_utc_sin_zona(momento: datetime) -> datetime:
@@ -139,15 +142,20 @@ def hora_utc_sin_zona(momento: datetime) -> datetime:
 
 
 def huella_trabajo(nuevo: NuevoTrabajo) -> str:
-    """SHA-256 de (ámbito, etapa, unidad, versión del prompt, versión del ámbito)."""
-    partes = (
+    """SHA-256 de (ámbito, etapa, unidad, versión del prompt, versión del ámbito) y, desde la 2, revisión de la unidad.
+
+    La revisión 1 no entra: las huellas de los trabajos que ya existían no cambian.
+    """
+    partes = [
         nuevo.ambito.value,
         str(nuevo.ambito_id),
         nuevo.etapa.value,
         str(nuevo.unidad_id),
         nuevo.version_prompt,
         str(nuevo.version_ambito),
-    )
+    ]
+    if nuevo.revision_unidad > 1:
+        partes.append(str(nuevo.revision_unidad))
     return hashlib.sha256("|".join(partes).encode()).hexdigest()
 
 
@@ -172,7 +180,25 @@ def crear_trabajo(nuevo: NuevoTrabajo, trabajo_id: UUID, ahora: datetime) -> Tra
         traceparent=nuevo.traceparent,
         creado_en=ahora,
         actualizado_en=ahora,
+        revision_unidad=nuevo.revision_unidad,
     )
+
+
+def de_la_ultima_revision(trabajos: Iterable[Trabajo]) -> list[Trabajo]:
+    """Los trabajos de la revisión más alta de cada unidad: los de las anteriores ya no dicen nada de ella."""
+    todos = list(trabajos)
+    ultima: dict[UUID, int] = {}
+    for trabajo in todos:
+        ultima[trabajo.unidad_id] = max(trabajo.revision_unidad, ultima.get(trabajo.unidad_id, 1))
+    return [t for t in todos if t.revision_unidad == ultima[t.unidad_id]]
+
+
+def escribe_en_borrador(etapa: Etapa, revision_unidad: int) -> bool:
+    """Si cerrar ese trabajo de una licitación escribe en ella y, por tanto, se descarta si ya está publicada.
+
+    La `lectura` de una relectura (revisión 2 o más) sustituye bloques que la licitación ya usa; la primera, no.
+    """
+    return etapa in ETAPAS_DE_BORRADOR or (etapa is Etapa.lectura and revision_unidad > 1)
 
 
 def etapa_siguiente(ambito: Ambito, etapa: Etapa, registradas: Collection[Etapa]) -> Etapa | None:
@@ -194,14 +220,17 @@ def _de_documento(trabajos: Iterable[Trabajo], rol_fijado: bool) -> list[Trabajo
     Con el rol fijado por el usuario, el fallo de su clasificación deja de contar, pero solo si su extracción ya está
     encolada: así nunca queda «procesado» un documento cuyos requisitos no se han pedido.
     """
-    propios = [t for t in trabajos if t.etapa in ETAPAS_DE_DOCUMENTO]
+    propios = de_la_ultima_revision(t for t in trabajos if t.etapa in ETAPAS_DE_DOCUMENTO)
     if rol_fijado and any(t.etapa is Etapa.extraccion for t in propios):
         return [t for t in propios if (t.etapa, t.estado) != (Etapa.clasificacion, EstadoTrabajo.fallido)]
     return propios
 
 
 def estado_documento(trabajos: Iterable[Trabajo], *, rol_fijado: bool = False) -> EstadoDocumento:
-    """Estado de un documento según sus trabajos de documento (los demás no cuentan), por precedencia."""
+    """Estado de un documento según sus trabajos de documento (los demás no cuentan), por precedencia.
+
+    Solo cuentan los de su revisión más alta.
+    """
     propios = _de_documento(trabajos, rol_fijado)
     fallidas = [t.etapa for t in propios if t.estado is EstadoTrabajo.fallido]
     if fallidas:

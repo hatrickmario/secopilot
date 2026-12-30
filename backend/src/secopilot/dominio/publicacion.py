@@ -4,7 +4,14 @@ from collections.abc import Collection, Iterable
 from enum import StrEnum
 from uuid import UUID
 
-from secopilot.dominio.trabajos import EstadoDocumento, EstadoTrabajo, Etapa, Trabajo, estado_documento
+from secopilot.dominio.trabajos import (
+    EstadoDocumento,
+    EstadoTrabajo,
+    Etapa,
+    Trabajo,
+    de_la_ultima_revision,
+    estado_documento,
+)
 
 
 class CondicionPublicacion(StrEnum):
@@ -32,20 +39,20 @@ _EN_PROCESO = (EstadoDocumento.en_cola, EstadoDocumento.en_procesamiento)
 def sin_extraccion_pedida(listos: Iterable[UUID], trabajos: Iterable[Trabajo]) -> set[UUID]:
     """De los documentos listos para extraer, los que no tienen un trabajo de `extraccion` en ningún estado.
 
-    `trabajos` son los de la versión vigente de la licitación.
+    `trabajos` son los de la versión vigente de la licitación; de cada documento cuentan los de su revisión más alta.
     """
-    return set(listos) - {t.unidad_id for t in trabajos if t.etapa is Etapa.extraccion}
+    return set(listos) - {t.unidad_id for t in de_la_ultima_revision(trabajos) if t.etapa is Etapa.extraccion}
 
 
 def clasificaciones_sin_terminar(documentos: Iterable[UUID], trabajos: Iterable[Trabajo]) -> set[UUID]:
     """De esos documentos, los que esperan aún su `clasificacion`: ni terminada ni fallida, haya trabajo o no.
 
     Con la `lectura` fallida ya no la esperan: como cualquier documento así, no impide publicar. `trabajos` son los de
-    la licitación, de cualquier versión.
+    la licitación, de cualquier versión; de cada documento cuentan los de su revisión más alta.
     """
     acabados = {
         t.unidad_id
-        for t in trabajos
+        for t in de_la_ultima_revision(trabajos)
         if (t.etapa is Etapa.clasificacion and t.estado in (EstadoTrabajo.hecho, EstadoTrabajo.fallido))
         or (t.etapa is Etapa.lectura and t.estado is EstadoTrabajo.fallido)
     }

@@ -122,6 +122,7 @@ def _leer_original(
         bloques=bloques,
         ocr=tiempos,
         codigos_aviso=_codigos_aviso(contenedor, trabajo, bloques),
+        revision=trabajo.revision_unidad,
     )
 
 
