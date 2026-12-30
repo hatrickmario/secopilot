@@ -46,7 +46,7 @@ from pdfplumber.utils.exceptions import PdfminerException
 from pdfplumber.utils.text import extract_text, extract_words
 
 from secopilot.dominio.bloques import TipoBloque
-from secopilot.lectores.bordes import buscar_tablas
+from secopilot.lectores.bordes import buscar_tablas, trazos_dibujados
 from secopilot.lectores.comun import (
     BloqueLeido,
     Caja,
@@ -59,7 +59,15 @@ from secopilot.lectores.comun import (
     TablaDePagina,
     Unidad,
 )
-from secopilot.lectores.continuacion import alinear, anterior_que_sigue, rotulo_de, se_repite
+from secopilot.lectores.continuacion import (
+    MARGEN_DE_PAGINA,
+    alinear,
+    anterior_que_sigue,
+    puede_ser_resto,
+    rotulo_de,
+    rotulo_sobre,
+    se_repite,
+)
 from secopilot.lectores.huecos import en_celda, huecos_con_texto
 from secopilot.lectores.tablas import (
     SEPARADOR_CELDAS,
@@ -96,6 +104,8 @@ CAUSA_CIFRADO = "lectura:pdf_cifrado"
 HOLGURA_COLUMNA = 0.5
 # Dos verticales a esto o menos, sin texto entre ellas, salen de un desfase de líneas.
 DESFASE_COLUMNAS_PT = 6.01
+# Dos tramos de una vertical a esto o menos son la misma línea, y un borde de este ancho o menos es vertical.
+HOLGURA_TRAMOS_PT = 1.0
 
 
 class Encontrado(NamedTuple):
@@ -530,7 +540,27 @@ def _distintas(rejilla: _Rejilla, fila: int) -> list[tuple[Celda, Caja | None]]:
     ]
 
 
-def _de_pagina(rejilla: _Rejilla, principal: _Vista) -> TablaDePagina:
+def _hasta_donde(x: float, desde: float, verticales: list[Caja], sentido: int) -> float:
+    """Hasta dónde llega, desde `desde` y hacia abajo (`sentido` 1) o arriba (-1), la vertical `x` sin cortarse."""
+    alcance = desde * sentido
+    propias = [v for v in verticales if abs(v.x0 - x) <= DESFASE_COLUMNAS_PT]
+    tramos = sorted(tuple(sorted((v.y0 * sentido, v.y1 * sentido))) for v in propias)
+    for inicio, fin in tramos:
+        if inicio <= alcance + HOLGURA_TRAMOS_PT:
+            alcance = max(alcance, fin)
+    return alcance * sentido
+
+
+def _alcance(rejilla: _Rejilla, verticales: list[Caja]) -> tuple[float, float]:
+    """Desde y hasta dónde siguen dibujadas todas las verticales de la tabla."""
+    caja = _union(rejilla.filas)
+    return (
+        max(_hasta_donde(x, caja.y0, verticales, -1) for x in rejilla.limites),
+        min(_hasta_donde(x, caja.y1, verticales, 1) for x in rejilla.limites),
+    )
+
+
+def _de_pagina(rejilla: _Rejilla, principal: _Vista, verticales: list[Caja]) -> TablaDePagina:
     """La posición de la tabla y el texto de sus filas."""
     filas: list[Linea] = []
     con_texto: set[float] = set()
@@ -547,6 +577,7 @@ def _de_pagina(rejilla: _Rejilla, principal: _Vista) -> TablaDePagina:
         principal.giro,
         tuple(rejilla.limites),
         tuple(sorted(con_texto)),
+        alcance=_alcance(rejilla, verticales),
     )
 
 
@@ -586,15 +617,20 @@ def _rotulos_de_columna(tabla: TablaNormalizada, rejilla: _Rejilla) -> tuple[Rot
 
 def _por_registro(tabla: TablaNormalizada, rejilla: _Rejilla, rotulos: tuple[Rotulo, ...]) -> list[list[str]]:
     """Los rótulos de cada registro: el de la celda de encabezado que cada valor tiene encima."""
-    resultado = []
+    resultado: list[list[str]] = []
     for fila in tabla.registros:
         cajas = [rejilla.cajas[fila][columna] for columna in tabla.campos]
-        resultado.append(
-            [
-                propio if caja is None else rotulo_de(caja, rotulos, propio)
-                for caja, propio in zip(cajas, tabla.encabezados, strict=True)
-            ]
-        )
+        propios = [
+            propio if caja is None else rotulo_de(caja, rotulos, propio)
+            for caja, propio in zip(cajas, tabla.encabezados, strict=True)
+        ]
+        valores = tabla.filas[len(resultado)]
+        con_valor = [caja if valor else None for caja, valor in zip(cajas, valores, strict=True)]
+        for n, caja in enumerate(con_valor):
+            if caja is not None and not propios[n]:
+                vecinas = [otra for m, otra in enumerate(con_valor) if otra is not None and m != n]
+                propios[n] = rotulo_sobre(caja, rotulos, vecinas)
+        resultado.append(propios)
     return resultado
 
 
@@ -615,8 +651,7 @@ def _continuacion(rejilla: _Rejilla, info: TablaDePagina, actual: Geometria, pre
     anterior = None if previa is None else anterior_que_sigue(info, actual, previa)
     if anterior is None:
         return _Seguida(normalizar_tabla(rejilla.celdas))
-    # Una fila sola que ya continuaba a otra puede ser el final de esa tabla: no es un encabezado.
-    pendiente = None if anterior.continua else anterior.pendiente
+    pendiente = anterior.pendiente
     rotulos = anterior.rotulos if pendiente is None else pendiente.rotulos
     previo = alinear(rotulos, rejilla.limites)
     tabla = normalizar_tabla(rejilla.celdas, encabezado_previo=previo, continua=True)
@@ -628,12 +663,12 @@ def _continuacion(rejilla: _Rejilla, info: TablaDePagina, actual: Geometria, pre
 
 
 def _bloques_de_tablas(
-    rejillas: list[_Rejilla], principal: _Vista, actual: Geometria, previa: Geometria | None
+    rejillas: list[_Rejilla], principal: _Vista, actual: Geometria, previa: Geometria | None, verticales: list[Caja]
 ) -> _Tablas:
     resultado: list[Encontrado] = []
     sin_estructura, final, numero = False, None, 0
     recuadros: set[int] = set()
-    halladas = [_de_pagina(r, principal) for r in rejillas]
+    halladas = [_de_pagina(r, principal, verticales) for r in rejillas]
     marcos = {n for n, r in enumerate(rejillas) if _es_recuadro(r) and _envuelve(r, rejillas)}
     # Para saber si algo se repite en la otra página cuentan todas las filas, también las de los recuadros.
     actual = replace(actual, tablas=tuple(t for n, t in enumerate(halladas) if t.filas and n not in marcos))
@@ -672,17 +707,22 @@ def _bloques_de_tablas(
         rotulos: tuple[Rotulo, ...] = ()
         if tabla.orientacion in ("arriba", "abajo"):
             rotulos = _rotulos_de_columna(tabla, rejilla) if tabla.lineas_encabezado else seguida.rotulos
-        por_registro = _por_registro(tabla, rejilla, rotulos) if rotulos else None
+        # La primera tabla que puede ser el resto de otra, o que la continúa, no deja su fila como encabezado de la que
+        # la siga: puede ser el final de aquella.
+        resto = False
+        if previa is not None and all(t.es_texto or se_repite(t, previa) for t in de_pagina):
+            recuadros_encima = [fila for t in de_pagina if t.es_texto for fila in t.filas]
+            resto = puede_ser_resto(info, recuadros_encima, actual, previa)
         de_pagina.append(
             replace(
                 info,
                 numero=numero,
                 rotulos=rotulos,
-                continua=seguida.anterior is not None,
-                pendiente=_pendiente(rejilla, principal, numero),
+                pendiente=None if resto else _pendiente(rejilla, principal, numero),
             )
         )
         tabla = _sin_repetir(tabla, rejilla.repetidas)
+        por_registro = _por_registro(tabla, rejilla, rotulos) if rotulos else None
         transpuesta = tabla.orientacion in ("izquierda", "derecha")
         for b in bloques_de_tabla(tabla, numero, por_registro):
             if b.registro is not None:
@@ -720,16 +760,18 @@ def _giro_de_tabla(caracteres: list[dict[str, Any]], tablas: list[Any]) -> int:
 
 
 def _texto_fuera(
-    vistas: list[_Vista], principal: _Vista, halladas: list[Any], rejillas: list[_Rejilla]
+    vistas: list[_Vista], principal: _Vista, halladas: list[Any], rejillas: list[_Rejilla], margen: float
 ) -> tuple[Linea, ...]:
     """Las líneas de texto de fuera de las tablas; un marco no es una de ellas."""
     propias = [n for n, r in enumerate(rejillas) if not (_es_recuadro(r) and _envuelve(r, rejillas))]
     leidos = {i for n in propias for i in rejillas[n].leidos}
-    return tuple(
-        Linea(b.texto, b.caja, principal.desde_pagina(b.caja))
-        for vista in vistas
-        for b in _bloques_de_texto(vista, [halladas[n] for n in propias], leidos)
-    )
+    lineas: list[Linea] = []
+    for vista in vistas:
+        for b in _bloques_de_texto(vista, [halladas[n] for n in propias], leidos):
+            # La negrita solo decide arriba: es un título, no una cabecera.
+            negrita = b.caja.y0 < margen and _en_negrita(vista.recortada(b.caja).caracteres)
+            lineas.append(Linea(b.texto, b.caja, principal.desde_pagina(b.caja), negrita))
+    return tuple(lineas)
 
 
 def _encontrados(
@@ -750,9 +792,12 @@ def _encontrados(
     rejillas = [_rejilla(t, vistas, principal) for t in ordenadas]
     _, arriba, _, abajo = pagina.bbox
     # Sin tablas, sus líneas no se comparan con nada.
-    fuera = _texto_fuera(vistas, principal, ordenadas, rejillas) if ordenadas else ()
+    margen = arriba + MARGEN_DE_PAGINA * (abajo - arriba)
+    fuera = _texto_fuera(vistas, principal, ordenadas, rejillas, margen) if ordenadas else ()
     actual = Geometria(arriba, abajo, fuera)
-    tablas = _bloques_de_tablas(rejillas, principal, actual, previa)
+    trazos = [principal.desde_pagina(c) for c in trazos_dibujados(pagina)] if rejillas else []
+    verticales = [c for c in trazos if c.x1 - c.x0 <= HOLGURA_TRAMOS_PT]
+    tablas = _bloques_de_tablas(rejillas, principal, actual, previa, verticales)
     de_tabla = [t for n, t in enumerate(ordenadas) if n not in tablas.recuadros]
     en_tablas = {i for n, r in enumerate(rejillas) if n not in tablas.recuadros for i in r.leidos}
     textos = [(vista, _bloques_de_texto(vista, de_tabla, en_tablas)) for vista in vistas]

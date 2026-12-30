@@ -55,6 +55,19 @@ OCR. Las pruebas de `normalizar-tablas` siguen en verde.
 - **Continuación que repite título y rótulos:** emite su `título` y su `encabezado` también en esa página.
 - **Fila de rótulos sola:** además de lo que dice el design, todas sus celdas llevan la misma negrita (si no, es un
   «campo: valor»), y no pasa si la tabla siguiente trae otro encabezado marcado.
+- **Fila sola que puede ser el resto de una tabla (Gate 2):** no pasa la primera tabla de una página si la anterior tenía
+  tablas y alguna tiene sus mismas columnas, o la página no trae texto propio encima. Esto cubre la respuesta 1.
+- **Fila cortada abierta (Gate 2):** el texto entre los bordes, mientras siguen todas las verticales, no cuenta como texto
+  en medio. Sale como `texto`, no como fila, y no lleva rótulos.
+- **Filas marcadas en una continuación (Gate 2):** una primera fila con celdas vacías, o de una sola celda a todo el
+  ancho, no sustituye al encabezado heredado. Solo en el texto nativo.
+- **Título en el margen (Gate 2):** un texto en negrita del 10 % superior cuenta como texto en medio.
+- **Valor sin rótulo (Gate 2):** toma el de la única celda de encabezado que cubre más de la mitad de su ancho, si no la
+  comparte con otro valor de la fila. No cambia rótulos que ya existen. No se ha comprobado sobre la p. 19 del pliego.
+- **Internos nuevos:** `TablaNormalizada.linea_titulo`, el parámetro `continua` de `normalizar_tabla`, el parámetro
+  `rotulos` de `bloques_de_tabla` y `Unidad.geometria`.
+- **Efecto de «más ancho en común»:** cambia rótulos solo cuando las verticales de los datos quedan a la izquierda de las
+  del encabezado, y da uno a valores que no lo tenían; no toca las tablas alineadas.
 - **Tabla repetida:** solo cuenta como cabecera o pie si alguna fila tiene algo más que cifras.
 - **Fila cortada y filas solas:** la regla de «sin marca no es encabezado» vale también si la tabla anterior no tenía
   encabezado.
@@ -70,6 +83,14 @@ Límites conocidos (entre paréntesis, cómo lo leía EBI-159):
 - Una tabla igual en dos páginas seguidas en la misma posición, salvo sus cifras, se toma por cabecera y no hereda
   (EBI-159 heredaba).
 - Una fila de datos sola, sin números ni celdas vacías, al final de una página se toma por encabezado si la tabla
-  siguiente la continúa sin marca (EBI-159 la dejaba como fila). Es la regla «Encabezado al final» del design.
+  siguiente la continúa sin marca (EBI-159 la dejaba como fila). Es la regla «Encabezado al final» del design. La
+  protección del Gate 2 no la evita si la fila es de otra tabla con columnas propias y texto encima.
+- La protección también alcanza a encabezados de verdad: una fila de rótulos sola que es la primera tabla de su página,
+  con las columnas de una tabla de la anterior o sin texto propio encima, queda como fila y la siguiente sin rótulos.
+- Una página que solo trae la fila de total (todas sus celdas combinadas respecto a alguna vertical) no hereda.
+- Una nota al pie de varias líneas que sube del 10 % inferior impide heredar (EBI-159 heredaba).
+- Una cabecera en negrita que cambia de una página a otra, en el 10 % superior, impide heredar (EBI-159 heredaba).
+- En una continuación, un encabezado nuevo de verdad con una celda vacía no sustituye al heredado: sus filas llevan los
+  rótulos anteriores y su fila sale como datos (EBI-159 lo reconocía).
 - Una fila de rótulos con un año, un número o una celda vacía, o seguida de una página leída por OCR, no pasa (igual).
 - Si la segunda tabla tiene una vertical más (p. 27 a 28 del pliego), no hereda (EBI-159 tampoco, por el número).

@@ -108,6 +108,7 @@ class Linea:
     texto: str
     caja: Caja
     vista: Caja
+    negrita: bool = False  # solo se mira en el texto del margen superior
 
 
 @dataclass(frozen=True)
@@ -126,7 +127,8 @@ class TablaDePagina:
     """Lo que de una tabla hace falta para saber si la de la página siguiente la continúa.
 
     `caja`, `verticales` y `con_texto` (las que limitan una celda con texto) van en la vista, girada `giro` grados.
-    `es_texto` marca un recuadro, que no es una tabla.
+    `es_texto` marca un recuadro, que no es una tabla. `alcance` es desde y hasta dónde siguen dibujadas todas sus
+    verticales: más allá de `caja` hay una fila cortada por el salto de página, abierta.
     """
 
     numero: int
@@ -136,9 +138,9 @@ class TablaDePagina:
     verticales: tuple[float, ...]
     con_texto: tuple[float, ...]
     rotulos: tuple[Rotulo, ...] = ()
-    continua: bool = False
     es_texto: bool = False
     pendiente: Pendiente | None = None
+    alcance: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)

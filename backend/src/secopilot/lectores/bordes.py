@@ -226,3 +226,24 @@ def buscar_tablas(pagina: Any, caracteres: list[dict[str, Any]], ajustes: dict[s
     if not bordes:
         return dibujadas  # la primera búsqueda ya quitó todo lo que no cuenta
     return _tablas_sin(pagina, fondos - bordes, ajustes)
+
+
+def trazos_dibujados(pagina: Any) -> list[CajaDeCelda]:
+    """Los segmentos de borde que se ven: líneas, lados de rectángulos con trazo y rellenos finos que no son blancos."""
+    trazos = [CajaDeCelda(r["x0"], r["top"], r["x1"], r["bottom"]) for r in pagina.lines]
+    rellenos = [r for r in pagina.rects if _es_relleno(r)]
+    tinta_unica = bool(rellenos) and declara_tinta_unica(pagina.page_obj.resources)
+    for r in pagina.rects:
+        x0, arriba, x1, abajo = _caja(r)
+        if r["stroke"]:
+            trazos += [
+                CajaDeCelda(x0, arriba, x0, abajo),
+                CajaDeCelda(x1, arriba, x1, abajo),
+                CajaDeCelda(x0, arriba, x1, arriba),
+                CajaDeCelda(x0, abajo, x1, abajo),
+            ]
+        elif r["fill"] and min(r["width"], r["height"]) < LADO_ANCHO_COLOR_PT and not _es_blanco(r, tinta_unica):
+            x, y = (x0 + x1) / 2, (arriba + abajo) / 2
+            es_vertical = r["width"] < r["height"]
+            trazos.append(CajaDeCelda(x, arriba, x, abajo) if es_vertical else CajaDeCelda(x0, y, x1, y))
+    return trazos

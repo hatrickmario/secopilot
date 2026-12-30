@@ -27,3 +27,9 @@ tipo, localizador (FR-05), orden y, solo en PDF, caja. `LecturaFallida` lleva la
   `marca_agua` al final de la página, y no cuenta como texto para `requiere_ocr`. `LecturaFallida` lleva la causa `lectura:pdf_ilegible` o `lectura:pdf_cifrado`.
   El texto girado se lee en su dirección y cada párrafo va entero; las filas de una tabla son las de la página tal como se
   ve, y las cajas, las de la página sin girar.
+- `tablas.py`: `normalizar_tabla`, igual para el PDF y el HTML del OCR: título, encabezado, un registro por fila y sus
+  pares.
+- `bordes.py`: qué bordes forman una tabla (un fondo que no se ve no lo es) y qué trazos se ven.
+- `huecos.py`: el texto de una tabla que no queda en ninguna de sus celdas.
+- `trazos.py`: el texto superpuesto, leído entero y uno detrás de otro.
+- `continuacion.py`: cuándo una tabla continúa a la de la página anterior y qué rótulo tiene encima cada valor.

@@ -14,7 +14,7 @@ from secopilot.dominio.fragmentos import trocear
 from secopilot.dominio.trabajos import TipoPropietario
 from secopilot.lectores import tablas
 from secopilot.lectores.comun import BloqueLeido, Caja, Geometria, Linea, Rotulo, TablaDePagina
-from secopilot.lectores.continuacion import anterior_que_sigue, rotulo_de
+from secopilot.lectores.continuacion import anterior_que_sigue, rotulo_de, rotulo_sobre
 from secopilot.lectores.pdf import leer_pdf
 
 Dibujo = Callable[[Canvas], None]
@@ -180,8 +180,9 @@ def test_con_otros_bordes_o_columnas_no_continua(xs: tuple[float, ...]) -> None:
     assert _pares(_leer(PRIMERA, _pagina(_fila(*OTROS, xs=xs)))[1]) == [None]
 
 
-def test_las_columnas_coinciden_a_3_puntos() -> None:
-    assert _pares(_leer(PRIMERA, _pagina(_fila(*OTROS, xs=(74, 224, 374, 524))))[1]) == HEREDA
+@pytest.mark.parametrize("xs", [(74, 224, 374, 524), (70, 220, 370, 520)], ids=["a_la_derecha", "a_la_izquierda"])
+def test_las_columnas_coinciden_a_3_puntos(xs: tuple[float, ...]) -> None:
+    assert _pares(_leer(PRIMERA, _pagina(_fila(*OTROS, xs=xs)))[1]) == HEREDA
 
 
 def test_una_cabecera_dibujada_como_tabla_no_cuenta_en_ninguna_pagina() -> None:
@@ -617,3 +618,343 @@ def test_sin_fila_de_rotulos_arriba_no_hay_titulo(html: str) -> None:
 
     assert normalizada is not None
     assert normalizada.titulo == ""
+
+
+# --- Una fila sola que puede venir de la página anterior ----------------------------------------------------------
+
+PIE_DE_TABLA = ["SINT calidad", "SINT plan", "SINT anual"]
+
+
+def test_la_unica_fila_de_la_pagina_central_no_pasa_a_encabezado_aunque_no_se_vea_que_continua() -> None:
+    """La segunda página parte una celda en dos: no continúa a la primera, y no trae texto propio."""
+    central = _pagina(_fila("SINT a", "SINT b", "SINT c", "SINT d", xs=(72, 150, 222, 372, 522)))
+
+    paginas = _leer(
+        PRIMERA, central, _pagina(_fila("SINT e", "SINT f", "SINT g", "SINT h", xs=(72, 150, 222, 372, 522)))
+    )
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, fila 1"]
+    assert _pares(paginas[2]) == [None]
+
+
+def test_con_las_mismas_columnas_la_primera_fila_de_la_pagina_no_pasa_a_encabezado() -> None:
+    central = _pagina(_fila(*PIE_DE_TABLA), textos=[(680, "SINT aparte")], arriba=650)
+
+    paginas = _leer(PRIMERA, central, _sigue(0))
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, fila 1"]
+
+
+def test_el_texto_de_una_fila_abierta_no_es_texto_propio_de_la_pagina() -> None:
+    xs = (72, 300, 522)
+
+    def central(lienzo: Canvas) -> None:
+        for x in xs:
+            lienzo.line(x, 700, x, 724)
+        _texto(lienzo, 78, 708, "SINT termina")
+        _tabla(lienzo, 700, _fila("SINT cargo", "SINT perfil", xs=xs))
+
+    paginas = _leer(PRIMERA, central, _pagina(_fila("SINT director", "SINT ingeniero", xs=xs)))
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, fila 1"]
+
+
+def _solo_texto(lienzo: Canvas) -> None:
+    _texto(lienzo, 72, 400, "SINT pagina de texto")
+
+
+def test_sin_tablas_en_la_pagina_anterior_la_fila_sola_pasa() -> None:
+    paginas = _leer(_solo_texto, _pagina(_fila(*ROTULOS)), SIGUE)
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, encabezado"]
+    assert _pares(paginas[2]) == HEREDA
+
+
+def test_una_fila_sola_que_no_es_la_primera_tabla_de_la_pagina_pasa() -> None:
+    def central(lienzo: Canvas) -> None:
+        _tabla(lienzo, 700, _fila(*TEXTOS), _fila(*TEXTOS))
+        _tabla(lienzo, 130, _fila(*ROTULOS))
+
+    paginas = _leer(PRIMERA, central, SIGUE)
+
+    assert _pares(paginas[2]) == HEREDA
+
+
+def test_con_texto_propio_encima_y_otras_columnas_la_fila_sola_si_pasa() -> None:
+    xs = (72, 300, 522)
+    central = _pagina(_fila("SINT cargo", "SINT perfil", xs=xs), textos=[(720, "SINT aparte")], arriba=650)
+
+    paginas = _leer(PRIMERA, central, _pagina(_fila("SINT director", "SINT ingeniero", xs=xs)))
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, encabezado"]
+    assert _pares(paginas[2]) == ["SINT cargo: SINT director | SINT perfil: SINT ingeniero"]
+
+
+def test_un_recuadro_encima_cuenta_como_texto_propio() -> None:
+    xs = (72, 300, 522)
+
+    def central(lienzo: Canvas) -> None:
+        aviso = _fila("SINT aviso de la entidad", xs=(72, 522))
+        _tabla(lienzo, 760, aviso, _fila("SINT segundo renglon", xs=(72, 522)))
+        _tabla(lienzo, 650, _fila("SINT cargo", "SINT perfil", xs=xs))
+
+    paginas = _leer(PRIMERA, central, _pagina(_fila("SINT director", "SINT ingeniero", xs=xs)))
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, encabezado"]
+
+
+# --- La fila cortada que queda abierta ----------------------------------------------------------------------------
+
+
+def _abierta_abajo(lienzo: Canvas, hasta: float = 600, texto_x: float = 78) -> None:
+    """Las verticales siguen bajo la última línea: la fila cortada no tiene línea inferior."""
+    _tabla(lienzo, 700, CABEZA, _fila(*DATOS))
+    for x in X3:
+        lienzo.line(x, 652, x, hasta)
+    _texto(lienzo, texto_x, 630, "SINT empieza")
+
+
+def _abierta_arriba(lienzo: Canvas, desde: float = 724) -> None:
+    for x in X3:
+        lienzo.line(x, 700, x, desde)
+    _texto(lienzo, 78, 708, "SINT termina")
+    _tabla(lienzo, 700, _fila(*OTROS))
+
+
+def test_el_texto_de_una_fila_abierta_no_impide_heredar() -> None:
+    paginas = _leer(_abierta_abajo, _abierta_arriba)
+
+    assert _pares(paginas[1]) == HEREDA
+    assert [b.texto for b in paginas[0] if b.tipo is TipoBloque.texto] == ["SINT empieza"]
+    assert [b.texto for b in paginas[1] if b.tipo is TipoBloque.texto] == ["SINT termina"]
+
+
+def test_las_verticales_de_una_fila_abierta_pueden_ir_por_tramos() -> None:
+    def por_tramos(lienzo: Canvas) -> None:
+        _abierta_abajo(lienzo, hasta=640)
+        for x in X3:
+            lienzo.line(x, 640, x, 600)
+
+    assert _pares(_leer(por_tramos, SIGUE)[1]) == HEREDA
+
+
+@pytest.mark.parametrize(
+    ("hasta", "texto_x"), [(652, 78), (640, 78), (600, 530)], ids=["sin_verticales", "cortas", "fuera_de_los_bordes"]
+)
+def test_un_texto_fuera_de_la_fila_abierta_impide_heredar(hasta: float, texto_x: float) -> None:
+    paginas = _leer(lambda lienzo: _abierta_abajo(lienzo, hasta, texto_x), SIGUE)
+
+    assert _pares(paginas[1]) == [None]
+
+
+def test_un_texto_encima_de_las_verticales_abiertas_impide_heredar() -> None:
+    assert _pares(_leer(PRIMERA, lambda lienzo: _abierta_arriba(lienzo, desde=704))[1]) == [None]
+
+
+# --- Filas marcadas en una continuación ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "marcada",
+    [_fila("", "SINT sigue", "", negrita=True), _fila("SINT capacidad juridica", xs=(72, 522), negrita=True)],
+    ids=["celdas_vacias", "seccion"],
+)
+def test_una_fila_marcada_que_no_es_un_encabezado_no_sustituye_al_heredado(marcada: Fila) -> None:
+    paginas = _leer(PRIMERA, _pagina(marcada, _fila(*OTROS)))
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, fila 1", "tabla 1, fila 2"]
+    assert _pares(paginas[1])[1] == HEREDA[0]
+
+
+def test_en_el_ocr_una_fila_marcada_con_celdas_vacias_sigue_siendo_encabezado() -> None:
+    celdas = tablas.tabla_desde_html("<table><tr><th></th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>")
+    assert celdas is not None
+
+    normalizada = tablas.normalizar_tabla(celdas, encabezado_previo=["x", "y"])
+
+    assert normalizada is not None
+    assert normalizada.encabezados == ["", "B"]
+
+
+def test_un_titulo_en_negrita_en_el_margen_superior_impide_heredar() -> None:
+    def con_titulo(lienzo: Canvas) -> None:
+        _texto(lienzo, 72, 750, "SINT Experiencia", True)
+        _tabla(lienzo, 700, _fila(*OTROS))
+
+    assert _pares(_leer(PRIMERA, con_titulo)[1]) == [None]
+
+
+def test_un_valor_sin_rotulo_toma_el_de_la_unica_celda_que_lo_cubre() -> None:
+    """Las verticales de los datos distan más de 6 pt: entre la fila de rótulos y los datos hay una columna sin rótulo."""
+    encabezado = _fila("SINT Item", "", "SINT Requisito", "SINT Valor", xs=(72, 200, 222, 372, 522), negrita=True)
+    datos = _fila("SINT uno", "SINT dos", "SINT tres", xs=(72, 200, 372, 522))
+
+    assert _pares(_leer(_pagina(encabezado, datos))[0]) == [
+        "SINT Item: SINT uno | SINT Requisito: SINT dos | SINT Valor: SINT tres"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("caja", "vecinas", "esperado"),
+    [
+        (Caja(200, 0, 372, 1), [], "b"),
+        (Caja(200, 0, 372, 1), [Caja(72, 0, 200, 1)], "b"),
+        (Caja(200, 0, 372, 1), [Caja(300, 0, 372, 1)], ""),
+        (Caja(147, 0, 297, 1), [], ""),
+        (Caja(72, 0, 522, 1), [], ""),
+    ],
+    ids=["sola", "vecina_bajo_otra", "compartida", "a_medias", "combinada"],
+)
+def test_rotulo_de_un_valor_que_se_quedo_sin_el(caja: Caja, vecinas: list[Caja], esperado: str) -> None:
+    rotulos = [Rotulo(72, 222, "a"), Rotulo(222, 372, "b"), Rotulo(372, 522, "c")]
+
+    assert rotulo_sobre(caja, rotulos, vecinas) == esperado
+
+
+# --- Casos que ya daban bien --------------------------------------------------------------------------------------
+
+
+def test_un_parrafo_encima_de_la_tabla_anterior_no_impide_heredar() -> None:
+    primera = _pagina(CABEZA, _fila(*DATOS), arriba=400, textos=[(500, "SINT parrafo")])
+
+    assert _pares(_leer(primera, SIGUE)[1]) == HEREDA
+
+
+def test_en_la_segunda_tabla_de_la_primera_pagina_la_fila_sola_pasa() -> None:
+    def primera(lienzo: Canvas) -> None:
+        _tabla(lienzo, 700, _fila(*TEXTOS), _fila(*TEXTOS))
+        _tabla(lienzo, 130, _fila(*ROTULOS))
+
+    paginas = _leer(primera, SIGUE)
+
+    assert [(b.localizador, b.tipo.value, b.texto) for b in paginas[0]] == [
+        ("p. 1, tabla 1, fila 1", "fila_tabla", " | ".join(TEXTOS)),
+        ("p. 1, tabla 1, fila 2", "fila_tabla", " | ".join(TEXTOS)),
+        ("p. 1, tabla 2, encabezado", "encabezado", " | ".join(ROTULOS)),
+    ]
+    assert _pares(paginas[1]) == HEREDA
+
+
+@pytest.mark.parametrize(
+    "penultima",
+    [_fila("SINT resto", "", ""), _fila("SINT combinada", "SINT c", xs=(72, 372, 522))],
+    ids=["con_vacias", "combinada"],
+)
+def test_dos_filas_al_final_no_son_un_titulo_y_sus_rotulos(penultima: Fila) -> None:
+    paginas = _leer(_al_final(penultima, _fila(*ROTULOS)), SIGUE)
+
+    assert [sitio for sitio, _ in _tipos(paginas[0])] == ["tabla 1, fila 1", "tabla 1, fila 2"]
+    assert _pares(paginas[1]) == [None]
+
+
+def test_un_encabezado_partido_se_hereda() -> None:
+    def primera(lienzo: Canvas) -> None:
+        _tabla(lienzo, 700, _fila("SINT Item", "SINT Rango", xs=(72, 222, 522), negrita=True))
+        _tabla(lienzo, 676, _fila("SINT Item", "SINT Min", "SINT Max", negrita=True), _fila(*DATOS))
+
+    paginas = _leer(primera, SIGUE)
+
+    assert _pares(paginas[1]) == [_con(["SINT Item", "SINT Rango SINT Min", "SINT Rango SINT Max"], OTROS)]
+
+
+def test_el_titulo_y_los_rotulos_repetidos_sin_negrita_no_quedan_como_datos() -> None:
+    repetida = _pagina(_fila(TITULO, xs=(72, 522)), _fila(*ROTULOS), _fila(*OTROS))
+
+    paginas = _leer(_pagina(_titulo(), CABEZA, _fila(*DATOS)), repetida)
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, título", "tabla 1, encabezado", "tabla 1, fila 1"]
+    assert _pares(paginas[1]) == HEREDA
+
+
+def test_una_columna_vacia_en_la_primera_pagina_no_descoloca_los_rotulos() -> None:
+    primera = _pagina(_fila("SINT A", "", "SINT C", negrita=True), _fila("SINT a", "", "SINT c"))
+
+    paginas = _leer(primera, _pagina(_fila("SINT d", "SINT e", "")))
+
+    assert _pares(paginas[1]) == ["SINT A: SINT d | SINT e"]
+
+
+# --- Mejoras ------------------------------------------------------------------------------------------------------
+
+
+def test_con_una_vertical_de_mas_una_nota_al_pie_impide_heredar() -> None:
+    primera = _pagina(CABEZA, _fila(*DATOS), textos=[(40, "SINT nota")])
+    segunda = _pagina(_fila("SINT a", "SINT b", "SINT c", "SINT d", xs=(72, 222, 300, 372, 522)))
+
+    assert _pares(_leer(primera, segunda)[1]) == [None]
+
+
+def test_continua_entre_paginas_giradas_igual() -> None:
+    def girada(*filas: Fila) -> Dibujo:
+        def dibujar(lienzo: Canvas) -> None:
+            lienzo.translate(LETTER[0], 0)
+            lienzo.rotate(90)
+            _texto(lienzo, 72, 560, "SINT anexo")
+            _tabla(lienzo, 500, *filas)
+
+        return dibujar
+
+    assert _pares(_leer(girada(CABEZA, _fila(*DATOS)), girada(_fila(*OTROS)))[1]) == HEREDA
+
+
+def test_las_columnas_a_4_puntos_no_coinciden() -> None:
+    assert _pares(_leer(PRIMERA, _pagina(_fila(*OTROS, xs=(76, 226, 376, 526))))[1]) == [None]
+
+
+def test_un_texto_al_12_por_ciento_de_la_pagina_cuenta() -> None:
+    assert _pares(_leer(PRIMERA, _pagina(_fila(*OTROS), arriba=650, textos=[(697, "SINT nota")]))[1]) == [None]
+
+
+def test_verticales_muy_juntas_en_cadena_no_unen_columnas_alejadas() -> None:
+    xs = (72, 300, 305, 310, 522)
+
+    def dibujar(lienzo: Canvas) -> None:
+        _tabla(lienzo, 700, _fila("SINT a", "", "", "SINT b", xs=xs, negrita=True), _fila("SINT c", "", "", "5", xs=xs))
+
+    assert _pares(_leer(dibujar)[0]) == ["SINT a: SINT c | SINT b: 5"]
+
+
+def test_las_cajas_del_titulo_y_del_encabezado_pendientes_son_sus_filas() -> None:
+    bloques = _leer(_al_final(_titulo(), _fila(*ROTULOS)), SIGUE)[0]
+
+    cajas = [(b.caja.y0, b.caja.y1) for b in bloques if b.tipo is TipoBloque.encabezado and b.caja is not None]
+    assert cajas == [pytest.approx((662, 686)), pytest.approx((686, 710))]
+
+
+def test_una_fila_en_blanco_junto_a_los_rotulos_no_impide_que_pasen() -> None:
+    paginas = _leer(_al_final(_fila(*ROTULOS), _fila("", "", "")), SIGUE)
+
+    assert _pares(paginas[1]) == HEREDA
+
+
+def test_antes_de_una_pagina_sin_texto_la_fila_sola_y_el_recuadro_quedan_como_estan() -> None:
+    def primera(lienzo: Canvas) -> None:
+        _tabla(lienzo, 200, _fila(*ROTULOS))
+        _tabla(lienzo, 100, _fila("SINT recuadro", xs=(72, 522)))
+
+    lectura = leer_pdf(_pdf(primera, lambda _: None))
+
+    assert [(b.tipo.value, b.texto) for b in lectura.unidades[0].bloques] == [
+        ("fila_tabla", " | ".join(ROTULOS)),
+        ("texto", "SINT recuadro"),
+    ]
+    assert lectura.unidades[1].requiere_ocr
+
+
+def test_un_encabezado_repetido_con_una_celda_vacia_sigue_siendolo() -> None:
+    cabeza = _fila("SINT A", "", "SINT C", negrita=True)
+
+    paginas = _leer(_pagina(cabeza, _fila(*DATOS)), _pagina(cabeza, _fila(*OTROS)))
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, encabezado", "tabla 1, fila 1"]
+
+
+def test_una_cabecera_repetida_no_es_texto_propio_de_la_pagina() -> None:
+    cabecera = [(750.0, "SINT entidad")]
+    xs = (72, 300, 522)
+    primera = _pagina(CABEZA, _fila(*DATOS), textos=cabecera)
+    central = _pagina(_fila("SINT cargo", "SINT perfil", xs=xs), textos=cabecera)
+
+    paginas = _leer(primera, central, _pagina(_fila("SINT director", "SINT ingeniero", xs=xs)))
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, fila 1"]

@@ -262,6 +262,11 @@ def _sin_marca_arriba(rejilla: Lineas, orientacion: Orientacion, heredado: Seque
     return orientacion == "arriba" and heredado is None and not _de_marcas(rejilla, "arriba")
 
 
+def _es_fila_suelta(fila: list[Celda]) -> bool:
+    """Si tiene celdas vacías o una sola celda de lado a lado: una sección o un trozo de fila, no un encabezado."""
+    return any(not c.texto for c in fila) or (len(fila) > 1 and len({id(c) for c in fila}) == 1)
+
+
 def _leer_rejilla(
     completas: Lineas, utiles: list[int], previo: Sequence[str] | None, continua: bool
 ) -> tuple[list[int], Lineas, list[str] | None, Orientacion, int]:
@@ -274,6 +279,9 @@ def _leer_rejilla(
     # La primera fila de una continuación puede ser el final de otra: sin marca no es un encabezado.
     if continua and _sin_marca_arriba(rejilla, orientacion, heredado):
         orientacion, k = "sin_encabezado", 0
+    # En una continuación, una fila así marcada no sustituye al encabezado heredado, salvo que lo repita.
+    if continua and heredado is not None and k and _es_fila_suelta(rejilla[0]) and not _repetido(rejilla, heredado):
+        k = 0
     return columnas, rejilla, heredado, orientacion, k
 
 
