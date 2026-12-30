@@ -4,7 +4,7 @@ Cada puerto es un `Protocol`. G1 prueba los servicios con la implementación en 
 vive en `persistencia`. Los puertos solo hablan con tipos de `dominio`, nunca con filas de SQLAlchemy.
 """
 
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from datetime import datetime
 from typing import Any, BinaryIO, Protocol
 from uuid import UUID
@@ -12,7 +12,7 @@ from uuid import UUID
 from secopilot.dominio.bloques import AvanceOcr, Bloque, ResumenLectura, TiemposOcr
 from secopilot.dominio.cuentas import OwnerId, RegistroCuenta, RegistroSesion
 from secopilot.dominio.cumplimiento import RequisitoFijado, ResultadoAnalisis
-from secopilot.dominio.documentos import Documento, DocumentoEmpresa, RechazadoZip
+from secopilot.dominio.documentos import CorreccionClasificacion, Documento, DocumentoEmpresa, RechazadoZip
 from secopilot.dominio.ejecuciones import Ejecucion, LlamadaModelo, NuevaEjecucion
 from secopilot.dominio.licitaciones import CorreccionUsuario, EstadoLicitacion, Licitacion
 from secopilot.dominio.postulaciones import Postulacion, Vinculo
@@ -119,16 +119,28 @@ class AlmacenTrabajos(Protocol):
         Libera el token y el latido. `perdido` (sin escribir nada, tampoco el resultado) si el trabajo ya no está
         `en_curso` con ese token, por ejemplo porque se reencoló mientras se ejecutaba. El cierre de `extraccion`,
         `validacion` o la expansión de un ZIP de una licitación ya publicada es `descartado`: el trabajo queda `hecho`, sin escribir en los
-        requisitos ni encolar `siguientes`; en un borrador sube `version_cambios`. El `resultado` se escribe según
+        requisitos ni encolar `siguientes`; en un borrador sube `version_cambios`.
+
+        Con `fallido`, `siguientes` (la `extraccion` tras una `clasificacion` fallida) solo se encola si el documento
+        tiene rol del usuario. El cierre de `clasificacion` de una publicada también es `descartado`.
+
+        El `resultado` se escribe según
         su tipo: el de una lectura o una extracción reemplaza lo que el documento tuviera de esa etapa, el de una
         indexación guarda su recuento y el de una validación, el estado de su requisito.
         """
         ...
 
-    def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
+    def reencolar_vencidos(
+        self,
+        vencimiento_s: int,
+        intentos_max: int,
+        tras_agotar: Callable[[Trabajo], Sequence[NuevoTrabajo]] | None = None,
+    ) -> int:
         """Los `en_curso` sin latido desde hace más de `vencimiento_s` vuelven a `pendiente`, sin token.
 
-        Si ya agotaron `intentos_max` pasan a `fallido` con la causa `infraestructura:LatidoVencido`.
+        Si ya agotaron `intentos_max` pasan a `fallido` con la causa `infraestructura:LatidoVencido`; una
+        `clasificacion` que acaba así encola, en la misma transacción, lo que dé `tras_agotar` si el documento tiene rol
+        del usuario, como `cerrar`.
         Devuelve cuántos trató.
         """
         ...
@@ -256,6 +268,17 @@ class RepositorioDocumentos(Protocol):
 
     def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
         """Los documentos de la licitación de ese propietario, por orden de creación."""
+        ...
+
+    def corregir(
+        self, documento_id: UUID, cambios: CorreccionClasificacion, *, licitacion_id: UUID, owner_id: OwnerId
+    ) -> None:
+        """Escribe los valores del usuario que trae `cambios` y sube `version_cambios`, exigiendo el borrador.
+
+        Todo en una sola operación; si el documento no existe, no escribe en él.
+
+        `LicitacionPublicada` (sin tocar nada) si la licitación no es un borrador de ese propietario.
+        """
         ...
 
 

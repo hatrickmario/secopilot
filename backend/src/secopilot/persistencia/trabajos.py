@@ -19,13 +19,14 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.cumplimiento import OrigenResultado, ResultadoValoracion, valoracion_fallida
+from secopilot.dominio.documentos import ResultadoClasificacion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
 from secopilot.dominio.licitaciones import EstadoLicitacion
 from secopilot.dominio.requisitos import ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoDeDocumento, ResultadoEtapa
 from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
-    ETAPAS_DE_REQUISITOS,
+    ETAPAS_DE_BORRADOR,
     Ambito,
     Cierre,
     EstadoTrabajo,
@@ -39,7 +40,7 @@ from secopilot.dominio.trabajos import (
 from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.persistencia.base import HORA, Base
 from secopilot.persistencia.bloques import escribir_resultado
-from secopilot.persistencia.documentos import escribir_expansion
+from secopilot.persistencia.documentos import con_rol_del_usuario, escribir_clasificacion, escribir_expansion
 from secopilot.persistencia.licitaciones import bloquear_licitacion, subir_version_cambios
 from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
 from secopilot.persistencia.resultados import escribir_valoracion
@@ -287,7 +288,7 @@ class AlmacenTrabajosSql:
         """Cierra el trabajo, escribe su resultado y encola los siguientes en la misma transacción, si el token es suyo.
 
         `perdido` si el trabajo se reencoló mientras tanto: no se escribe nada, tampoco el resultado. `descartado` si es
-        una `extraccion`, una `validacion` o la expansión de un ZIP de una licitación ya publicada: queda `hecho` sin
+        una `clasificacion`, una `extraccion`, una `validacion` o la expansión de un ZIP de una licitación ya publicada: queda `hecho` sin
         escribir en ella. Como `reclamar`, repite la transacción entera si InnoDB la aborta por interbloqueo.
         """
         ahora = self._ahora()
@@ -299,6 +300,9 @@ class AlmacenTrabajosSql:
             resultado, ResultadoLectura | ResultadoIndexacion | ResultadoValoracion
         ):
             licitacion_id = self._licitacion_de_requisitos(trabajo_id)
+        # Solo una `clasificacion` fallida encola otra etapa, y solo con rol del usuario (`_cerrar_una_vez`).
+        if estado is EstadoTrabajo.fallido and siguientes and self._etapa_de(trabajo_id) is not Etapa.clasificacion:
+            siguientes = ()
         return self._repetir_si_hay_interbloqueo(
             lambda: self._cerrar_una_vez(
                 trabajo_id, token_reclamo, estado, causa, siguientes, resultado, licitacion_id, ahora
@@ -327,6 +331,12 @@ class AlmacenTrabajosSql:
             if isinstance(pendiente, ResultadoDeDocumento) and not self._documento_vigente(sesion, pendiente):
                 # El documento se retiró mientras corría la etapa: escribir violaría la FK. Se cierra sin escribir nada.
                 estado, causa, siguientes, pendiente = EstadoTrabajo.fallido, pendiente.causa_retirado, (), None
+            if (
+                estado is EstadoTrabajo.fallido
+                and siguientes
+                and not con_rol_del_usuario(sesion, siguientes[0].unidad_id, owner_id=siguientes[0].owner_id)
+            ):
+                siguientes = ()
             actualizado = sesion.execute(
                 update(TrabajoFila)
                 .where(
@@ -352,6 +362,8 @@ class AlmacenTrabajosSql:
                 )
             elif isinstance(pendiente, ResultadoValoracion):
                 escribir_valoracion(sesion, pendiente)
+            elif isinstance(pendiente, ResultadoClasificacion):
+                escribir_clasificacion(sesion, pendiente)
             elif isinstance(pendiente, ResultadoExpansion):
                 omitidos = escribir_expansion(sesion, pendiente)
                 siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
@@ -364,7 +376,7 @@ class AlmacenTrabajosSql:
             return cierre
 
     def _licitacion_de_requisitos(self, trabajo_id: UUID) -> UUID | None:
-        """La licitación cuyos requisitos escribe el cierre de ese trabajo, o `None` si es otra etapa.
+        """La licitación en la que escribe el cierre de ese trabajo, o `None` si es otra etapa.
 
         Lee en su propia sesión, antes de la transacción de escritura: una lectura sin bloqueo dentro de ella fijaría
         su instantánea y MariaDB respondería 1020 al bloquear o escribir lo que otra confirmó después. Las columnas
@@ -373,10 +385,17 @@ class AlmacenTrabajosSql:
         consulta = select(TrabajoFila.ambito_id).where(
             TrabajoFila.id == trabajo_id,
             TrabajoFila.ambito == Ambito.licitacion.value,
-            TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_REQUISITOS]),
+            TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_BORRADOR]),
         )
         with self._fabrica() as sesion:
             return sesion.execute(consulta).scalar_one_or_none()
+
+    def _etapa_de(self, trabajo_id: UUID) -> Etapa | None:
+        """La etapa del trabajo, que no cambia en su vida; en su propia sesión, como `_licitacion_de_requisitos`."""
+        consulta = select(TrabajoFila.etapa).where(TrabajoFila.id == trabajo_id)
+        with self._fabrica() as sesion:
+            etapa = sesion.execute(consulta).scalar_one_or_none()
+        return Etapa(etapa) if etapa is not None else None
 
     @staticmethod
     def _al_fallar(sesion: Session, fila: TrabajoFila, causa: str | None) -> None:
@@ -428,8 +447,17 @@ class AlmacenTrabajosSql:
             )
             return int(resultado.rowcount)  # type: ignore[attr-defined]
 
-    def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
-        """Devuelve a `pendiente` los `en_curso` sin latido desde hace `vencimiento_s`; sin intentos, `fallido`."""
+    def reencolar_vencidos(
+        self,
+        vencimiento_s: int,
+        intentos_max: int,
+        tras_agotar: Callable[[Trabajo], Sequence[NuevoTrabajo]] | None = None,
+    ) -> int:
+        """Devuelve a `pendiente` los `en_curso` sin latido desde hace `vencimiento_s`; sin intentos, `fallido`.
+
+        Una `clasificacion` que acaba así encola, en la misma transacción, lo que dé `tras_agotar` si el documento
+        tiene rol del usuario, como `cerrar`.
+        """
         ahora = self._ahora()
         limite = ahora - timedelta(seconds=vencimiento_s)
         consulta = (
@@ -444,7 +472,7 @@ class AlmacenTrabajosSql:
                 TrabajoFila.latido < limite,
                 TrabajoFila.intentos >= intentos_max,
                 TrabajoFila.ambito == Ambito.licitacion.value,
-                TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_REQUISITOS]),
+                TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_BORRADOR]),
             )
             .distinct()
         )
@@ -461,7 +489,7 @@ class AlmacenTrabajosSql:
                 fila.latido = None
                 fila.actualizado_en = ahora
                 publicada = (
-                    fila.etapa in ETAPAS_DE_REQUISITOS and estados.get(fila.ambito_id) is EstadoLicitacion.publicada
+                    fila.etapa in ETAPAS_DE_BORRADOR and estados.get(fila.ambito_id) is EstadoLicitacion.publicada
                 )
                 if fila.intentos >= intentos_max and publicada:
                     fila.estado = EstadoTrabajo.hecho.value
@@ -469,7 +497,11 @@ class AlmacenTrabajosSql:
                     fila.estado = EstadoTrabajo.fallido.value
                     fila.causa_fallo = "infraestructura:LatidoVencido"
                     self._al_fallar(sesion, fila, fila.causa_fallo)
-                    if fila.etapa in ETAPAS_DE_REQUISITOS and estados.get(fila.ambito_id) is not None:
+                    if fila.etapa == Etapa.clasificacion.value and tras_agotar is not None:
+                        for nuevo in tras_agotar(a_trabajo(fila)):
+                            if con_rol_del_usuario(sesion, nuevo.unidad_id, owner_id=nuevo.owner_id):
+                                insertar_trabajo(sesion, nuevo, self._ahora())
+                    if fila.etapa in ETAPAS_DE_BORRADOR and estados.get(fila.ambito_id) is not None:
                         subir_version_cambios(sesion, fila.ambito_id)
                 else:
                     fila.estado = EstadoTrabajo.pendiente.value

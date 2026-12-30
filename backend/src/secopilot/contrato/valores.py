@@ -5,6 +5,9 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
+from secopilot.dominio.documentos import RolDocumento, VersionDocumento, Vigencia
+from secopilot.dominio.requisitos import CategoriaRequisito
+
 
 class ValorCorregible[T](BaseModel):
     """Un dato con el valor del sistema, el del usuario y el que vale. Manda el del usuario si no es `null`."""
@@ -20,3 +23,19 @@ class FechaCorregible(ValorCorregible[datetime]):
 
 class ImporteCorregible(ValorCorregible[Decimal]):
     """Un importe corregible; se serializa como cadena."""
+
+
+class RolCorregible(ValorCorregible[RolDocumento]):
+    """El rol corregible de un documento."""
+
+
+class VersionCorregible(ValorCorregible[VersionDocumento]):
+    """La versión corregible de un documento."""
+
+
+class CategoriasCorregibles(ValorCorregible[list[CategoriaRequisito]]):
+    """Las categorías de requisito corregibles de un documento."""
+
+
+class VigenciaCorregible(ValorCorregible[Vigencia]):
+    """La vigencia corregible de un documento."""

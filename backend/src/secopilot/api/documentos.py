@@ -31,14 +31,24 @@ from secopilot.api.errores import (
     licitacion_publicada,
     peticion_demasiado_grande,
 )
-from secopilot.contrato.documentos import Bloque, Documento, ListaBloques, ListaDocumentos, Rechazado, ResultadoSubida
+from secopilot.contrato.documentos import (
+    Bloque,
+    CorreccionDocumento,
+    Documento,
+    ListaBloques,
+    ListaDocumentos,
+    Rechazado,
+    ResultadoSubida,
+)
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.documentos import nombre_base
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import (
     ArchivoSubido,
+    DocumentoInexistente,
     abrir_contenido,
     adjuntar,
+    corregir_documento,
     listar_bloques,
     listar_documentos,
 )
@@ -198,6 +208,50 @@ def listar(
         for x in documentos
     ]
     return ListaDocumentos(elementos=elementos, total=len(elementos))
+
+
+@router.patch(
+    "/licitaciones/{licitacion_id}/documentos/{documento_id}",
+    summary="Corregir la clasificación de un documento",
+    response_model=Documento,
+    **_declarar(
+        {
+            404: respuesta_problema("La licitación no existe o el documento no es suyo (`documento-no-encontrado`)"),
+            409: respuesta_problema("La licitación ya está publicada (`licitacion-publicada`)"),
+            422: respuesta_problema("Cuerpo vacío, valor fuera del enumerado o vigencia `retirado`"),
+        }
+    ),
+)
+def corregir(
+    licitacion_id: UUID,
+    documento_id: UUID,
+    cuerpo: CorreccionDocumento,
+    owner_id: OwnerId = Depends(administracion_actual),  # noqa: B008
+    contenedor: Contenedor = Depends(contenedor_actual),  # noqa: B008
+) -> Documento:
+    """Fija o borra (`null`) el rol, la versión, las categorías y la vigencia del usuario, sin perder los del sistema.
+
+    Un campo ausente no cambia. Fijar el rol de un documento `sin_clasificar` pide la extracción de sus requisitos.
+    """
+    try:
+        x = corregir_documento(contenedor, licitacion_id, documento_id, cuerpo.cambios(), owner_id=owner_id)
+    except LicitacionInexistente:
+        raise licitacion_no_encontrada() from None
+    except LicitacionPublicada:
+        raise licitacion_publicada() from None
+    except DocumentoInexistente:
+        raise documento_no_encontrado() from None
+    return Documento.desde_dominio(
+        x.documento,
+        x.estado,
+        x.lectura,
+        x.causa_fallo,
+        x.requisitos_descartados,
+        x.paginas_sin_extraer,
+        x.rechazados,
+        paginas_ocr=x.paginas_ocr,
+        umbral_calidad=contenedor.umbrales.calidad_lectura_umbral,
+    )
 
 
 @router.get(

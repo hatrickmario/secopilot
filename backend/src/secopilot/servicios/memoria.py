@@ -23,10 +23,13 @@ from secopilot.dominio.cumplimiento import (
 )
 from secopilot.dominio.documentos import (
     Causa,
+    CorreccionClasificacion,
     Documento,
     DocumentoEmpresa,
     DocumentoExistente,
     RechazadoZip,
+    ResultadoClasificacion,
+    corregir_clasificacion,
     exigir_clave_propia,
 )
 from secopilot.dominio.ejecuciones import Ejecucion, EjecucionAjena, LlamadaModelo, NuevaEjecucion
@@ -62,7 +65,7 @@ from secopilot.dominio.requisitos import (
 from secopilot.dominio.resultados import ResultadoDeDocumento, ResultadoEtapa
 from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
-    ETAPAS_DE_REQUISITOS,
+    ETAPAS_DE_BORRADOR,
     Ambito,
     Cierre,
     EstadoTrabajo,
@@ -348,12 +351,12 @@ class AlmacenTrabajosMemoria:
     ) -> AbstractContextManager[bool]:
         """Bloquea la licitación mientras se cierra un trabajo que escribe en ella y da si está publicada.
 
-        Escriben en ella los requisitos y los archivos de un ZIP.
+        Escriben en ella la clasificación, los requisitos y los archivos de un ZIP.
         """
         if (
             self.licitaciones is None
             or trabajo.ambito is not Ambito.licitacion
-            or not (trabajo.etapa in ETAPAS_DE_REQUISITOS or isinstance(resultado, ResultadoExpansion))
+            or not (trabajo.etapa in ETAPAS_DE_BORRADOR or isinstance(resultado, ResultadoExpansion))
         ):
             return nullcontext(False)
         return self.licitaciones.escritura_de_cierre(trabajo.ambito_id)
@@ -483,6 +486,12 @@ class AlmacenTrabajosMemoria:
         if isinstance(resultado, ResultadoExpansion) and estado is EstadoTrabajo.hecho:
             omitidos = self._escribir_expansion(resultado)
             siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
+        if (
+            estado is EstadoTrabajo.fallido
+            and siguientes
+            and not (trabajo.etapa is Etapa.clasificacion and self._con_rol_del_usuario(siguientes[0].unidad_id))
+        ):
+            siguientes = ()
         self._trabajos[trabajo.id] = replace(
             trabajo, estado=estado, causa_fallo=causa, token_reclamo=None, latido=None, actualizado_en=self._ahora()
         )
@@ -497,10 +506,16 @@ class AlmacenTrabajosMemoria:
                 )
             elif isinstance(resultado, ResultadoValoracion):
                 self.postulaciones.escribir_valoracion(resultado)
+            elif isinstance(resultado, ResultadoClasificacion):
+                if self.documentos is not None:
+                    self.documentos.escribir_clasificacion(resultado)
             else:
                 self.bloques.escribir(resultado)
         if estado is EstadoTrabajo.fallido:
             self._al_fallar(trabajo, causa)
+
+    def _con_rol_del_usuario(self, documento_id: UUID) -> bool:
+        return self.documentos is not None and self.documentos.con_rol_del_usuario(documento_id)
 
     def _escribir_expansion(self, resultado: ResultadoExpansion) -> set[UUID]:
         """Como `persistencia.documentos.escribir_expansion`: los ids de los hijos que resultaron duplicados."""
@@ -566,7 +581,12 @@ class AlmacenTrabajosMemoria:
         )
         return repositorio is not None and not repositorio.existe(resultado.documento_id, resultado.owner_id)
 
-    def reencolar_vencidos(self, vencimiento_s: int, intentos_max: int) -> int:
+    def reencolar_vencidos(
+        self,
+        vencimiento_s: int,
+        intentos_max: int,
+        tras_agotar: Callable[[Trabajo], Sequence[NuevoTrabajo]] | None = None,
+    ) -> int:
         with self._cerrojo:
             ahora = self._ahora()
             limite = ahora - timedelta(seconds=vencimiento_s)
@@ -585,6 +605,10 @@ class AlmacenTrabajosMemoria:
                         else:
                             estado, causa = EstadoTrabajo.fallido, "infraestructura:LatidoVencido"
                             self._al_fallar(trabajo, causa)
+                            if trabajo.etapa is Etapa.clasificacion and tras_agotar is not None:
+                                for nuevo in tras_agotar(trabajo):
+                                    if self._con_rol_del_usuario(nuevo.unidad_id):
+                                        self._insertar(nuevo)
                 self._trabajos[trabajo.id] = replace(
                     trabajo,
                     estado=estado,
@@ -778,6 +802,49 @@ class DocumentoRepositorioMemoria:
         self._cerrojo = threading.RLock()
         self._documentos: list[tuple[OwnerId, Documento]] = []  # conserva el orden de creación
         self._rechazos: dict[UUID, list[RechazadoZip]] = {}  # por id del ZIP
+        # Lo asigna el `Contenedor`: `corregir` comprueba el borrador, como la transacción real.
+        self.licitaciones: LicitacionRepositorioMemoria | None = None
+
+    def corregir(
+        self, documento_id: UUID, cambios: CorreccionClasificacion, *, licitacion_id: UUID, owner_id: OwnerId
+    ) -> None:
+        repositorio = self.licitaciones
+        bloqueo: AbstractContextManager[object] = repositorio.cerrojo if repositorio is not None else nullcontext()
+        with bloqueo:
+            if repositorio is not None and not repositorio.anotar_cambio(licitacion_id, owner_id=owner_id):
+                raise LicitacionPublicada(licitacion_id)
+            with self._cerrojo:
+                self._documentos = [
+                    (dueno, replace(x, clasificacion=corregir_clasificacion(x.clasificacion, cambios)))
+                    if (dueno, x.id, x.licitacion_id) == (owner_id, documento_id, licitacion_id)
+                    else (dueno, x)
+                    for dueno, x in self._documentos
+                ]
+
+    def escribir_clasificacion(self, resultado: ResultadoClasificacion) -> None:
+        """Guarda los valores del sistema; lo llama `cerrar` con el cerrojo de la cola tomado."""
+        with self._cerrojo:
+            self._documentos = [
+                (
+                    dueno,
+                    replace(
+                        x,
+                        clasificacion=replace(
+                            x.clasificacion,
+                            rol_sistema=resultado.rol,
+                            version_sistema=resultado.version,
+                            categorias_sistema=resultado.categorias,
+                        ),
+                    )
+                    if (dueno, x.id) == (resultado.owner_id, resultado.documento_id)
+                    else x,
+                )
+                for dueno, x in self._documentos
+            ]
+
+    def con_rol_del_usuario(self, documento_id: UUID) -> bool:
+        with self._cerrojo:
+            return any(x.id == documento_id and x.clasificacion.rol_usuario is not None for _, x in self._documentos)
 
     def crear(self, documento: Documento, *, owner_id: OwnerId) -> None:
         with self._cerrojo:

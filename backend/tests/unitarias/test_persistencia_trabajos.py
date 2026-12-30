@@ -2,6 +2,7 @@
 
 import inspect
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -333,3 +334,98 @@ def test_cerrar_deja_subir_lo_que_no_se_arregla_repitiendo(codigo: int, transacc
         almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.pendiente)
 
     assert fabrica.transacciones == transacciones
+
+
+@pytest.mark.parametrize(("rol", "encolados"), [(None, 0), ("pliego", 1)])
+def test_la_extraccion_de_una_clasificacion_fallida_solo_se_encola_con_rol_del_usuario(
+    rol: str | None, encolados: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _SesionUpdate(_Sesion):
+        def execute(self, consulta: Any) -> Any:
+            self.consultas.append(consulta)
+            return SimpleNamespace(rowcount=1, scalar_one_or_none=lambda: rol, scalars=lambda: iter(()))
+
+        def get_one(self, *_: Any) -> Any:
+            return SimpleNamespace(etapa="clasificacion")
+
+    insertados: list[Any] = []
+    monkeypatch.setattr(modulo, "insertar_trabajo", lambda sesion, nuevo, ahora: insertados.append(nuevo))
+    monkeypatch.setattr(modulo.AlmacenTrabajosSql, "_licitacion_de_requisitos", lambda self, _: None)
+    monkeypatch.setattr(modulo.AlmacenTrabajosSql, "_etapa_de", lambda self, _: Etapa.clasificacion)
+    almacen = modulo.AlmacenTrabajosSql(_Fabrica(_SesionUpdate()), lambda: datetime(2026, 12, 29, tzinfo=UTC))  # type: ignore[arg-type]
+    siguiente = NuevoTrabajo(
+        TipoPropietario.administracion, uuid4(), Ambito.licitacion, uuid4(), Etapa.extraccion, uuid4()
+    )
+
+    almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.fallido, "modelo:api", [siguiente])
+
+    assert len(insertados) == encolados
+
+
+@pytest.mark.parametrize("etapa", [Etapa.lectura, Etapa.extraccion])
+def test_otra_etapa_fallida_no_encola_nada_aunque_haya_rol_del_usuario(
+    etapa: Etapa, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    insertados: list[Any] = []
+    monkeypatch.setattr(modulo, "insertar_trabajo", lambda sesion, nuevo, ahora: insertados.append(nuevo))
+    monkeypatch.setattr(modulo, "con_rol_del_usuario", lambda *_, **__: True)
+    monkeypatch.setattr(modulo.AlmacenTrabajosSql, "_licitacion_de_requisitos", lambda self, _: None)
+    monkeypatch.setattr(modulo.AlmacenTrabajosSql, "_etapa_de", lambda self, _: etapa)
+    almacen = AlmacenTrabajosSql(_Fabrica(_SesionActualiza()), lambda: AHORA)  # type: ignore[arg-type]
+    monkeypatch.setattr(almacen, "_al_fallar", lambda *_: None)
+    monkeypatch.setattr(_SesionActualiza, "get_one", lambda *_: None, raising=False)
+    siguiente = NuevoTrabajo(
+        TipoPropietario.administracion, uuid4(), Ambito.licitacion, uuid4(), Etapa.extraccion, uuid4()
+    )
+
+    almacen.cerrar(uuid4(), uuid4(), EstadoTrabajo.fallido, "modelo:api", [siguiente])
+
+    assert insertados == []
+
+
+def test_la_etapa_de_un_trabajo_se_lee_en_su_propia_sesion() -> None:
+    sesion = _SesionQueDevuelve(None)
+
+    def ejecutar(consulta: Any) -> Any:
+        sesion.consultas.append(consulta)
+        return SimpleNamespace(scalar_one_or_none=lambda: "clasificacion")
+
+    sesion.execute = ejecutar  # type: ignore[method-assign]
+    almacen = AlmacenTrabajosSql(_Fabrica(sesion), lambda: AHORA)  # type: ignore[arg-type]
+
+    assert almacen._etapa_de(uuid4()) is Etapa.clasificacion
+    assert "trabajos.id =" in _sql(sesion.consultas[0])
+
+
+@pytest.mark.parametrize(
+    ("etapa", "rol", "encolados"),
+    [(Etapa.clasificacion, True, 1), (Etapa.clasificacion, False, 0), (Etapa.lectura, True, 0)],
+)
+def test_una_clasificacion_agotada_por_latido_encola_la_extraccion_si_hay_rol(
+    etapa: Etapa, rol: bool, encolados: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nuevo = NuevoTrabajo(TipoPropietario.administracion, uuid4(), Ambito.licitacion, uuid4(), etapa, uuid4())
+    fila = a_fila_trabajo(crear_trabajo(nuevo, uuid4(), AHORA))
+    fila.estado, fila.intentos, fila.latido = EstadoTrabajo.en_curso.value, 2, AHORA
+    siguiente = NuevoTrabajo(
+        TipoPropietario.administracion, nuevo.owner_id, Ambito.licitacion, nuevo.ambito_id, Etapa.extraccion, uuid4()
+    )
+
+    class _Escalares(list[Any]):
+        def all(self) -> list[Any]:
+            return list(self)
+
+    class _SesionVencidos(_Sesion):
+        def execute(self, consulta: Any) -> Any:
+            filas = [fila] if consulta.column_descriptions[0]["name"] == "TrabajoFila" else []
+            return SimpleNamespace(scalars=lambda: _Escalares(filas))
+
+    insertados: list[Any] = []
+    monkeypatch.setattr(modulo, "insertar_trabajo", lambda sesion, nuevo, ahora: insertados.append(nuevo))
+    monkeypatch.setattr(modulo, "con_rol_del_usuario", lambda *_, **__: rol)
+    almacen = AlmacenTrabajosSql(_Fabrica(_SesionVencidos()), lambda: AHORA)  # type: ignore[arg-type]
+
+    assert almacen.reencolar_vencidos(60, 2, lambda _: [siguiente]) == 1
+
+    assert fila.estado == "fallido"
+    assert len(insertados) == encolados

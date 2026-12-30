@@ -36,6 +36,7 @@ def publicar_licitacion(contenedor: Contenedor, licitacion_id: UUID, *, owner_id
         ),
         hay_pendientes=bool(contenedor.requisitos.pendientes(licitacion_id, owner_id=owner_id)),
         contenedores=[d.id for d in documentos if d.tipo_contenido is TipoContenido.zip],
+        con_rol_fijado=[d.id for d in documentos if d.clasificacion.rol_usuario is not None],
     )
     if incumplidas:
         raise PublicacionNoPermitida(incumplidas)

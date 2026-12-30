@@ -2,14 +2,28 @@
 
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
+from secopilot.contrato.valores import CategoriasCorregibles, RolCorregible, VersionCorregible, VigenciaCorregible
 from secopilot.dominio.bloques import AvanceOcr, ResumenLectura, TipoBloque
 from secopilot.dominio.bloques import Bloque as BloqueDominio
 from secopilot.dominio.calidad import calidad_documento, paginas_deficientes
-from secopilot.dominio.documentos import Causa, DocumentoEmpresa, Formato, TipoContenido
+from secopilot.dominio.documentos import (
+    Causa,
+    Clasificacion,
+    CorreccionClasificacion,
+    DocumentoEmpresa,
+    Formato,
+    RolDocumento,
+    TipoContenido,
+    ValorDoble,
+    VersionDocumento,
+    Vigencia,
+    efectivo,
+)
 from secopilot.dominio.documentos import Documento as DocumentoDominio
 from secopilot.dominio.documentos import RechazadoZip as RechazadoZipDominio
+from secopilot.dominio.requisitos import CategoriaRequisito
 from secopilot.dominio.trabajos import EstadoDocumento
 
 
@@ -43,6 +57,47 @@ class PaginasOcr(BaseModel):
 
     hechas: int = Field(description="Páginas ya leídas, por el motor o de la caché.")
     total: int = Field(description="Páginas sin texto, las que se leen por OCR.")
+
+
+def _corregible[C: BaseModel, T](clase: type[C], campo: ValorDoble[T] | None) -> C | None:
+    if campo is None:
+        return None
+    return clase(sistema=campo.sistema, usuario=campo.usuario, efectivo=efectivo(campo.sistema, campo.usuario))
+
+
+class CorreccionDocumento(BaseModel):
+    """Cuerpo de `PATCH …/documentos/{d}`: al menos un campo. Un campo ausente no cambia; `null` borra la corrección."""
+
+    rol: RolDocumento | None = None
+    version: VersionDocumento | None = None
+    categorias: list[CategoriaRequisito] | None = None
+    vigencia: Vigencia | None = Field(default=None, description="`retirado` no se admite: solo lo deja retirar.")
+
+    @field_validator("vigencia")
+    @classmethod
+    def _sin_retirado(cls, valor: Vigencia | None) -> Vigencia | None:
+        if valor is Vigencia.retirado:
+            raise ValueError("un documento no se retira corrigiendo su vigencia")
+        return valor
+
+    @model_validator(mode="after")
+    def _algun_campo(self) -> "CorreccionDocumento":
+        if not self.model_fields_set:
+            raise ValueError("indica `rol`, `version`, `categorias` o `vigencia`")
+        return self
+
+    def cambios(self) -> CorreccionClasificacion:
+        """Solo los campos que venían en el cuerpo."""
+        cambios: CorreccionClasificacion = {}
+        if "rol" in self.model_fields_set:
+            cambios["rol"] = self.rol
+        if "version" in self.model_fields_set:
+            cambios["version"] = self.version
+        if "categorias" in self.model_fields_set:
+            cambios["categorias"] = self.categorias
+        if "vigencia" in self.model_fields_set:
+            cambios["vigencia"] = self.vigencia
+        return cambios
 
 
 class Documento(BaseModel):
@@ -89,8 +144,9 @@ class Documento(BaseModel):
         description="Solo si falló una etapa: `lectura:pdf_ilegible`, `lectura:pdf_cifrado`, "
         "`lectura:docx_ilegible`, `lectura:xlsx_ilegible`, `lectura:html_ilegible`, `lectura:zip_ilegible` o "
         "`lectura:ocr_no_disponible` con estado `error_lectura`; "
-        "`modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `extraccion_fallida`; `indexacion:…` con "
-        "`indexacion_fallida`; `infraestructura:…` con `error_lectura` o `extraccion_fallida`.",
+        "`modelo:…` (por ejemplo, `modelo:esquema_incumplido`) con `sin_clasificar` o `extraccion_fallida`; "
+        "`clasificacion:informacion_insuficiente` con `sin_clasificar`; `indexacion:…` con `indexacion_fallida`; "
+        "`infraestructura:…` con `error_lectura`, `sin_clasificar` o `extraccion_fallida`.",
     )
     requisitos_descartados: int | None = Field(
         default=None,
@@ -102,6 +158,16 @@ class Documento(BaseModel):
         description="Números de página (desde 1) que el modelo rechazó: la extracción está incompleta y sus requisitos "
         "hay que buscarlos a mano. Vacía si respondió a todas; `null` mientras no se han extraído los requisitos.",
     )
+    rol: RolCorregible | None = Field(
+        default=None,
+        description="Qué es el documento. `rol`, `version`, `categorias` y `vigencia` son `null` en el repositorio de "
+        "una empresa y en un documento de licitación sin clasificar ni corregir.",
+    )
+    version: VersionCorregible | None = None
+    categorias: CategoriasCorregibles | None = Field(
+        default=None, description="Las categorías de requisito que contiene."
+    )
+    vigencia: VigenciaCorregible | None = None
     formato: Formato = Field(description="El formato del documento; `zip` en el contenedor.")
     tipo_contenido: TipoContenido = Field(
         default=TipoContenido.archivo,
@@ -133,6 +199,7 @@ class Documento(BaseModel):
     ) -> "Documento":
         """`umbral_calidad` es el vigente: la marca de «Lectura deficiente» se deriva al responder, no se guarda."""
         calidades = lectura.calidades if lectura is not None else None
+        clasificacion = documento.clasificacion if isinstance(documento, DocumentoDominio) else Clasificacion()
         return cls(
             id=documento.id,
             nombre=documento.nombre,
@@ -155,6 +222,10 @@ class Documento(BaseModel):
             causa_fallo=causa_fallo,
             requisitos_descartados=requisitos_descartados,
             paginas_sin_extraer=list(paginas_sin_extraer) if paginas_sin_extraer is not None else None,
+            rol=_corregible(RolCorregible, clasificacion.rol),
+            version=_corregible(VersionCorregible, clasificacion.version),
+            categorias=_corregible(CategoriasCorregibles, clasificacion.categorias),
+            vigencia=_corregible(VigenciaCorregible, clasificacion.vigencia),
             formato=documento.formato,
             tipo_contenido=documento.tipo_contenido,
             origen_zip_id=documento.origen_zip_id,

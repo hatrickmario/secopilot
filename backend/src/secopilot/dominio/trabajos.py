@@ -68,7 +68,8 @@ class EstadoDocumento(StrEnum):
 
 ETAPAS_POR_AMBITO: dict[Ambito, tuple[Etapa, ...]] = {
     Ambito.licitacion: (Etapa.lectura, Etapa.clasificacion, Etapa.extraccion, Etapa.validacion),
-    Ambito.repositorio: (Etapa.lectura, Etapa.clasificacion, Etapa.indexacion),
+    # La clasificación del repositorio llega en S4 (ADR-008 §3.7).
+    Ambito.repositorio: (Etapa.lectura, Etapa.indexacion),
     Ambito.postulacion: (Etapa.valoracion, Etapa.resumen),
 }
 
@@ -177,9 +178,21 @@ def etapa_siguiente(ambito: Ambito, etapa: Etapa, registradas: Collection[Etapa]
     return None
 
 
-def estado_documento(trabajos: Iterable[Trabajo]) -> EstadoDocumento:
-    """Estado de un documento según sus trabajos de documento (los demás no cuentan), por precedencia."""
+def _de_documento(trabajos: Iterable[Trabajo], rol_fijado: bool) -> list[Trabajo]:
+    """Los trabajos que deciden el estado de un documento.
+
+    Con el rol fijado por el usuario, el fallo de su clasificación deja de contar, pero solo si su extracción ya está
+    encolada: así nunca queda «procesado» un documento cuyos requisitos no se han pedido.
+    """
     propios = [t for t in trabajos if t.etapa in ETAPAS_DE_DOCUMENTO]
+    if rol_fijado and any(t.etapa is Etapa.extraccion for t in propios):
+        return [t for t in propios if (t.etapa, t.estado) != (Etapa.clasificacion, EstadoTrabajo.fallido)]
+    return propios
+
+
+def estado_documento(trabajos: Iterable[Trabajo], *, rol_fijado: bool = False) -> EstadoDocumento:
+    """Estado de un documento según sus trabajos de documento (los demás no cuentan), por precedencia."""
+    propios = _de_documento(trabajos, rol_fijado)
     fallidas = [t.etapa for t in propios if t.estado is EstadoTrabajo.fallido]
     if fallidas:
         primera = min(fallidas, key=ETAPAS_DE_DOCUMENTO.index)
@@ -194,9 +207,9 @@ def estado_documento(trabajos: Iterable[Trabajo]) -> EstadoDocumento:
     return EstadoDocumento.en_cola
 
 
-def causa_fallo_documento(trabajos: Iterable[Trabajo]) -> str | None:
+def causa_fallo_documento(trabajos: Iterable[Trabajo], *, rol_fijado: bool = False) -> str | None:
     """La causa del trabajo fallido que decide el estado del documento (`estado_documento`), o `None` si no falló."""
-    fallidos = [t for t in trabajos if t.etapa in ETAPAS_DE_DOCUMENTO and t.estado is EstadoTrabajo.fallido]
+    fallidos = [t for t in _de_documento(trabajos, rol_fijado) if t.estado is EstadoTrabajo.fallido]
     return min(fallidos, key=lambda t: ETAPAS_DE_DOCUMENTO.index(t.etapa)).causa_fallo if fallidos else None
 
 
@@ -217,5 +230,6 @@ def causa_indexacion_fallida(trabajos: Iterable[Trabajo]) -> str | None:
     return f"{CAUSA_INDEXACION_PREFIJO}{causa}"
 
 
-# Etapas cuyo cierre escribe en los requisitos de la licitación: en una publicada no escriben.
-ETAPAS_DE_REQUISITOS = (Etapa.extraccion, Etapa.validacion)
+# Etapas cuyo cierre escribe en la licitación (la clasificación de un documento o sus requisitos): en una publicada no
+# escriben.
+ETAPAS_DE_BORRADOR = (Etapa.clasificacion, Etapa.extraccion, Etapa.validacion)

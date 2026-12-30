@@ -216,7 +216,7 @@ def test_el_zip_no_encadena_etapas(origen: str, cliente_admin: Any, cliente_sint
             tipo_propietario=trabajos_dominio.TipoPropietario.administracion,
             owner_id=cuentas.OWNER_ADMINISTRACION,
         )
-        siguiente = "extraccion"
+        siguiente = "clasificacion"
         requisitos = cliente.get(f"{RUTA_LICITACIONES}/{licitacion_id}/requisitos")
         assert requisitos.status_code == 200
         assert requisitos.json()["total"] == 0

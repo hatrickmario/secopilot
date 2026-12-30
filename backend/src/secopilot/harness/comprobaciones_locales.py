@@ -51,6 +51,9 @@ MISMO_ARCHIVO = re.compile(r"El mismo pliego de (\S+)")
 DOCUMENTOS_DE = re.compile(r"Los documentos de ([\w.-]+)")
 POR_COMPLETAR = "<por completar>"
 PLIEGO_Y_OTRO = re.compile(r"El pliego de (\S+) y, desde S2-04, `([^`]+)`")
+# La celda «Los 12 archivos de `carpeta/` (…)» y, en el valor esperado, «`archivo`: rol, versión».
+CARPETA_DE_LA_CELDA = re.compile(r"`([^`]+)/`")
+CLASIFICACION_DE_LA_CELDA = re.compile(r"`([^`]+)`: (\w+)(?:, (proyecto|definitivo|unica))?")
 PAGINAS_ESPERADAS = re.compile(r"(\d+) páginas leídas, (\d+) marcadas")
 # La licitación de S1-11b es la del pliego que extrae S1-06 (decisión de MJ en el PR #76).
 FILA_DEL_PLIEGO = "S1-06-extraccion"
@@ -150,6 +153,16 @@ class Contexto:
         if not pdfs:
             raise ComprobacionFallida("la carpeta de la fila no tiene ningún PDF")
         return pdfs
+
+    def carpeta(self, relativo: str) -> list[Path]:
+        """Todos los archivos de la carpeta `relativo`, sin subcarpetas ni ocultos, por orden de nombre."""
+        ruta = self._ruta(relativo)
+        if not ruta.is_dir():
+            raise ComprobacionFallida("la carpeta de la fila no existe bajo la carpeta indicada")
+        archivos = sorted(p for p in ruta.iterdir() if p.is_file() and not p.name.startswith("."))
+        if not archivos:
+            raise ComprobacionFallida("la carpeta de la fila está vacía")
+        return archivos
 
     def cerrar(self) -> None:
         for cliente in self._clientes.values():
@@ -864,6 +877,85 @@ def rutina_ocr(contexto: Contexto, fila: Fila) -> str:
     )
 
 
+def _esperar_clasificado(contexto: Contexto, cliente: httpx.Client, adjunto: Adjunto) -> Documento:
+    """El documento cuando ya tiene rol del sistema o se sabe que no lo tendrá, sin esperar a la extracción."""
+    limite = time.monotonic() + contexto.espera_s
+    while True:
+        documento = next(
+            (d for d in _documentos(cliente, adjunto.ruta_licitacion) if d.id == adjunto.documento.id), None
+        )
+        if documento is None:
+            raise ComprobacionFallida("el documento ya no está en la licitación")
+        clasificado = documento.rol is not None and documento.rol.sistema is not None
+        if clasificado or documento.estado.value not in ("en_cola", "en_procesamiento"):
+            return documento
+        if time.monotonic() >= limite:
+            raise ComprobacionFallida(f"el documento sigue {documento.estado.value} al agotarse la espera")
+        time.sleep(contexto.intervalo_s)
+
+
+def _clasificacion_de(documento: Documento) -> tuple[str | None, str | None]:
+    """El rol y la versión que propuso el sistema."""
+    rol = documento.rol.sistema if documento.rol is not None else None
+    version = documento.version.sistema if documento.version is not None else None
+    return (rol.value if rol else None, version.value if version else None)
+
+
+def rutina_clasificacion(contexto: Contexto, fila: Fila) -> str:
+    """S2-05-clasificacion: adjunta la carpeta del proceso y, clasificada, informa del rol y la versión de cada archivo.
+
+    Falla si un archivo de los que nombra el valor esperado no queda como dice, o si algún archivo, lo nombre o no, no se
+    puede adjuntar o queda sin rol (por ejemplo, con la licitación ya publicada: hay que ejecutar la fila sobre una base
+    de datos nueva).
+    """
+    carpeta = CARPETA_DE_LA_CELDA.search(fila.archivo)
+    if carpeta is None:
+        raise ComprobacionFallida("la columna «Archivo» de la fila no tiene la forma esperada")
+    esperados = {nombre: (rol, version) for nombre, rol, version in CLASIFICACION_DE_LA_CELDA.findall(fila.esperado)}
+    archivos = contexto.carpeta(carpeta[1])
+    adjuntos: dict[str, Adjunto | str] = {}
+    for archivo in archivos:  # primero se adjuntan todos: el worker los clasifica mientras tanto
+        try:
+            adjuntos[archivo.name] = _adjuntar(contexto, replace(fila, archivo=f"{carpeta[1]}/{archivo.name}"))
+        except ComprobacionFallida as error:
+            adjuntos[archivo.name] = str(error)
+
+    partes: list[str] = []
+    obtenidos: dict[str, tuple[str | None, str | None]] = {}
+    fallos = 0
+    for nombre, adjunto in adjuntos.items():
+        if isinstance(adjunto, str):
+            fallos += 1
+            partes.append(f"{nombre}: {adjunto}")
+            continue
+        try:
+            documento = _esperar_clasificado(contexto, contexto.cliente("admin"), adjunto)
+        except ComprobacionFallida as error:
+            fallos += 1
+            partes.append(f"{nombre}: {error}")
+            continue
+        rol, version = obtenidos[nombre] = _clasificacion_de(documento)
+        if not rol:  # `sin_clasificar` o `error_lectura`, lo nombre o no la fila
+            fallos += 1
+        detalle = (
+            f"{rol}, {version or 'sin versión'}"
+            if rol
+            else f"sin rol ({documento.estado.value}: {documento.causa_fallo or 'sin clasificación'})"
+        )
+        partes.append(f"{nombre}: {detalle}")
+
+    mal = [
+        nombre
+        for nombre, (rol, version) in esperados.items()
+        if nombre not in obtenidos or obtenidos[nombre][0] != rol or (version and obtenidos[nombre][1] != version)
+    ]
+    informe_por_archivo = f"{len(archivos)} archivos; {'; '.join(partes)}; como se esperaba: "
+    informe_por_archivo += f"{len(esperados) - len(mal)} de {len(esperados)}"
+    if fallos or mal or not esperados:
+        raise ComprobacionFallida(informe_por_archivo + (f"; no coinciden: {', '.join(mal)}" if mal else ""))
+    return informe_por_archivo
+
+
 # Del `Id` de la fila a su rutina. Cada historia añade la suya; una fila sin rutina se salta.
 RUTINAS: dict[str, Rutina] = {
     "S1-04-sha": rutina_sha,
@@ -874,6 +966,7 @@ RUTINAS: dict[str, Rutina] = {
     "S2-03-formatos": rutina_formatos,
     "S2-04c-calidad": rutina_calidad,
     "S2-04-ocr": rutina_ocr,
+    "S2-05-clasificacion": rutina_clasificacion,
 }
 
 
