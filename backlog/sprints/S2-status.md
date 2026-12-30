@@ -78,6 +78,8 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
   close si se amplía.
 - Texto en diagonal legítimo (hallazgo 16): aceptar la regla del ángulo o afinarla.
 
+- Texto leído como tabla y filas partidas (hallazgos 43 a 46, revisión de MJ del 29-dic): la sesión del run propone dos
+  historias HITL-4 en el Sprint 3, primero el 43, que es el más extendido. Lo deciden los ingenieros en el close.
 - Qué historia lleva el localizador a `Cita` (hallazgo 22): S2-09 o una nueva, porque cambia el contrato.
 
 
