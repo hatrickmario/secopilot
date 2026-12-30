@@ -49,8 +49,12 @@ Sin cambios en `## Public interface`. Precisiones y diferencias con `design.md` 
 - **Tintas planas:** si la página o sus formularios declaran un `Separation` o `DeviceN` de un componente, un valor
   único de 1,0 no es blanco: ahí es la tinta completa, y pdfplumber no dice el espacio de color de cada rectángulo.
 - **Ancho de un relleno de color:** desde 5 pt, no 2 (el blanco sigue en 2). Word dibuja bordes de 2,25 pt como relleno.
-- **Tabla cebreada dentro de una dibujada:** un relleno de color de lado a lado de la tabla, con texto en más de una
-  columna, sí es un borde. Sin esto, con marco y verticales pero sin horizontales, se fundían todas las filas.
+- **Tabla cebreada dentro de una dibujada:** los rellenos de color contiguos (hueco de 1 pt o menos) con el mismo `top`
+  y `bottom` cuentan como uno. Es un borde si va de lado a lado de la tabla, tiene texto en más de una celda de su fila y
+  no está apilado con otro de su color (eso es un fondo de renglón).
+- **Trazo:** además de al retroceder, se corta si el siguiente carácter salta más de 3 pt hacia delante. Un PDF que dibuja
+  primero lo normal y después las negritas salía desordenado.
+- **Recursos mal formados:** al buscar tintas planas no hacen fallar la lectura.
 - **Marcos:** una tabla dibujada sin texto en dos celdas de ninguna fila no anula los rellenos de dentro, y un marco que
   encierra otra tabla no corta la herencia de encabezado (no separa nada).
 - **Fino blanco fuera de las tablas dibujadas** (el diseño no lo decía): solo cuenta si toca un relleno de color.
@@ -60,12 +64,25 @@ Sin cambios en `## Public interface`. Precisiones y diferencias con `design.md` 
 - **Prueba unitaria de `leer-pdf`:** `test_en_una_pagina_girada_cada_etiqueta_sigue_junto_a_su_valor` usaba una tabla con
   texto en una sola celda, que ahora es un recuadro; lleva texto en las dos.
 
-Límites conocidos:
+Límites conocidos (entre paréntesis, cómo lo leía master):
 
-- Una cebra pintada celda a celda (no de lado a lado) dentro de un marco sin horizontales sigue fundiendo las filas.
-- Una tabla de celdas de color dentro de una celda de una tabla dibujada no se reconoce; su texto queda en esa celda.
-- Un número de varias cifras dibujado sobre una tira de espacios sale partido, como antes: los espacios no cuentan como
-  pisados.
-- En una página con tintas planas, un relleno blanco en gris (1,0) se toma por tinta.
-- Un texto dibujado sobre la mitad derecha del último carácter de otro, y que sigue más allá, se toma por un roce y se
-  lee intercalado, como antes.
+- Dos filas seguidas del mismo color, sin línea entre ellas, dentro de un marco, se funden: se toman por fondo de renglón
+  (master las separaba).
+- En una cebra con marco y sin horizontales, una fila con texto en una sola celda se funde con la de al lado (master
+  también perdía una fila, contra el encabezado). Si sus rellenos no llegan a los lados de la tabla, se funden las filas
+  (master tampoco las leía bien).
+- Fondos de renglón separados más de 1 pt, o un solo renglón resaltado de lado a lado en una fila de varios, la parten
+  (master igual).
+- Una tabla de celdas de color dentro de una celda de una tabla dibujada no se reconoce; su texto queda en esa celda
+  (master la reconocía).
+- Unas celdas de encabezado blancas sobre una tabla de líneas sin borde superior ya no forman fila: su texto sale como
+  `texto` (master las leía como encabezado, con bordes que no se ven).
+- Unos párrafos con fondo blanco sobre un fondo de página de color forman tabla y pueden partirse (master igual).
+- Una tabla real de una columna se lee como texto (master conservaba el localizador de fila; respuesta 7).
+- Un número de varias cifras dibujado sobre una tira de espacios sale partido (master igual): los espacios no cuentan
+  como pisados.
+- Un texto sobre la mitad derecha del último carácter de otro, que sigue más allá, se toma por un roce (master igual).
+- En una página con tintas planas, un relleno blanco en gris (1,0) se toma por tinta (master igual).
+- Un superíndice que pisa de verdad el texto de al lado se aparta, y puede quedar en otro sitio que en master (2 líneas
+  distintas de 1.401 en una prueba con texto aleatorio).
+- Con mucho texto superpuesto la lectura tarda hasta el doble que en master.
