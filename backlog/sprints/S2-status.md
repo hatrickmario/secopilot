@@ -8,7 +8,7 @@ Actualizado: 2026-12-30, por MJ con la sesión del run (Claude Code). Fuente de 
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
 Próxima acción: repetir la fila `S2-05-clasificacion` de #156 en el Mac de MJ, sola, con una base de datos nueva y el OCR en
 GPU (la de Fabián en CPU no fue concluyente, 30-dic). Con eso Fabián aprueba y fusiona #156. Después la sesión del run fusiona, en este orden y con la CI repetida contra `master`, #161, #163, #164, #166 y #165.
-Para EBI-159 y EBI-160: aprobar #162, sacarlas de *Triage* y que MJ lance el script de diagnóstico sobre el pliego (P27).
+Para EBI-159 y EBI-160: aprobar #162 y que MJ lance el script de diagnóstico sobre el pliego (P27).
 Un ingeniero lanza `make e2e-navegador` para EBI-153, EBI-154 y EBI-101. Hay que decidir el calendario (abajo).
 
 ## Historias
@@ -36,7 +36,7 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 1 | 15 | S2-05 · EBI-78 · Clasificar documentos | `clasificar-documentos` | 8 | awaiting-human | [#156](https://github.com/hatrickmario/secopilot/pull/156) | HITL-3 revisado sin bloqueos (Fabián, 30-dic). HITL-4: repetir `S2-05-clasificacion` en el Mac de MJ y poner `hitl-approved` (Fabián) |
 | 1 | 16 | S2-06 · EBI-79 · Precedencia y avisos | `precedencia-documentos` | 5 | in-review | [#161](https://github.com/hatrickmario/secopilot/pull/161) | Gate 1 y Gate 2 en verde. Borrador apilado sobre #156: se fusiona después |
 | 1 | 17 | S2-08 · EBI-84 · Agregar, retirar, reemplazar y reintentar | `operar-documentos` | 8 | in-review | [#163](https://github.com/hatrickmario/secopilot/pull/163) | Gate 1 y Gate 2 en verde. Borrador apilado sobre #161 |
-| 1 | 18 | S2-08b · EBI-156 · Reextraer | `reextraer-documento` | 5 | in-review | [#164](https://github.com/hatrickmario/secopilot/pull/164) | Gate 2 cerrado. Borrador apilado sobre #163. Decidir el hallazgo 57 |
+| 1 | 18 | S2-08b · EBI-156 · Reextraer | `reextraer-documento` | 5 | in-review | [#164](https://github.com/hatrickmario/secopilot/pull/164) | Gate 2 cerrado. Borrador apilado sobre #163. |
 | 2 | 1 | EBI-153 · Formulario de «Descartar» | `formulario-descartar` | 2 | merged | [#129](https://github.com/hatrickmario/secopilot/pull/129) | Falta `make e2e-navegador` (ingeniero) |
 | 2 | 2 | EBI-154 · Tabla con más de 200 requisitos | `tabla-requisitos-completa` | 3 | merged | [#131](https://github.com/hatrickmario/secopilot/pull/131) | Falta `make e2e-navegador` (ingeniero) |
 | 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | in-review | [#166](https://github.com/hatrickmario/secopilot/pull/166) | Borrador apilado sobre #164. Falta `make e2e-navegador` (ingeniero) |
@@ -66,6 +66,9 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 - 29-dic, MJ (#154, aprobada por Fabián): la cita que copia los pares `encabezado: valor` se acepta y el requisito guarda el
   texto literal de la fila entera. Sin esto, `S1-06-extraccion` bajaba al 87,5 % de citas verificadas.
 - 29-dic, MJ: EBI-159 y EBI-160 (hallazgos 36 y 43 a 47) entran en el Sprint 2 (P26 de `S2-plan.md`).
+- 30-dic, MJ: si al reextraer el modelo rechaza una página, los requisitos que ya tenía y cuyo texto sigue ahí se conservan y
+  cuentan (hallazgo 57, #164).
+- 30-dic, MJ: autoriza la fila `S2-05-clasificacion` en su Mac, con el modelo real.
 - 29-dic, MJ: adelantar las historias que dependen de #156 sin esperar a su fusión. Van en ramas apiladas y no se fusionan antes
   que su base.
 - 29-dic, MJ: autoriza `make grabar` para EBI-78, una vez. Lanzada en su Mac: 10 grabaciones.
