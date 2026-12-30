@@ -20,11 +20,14 @@ para esa página: van en los metadatos `Keywords` del PDF, como `SINT-OCR:` y el
 
 `tabla_sint` (EBI-135) dibuja una tabla con bordes por variante; `TABLA_INDICADORES_HTML` y `TABLA_SIN_ESTRUCTURA_HTML`
 son tablas para `tablas_ocr`. El contenido de cada una está en `aceptacion/test_normalizar_tablas.py`.
+
+`texto_con_fondo_sint` (EBI-159) dibuja una página con rellenos o texto superpuesto por variante. La geometría y el
+contenido de cada una están en `aceptacion/test_fondos_y_texto_superpuesto.py`.
 """
 
 import base64
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
 from io import BytesIO
 from itertools import accumulate
@@ -436,3 +439,210 @@ TABLA_SIN_ESTRUCTURA_HTML = (
     )
     + "</table>"
 )
+
+
+class VarianteFondo(StrEnum):
+    """Los PDF sintéticos de `fondos-y-texto-superpuesto`."""
+
+    parrafo = "parrafo"
+    celda_de_varios_renglones = "celda_de_varios_renglones"
+    fondo_gris_por_renglon = "fondo_gris_por_renglon"
+    celdas_de_color = "celdas_de_color"
+    lineas_de_relleno = "lineas_de_relleno"
+    recuadro = "recuadro"
+    numero_encima = "numero_encima"
+    filas_alternas = "filas_alternas"
+
+
+_X_FONDO = 72.0
+_ARRIBA_FONDO = 700.0
+_RENGLON_PT = 14.0
+# Las celdas de una tabla de bordes finos son tuplas de renglones; la primera fila es el encabezado.
+FilasDeRenglones = Sequence[Sequence[tuple[str, ...]]]
+# Pinta el fondo del renglón de la celda (fila, columna): recibe la `x` y el ancho de la celda y la `y` del relleno.
+FondoDeRenglon = Callable[[int, int, float, float, float], None]
+
+
+def _relleno(
+    lienzo: Canvas, color: float | tuple[float, float, float], caja: tuple[float, float, float, float]
+) -> None:
+    """Un rectángulo (`x`, `y`, ancho, alto) con relleno (gris o RGB) y sin trazo."""
+    lienzo.saveState()
+    if isinstance(color, tuple):
+        lienzo.setFillColorRGB(*color)
+    else:
+        lienzo.setFillGray(color)
+    lienzo.rect(*caja, stroke=0, fill=1)
+    lienzo.restoreState()
+
+
+def _renglon(lienzo: Canvas, x: float, y: float, texto: str, negrita: bool = False) -> None:
+    lienzo.setFont("Helvetica-Bold" if negrita else "Helvetica", 10)
+    lienzo.drawString(x, y, texto)
+
+
+def _bordes_finos(
+    lienzo: Canvas, arriba: float, anchos: Sequence[float], altos: Sequence[float]
+) -> tuple[list[float], list[float]]:
+    """Una rejilla de rellenos negros de 0,5 pt; devuelve las `x` de las columnas y las `y` de las filas."""
+    equis = list(accumulate(anchos, initial=_X_FONDO))
+    yes = [arriba - alto for alto in accumulate(altos, initial=0.0)]
+    for y in yes:
+        _relleno(lienzo, 0, (equis[0], y - 0.25, equis[-1] - equis[0], 0.5))
+    for x in equis:
+        _relleno(lienzo, 0, (x - 0.25, yes[-1], 0.5, yes[0] - yes[-1]))
+    return equis, yes
+
+
+def _tabla_de_bordes_finos(
+    lienzo: Canvas,
+    arriba: float,
+    anchos: Sequence[float],
+    altos: Sequence[float],
+    filas: FilasDeRenglones,
+    fondo: FondoDeRenglon | None = None,
+) -> None:
+    equis, yes = _bordes_finos(lienzo, arriba, anchos, altos)
+    for i, fila in enumerate(filas):
+        for j, celda in enumerate(fila):
+            for k, linea in enumerate(celda):
+                base = yes[i] - 15 - _RENGLON_PT * k
+                if fondo:
+                    fondo(i, j, equis[j], anchos[j], base - 4)
+                _renglon(lienzo, equis[j] + 6, base, linea, negrita=i == 0)
+
+
+def _tabla_sin_lineas(
+    lienzo: Canvas,
+    ancho: float,
+    filas: Sequence[Sequence[str]],
+    colores: Sequence[float | tuple[float, float, float]],
+) -> None:
+    """Celdas contiguas de `ancho` x 24, cada una un relleno del color de su fila."""
+    for i, (fila, color) in enumerate(zip(filas, colores, strict=True)):
+        for j, celda in enumerate(fila):
+            x, y = _X_FONDO + ancho * j, _ARRIBA_FONDO - ALTO_FILA * (i + 1)
+            _relleno(lienzo, color, (x, y, ancho, ALTO_FILA))
+            _renglon(lienzo, x + 6, y + 8, celda, negrita=i == 0)
+
+
+def _en_una_linea(filas: Sequence[Sequence[str]]) -> list[list[tuple[str, ...]]]:
+    return [[(celda,) for celda in fila] for fila in filas]
+
+
+def _fondo_parrafo(lienzo: Canvas) -> None:
+    lineas = (
+        "SINT Condiciones generales del proceso",
+        "SINT El proponente debe presentar la oferta completa y firmada por su representante",
+        "SINT legal dentro del plazo previsto en el cronograma del proceso, junto con todos",
+        "SINT los anexos que la entidad publica para este proceso de seleccion abreviada.",
+    )
+    for i, linea in enumerate(lineas):
+        base = _ARRIBA_FONDO - _RENGLON_PT * i
+        for x in (_X_FONDO, _X_FONDO + 234):
+            _relleno(lienzo, 1, (x, base - 4, 234, _RENGLON_PT))
+        _renglon(lienzo, _X_FONDO, base, linea)
+
+
+def _fondo_celda_de_varios_renglones(lienzo: Canvas) -> None:
+    def fondo(i: int, j: int, x: float, ancho: float, y: float) -> None:
+        if (i, j) == (1, 1):
+            _relleno(lienzo, 1, (x + 0.5, y, ancho - 1, _RENGLON_PT))
+
+    renglones = (
+        "SINT El proponente debe constituir la garantia",
+        "SINT de seriedad de la oferta por el diez",
+        "SINT por ciento del presupuesto oficial.",
+    )
+    filas = (
+        (("SINT Item",), ("SINT Requisito",), ("SINT Soporte",)),
+        (("1",), renglones, ("SINT poliza",)),
+        (("2",), ("SINT registro mercantil",), ("SINT certificado",)),
+    )
+    _tabla_de_bordes_finos(lienzo, _ARRIBA_FONDO, (60, 300, 108), (24, 52, 24), filas, fondo)
+
+
+def _fondo_gris_por_renglon(lienzo: Canvas) -> None:
+    def fondo(i: int, j: int, x: float, ancho: float, y: float) -> None:
+        if i and j in (0, 2):
+            _relleno(lienzo, 0.85 if j == 0 else 0.75, (x + 5.5, y, ancho - 11, _RENGLON_PT))
+
+    filas = (
+        (("SINT Rotulo",), ("SINT Exigencia",), ("SINT Soporte",)),
+        (("SINT capacidad", "SINT financiera"), ("SINT liquidez de 1,50",), ("SINT balance", "SINT auditado")),
+        (("SINT capacidad", "SINT juridica"), ("SINT vigencia de 2 anios",), ("SINT certificado", "SINT vigente")),
+    )
+    _tabla_de_bordes_finos(lienzo, _ARRIBA_FONDO, (150, 168, 150), (24, 38, 38), filas, fondo)
+
+
+def _fondo_celdas_de_color(lienzo: Canvas) -> None:
+    filas = (("SINT Cargo", "SINT Cantidad", "SINT Anios"), ("SINT director", "1", "5"), ("SINT analista", "2", "3"))
+    _tabla_sin_lineas(lienzo, 150, filas, ((0.6, 0.75, 0.9), 0.85, 0.85))
+
+
+def _fondo_lineas_de_relleno(lienzo: Canvas) -> None:
+    filas = (("SINT Equipo", "SINT Cantidad", "SINT Meses"), ("SINT servidor", "2", "12"), ("SINT portatil", "4", "6"))
+    _tabla_de_bordes_finos(lienzo, _ARRIBA_FONDO, (150, 150, 150), (24, 24, 24), _en_una_linea(filas))
+
+
+def _fondo_filas_alternas(lienzo: Canvas) -> None:
+    filas = (
+        ("SINT Indicador", "SINT Minimo"),
+        ("SINT liquidez", "1,50"),
+        ("SINT endeudamiento", "0,70"),
+        ("SINT cobertura", "2,00"),
+    )
+    _tabla_sin_lineas(lienzo, 200, filas, (0.75, 1, 0.85, 1))
+
+
+def _fondo_recuadro(lienzo: Canvas) -> None:
+    aviso = (
+        "SINT Aviso importante para los interesados",
+        "SINT las ofertas se reciben solo por la plataforma",
+        "SINT no se admiten propuestas entregadas en papel",
+    )
+    lienzo.setLineWidth(1)
+    for i, linea in enumerate(aviso):
+        y = _ARRIBA_FONDO - ALTO_FILA * (i + 1)
+        lienzo.rect(_X_FONDO, y, 20, ALTO_FILA, stroke=1, fill=0)
+        lienzo.rect(_X_FONDO + 20, y, 448, ALTO_FILA, stroke=1, fill=0)
+        _renglon(lienzo, _X_FONDO + 26, y + 8, linea)
+    documentos = (("SINT Documento", "SINT Folios"), ("SINT acta", "3"), ("SINT poliza", "8"))
+    _tabla_de_bordes_finos(lienzo, 560, (234, 234), (24, 24, 24), _en_una_linea(documentos))
+
+
+def _fondo_numero_encima(lienzo: Canvas) -> None:
+    carta = "SINT El proponente debe firmar la carta de presentacion"
+    _renglon(lienzo, _X_FONDO, 730, carta)
+    _renglon(lienzo, _X_FONDO + stringWidth("SINT El proponente debe f", "Helvetica", 10), 730, "14", negrita=True)
+    requisitos = (
+        ("SINT Requisito", "SINT Soporte"),
+        ("SINT garantia de seriedad de la oferta", "SINT poliza"),
+        ("SINT registro mercantil vigente", "SINT certificado"),
+    )
+    _tabla_de_bordes_finos(lienzo, _ARRIBA_FONDO, (318, 150), (24, 24, 24), _en_una_linea(requisitos))
+    x = _X_FONDO + 6 + stringWidth("SINT garantia de s", "Helvetica", 10)
+    _renglon(lienzo, x, _ARRIBA_FONDO - ALTO_FILA - 15, "27", negrita=True)
+
+
+_FONDOS: dict[VarianteFondo, Callable[[Canvas], None]] = {
+    VarianteFondo.parrafo: _fondo_parrafo,
+    VarianteFondo.celda_de_varios_renglones: _fondo_celda_de_varios_renglones,
+    VarianteFondo.fondo_gris_por_renglon: _fondo_gris_por_renglon,
+    VarianteFondo.celdas_de_color: _fondo_celdas_de_color,
+    VarianteFondo.lineas_de_relleno: _fondo_lineas_de_relleno,
+    VarianteFondo.recuadro: _fondo_recuadro,
+    VarianteFondo.numero_encima: _fondo_numero_encima,
+    VarianteFondo.filas_alternas: _fondo_filas_alternas,
+}
+
+
+def texto_con_fondo_sint(variante: VarianteFondo) -> bytes:
+    """El PDF de una página de la variante."""
+    salida = BytesIO()
+    lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0)
+    lienzo.setTitle(f"{PREFIJO}fondo")
+    _FONDOS[VarianteFondo(variante)](lienzo)
+    lienzo.showPage()
+    lienzo.save()
+    return salida.getvalue()

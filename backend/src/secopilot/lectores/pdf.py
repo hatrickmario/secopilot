@@ -19,6 +19,10 @@ son las de la página sin girar.
 La excepción es la hoja girada sin `/Rotate` (EBI-135): si todo el texto de fuera de las tablas está girado igual, y el
 de dentro en su mayoría también, la página se lee entera en la orientación del texto.
 
+Qué bordes forman una tabla lo decide `lectores.bordes` (un fondo que no se ve no es un borde), y un recuadro en el que
+ninguna fila tiene más de una celda con texto se lee como texto. Los trazos que se pisan se leen enteros, uno detrás de
+otro (`lectores.trazos`).
+
 Cada tabla pasa por `lectores.tablas`: un bloque `encabezado` y uno `fila_tabla` por registro, con sus pares. La primera
 tabla de una página puede heredar el encabezado de la última de la anterior. Las celdas combinadas en horizontal repiten
 su texto solo en las filas de encabezado; si una columna no tiene borde en una fila pero sus textos quedan claramente a
@@ -26,7 +30,7 @@ un lado y a otro, se separan.
 """
 
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from io import BytesIO
 from itertools import pairwise
 from math import atan2, cos, degrees, hypot, radians
@@ -40,7 +44,9 @@ from pdfplumber.utils.exceptions import PdfminerException
 from pdfplumber.utils.text import extract_text, extract_words
 
 from secopilot.dominio.bloques import TipoBloque
+from secopilot.lectores.bordes import buscar_tablas
 from secopilot.lectores.comun import BloqueLeido, Caja, Lectura, LecturaFallida, Unidad
+from secopilot.lectores.huecos import en_celda, huecos_con_texto
 from secopilot.lectores.tablas import (
     SEPARADOR_CELDAS,
     Celda,
@@ -49,6 +55,7 @@ from secopilot.lectores.tablas import (
     encabezado_para_seguir,
     normalizar_tabla,
 )
+from secopilot.lectores.trazos import REAL, separar_trazos
 
 TOLERANCIA_LINEA_PT = 3.0
 SEPARACION_MAXIMA_LINEAS = 1.5  # en alturas de línea; con más hueco es otro párrafo
@@ -192,9 +199,10 @@ def _girar_caracter(caracter: dict[str, Any], giro: int) -> dict[str, Any]:
     }
 
 
-def _dentro(palabra: dict[str, Any], cajas: list[Caja]) -> bool:
-    centro_x = (palabra["x0"] + palabra["x1"]) / 2
-    centro_y = (palabra["top"] + palabra["bottom"]) / 2
+def _dentro_caja(caja: Caja, cajas: list[Caja]) -> bool:
+    """Si el centro de `caja` cae en alguna de `cajas`."""
+    centro_x = (caja.x0 + caja.x1) / 2
+    centro_y = (caja.y0 + caja.y1) / 2
     return any(c.x0 <= centro_x <= c.x1 and c.y0 <= centro_y <= c.y1 for c in cajas)
 
 
@@ -225,7 +233,7 @@ class _Vista:
     def recortada(self, caja: Caja) -> "_Vista":
         """La vista con solo los caracteres de esa caja de la página."""
         propia = self.desde_pagina(caja)
-        return _Vista([c for c in self.caracteres if _en_celda(c, propia)], self.giro)
+        return _Vista([c for c in self.caracteres if en_celda(c, propia)], self.giro)
 
 
 def _rotulos(linea: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
@@ -246,37 +254,44 @@ def _sola(lineas: list[list[dict[str, Any]]], n: int) -> bool:
     return all(abajo[0]["top"] - arriba[0]["bottom"] > SEPARACION_MAXIMA_LINEAS * alto for arriba, abajo in vecinas)
 
 
-def _bloques_de_texto(vista: _Vista, tablas: list[Any]) -> list[Encontrado]:
+def _palabras(caracteres: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Las palabras, con los trazos pisados enteros. `caja` es la de la vista; `x0` y `top` solo sirven para ordenar."""
+    palabras: list[dict[str, Any]] = []
+    for palabra in extract_words(separar_trazos(caracteres), return_chars=True):
+        reales = [c.get(REAL, c) for c in palabra["chars"]]
+        palabra["caja"] = _union([Caja(c["x0"], c["top"], c["x1"], c["bottom"]) for c in reales])
+        palabras.append(palabra)
+    return palabras
+
+
+def _bloques_de_texto(vista: _Vista, tablas: list[Any], en_tablas: set[int]) -> list[Encontrado]:
     """Las líneas de la vista que quedan fuera de las tablas, en orden y con su caja en la página sin girar."""
     cajas = [vista.desde_pagina(Caja(*t.bbox)) for t in tablas]
-    palabras = [w for w in extract_words(vista.caracteres) if not _dentro(w, cajas)]
+    todas = _palabras(vista.caracteres)
+    palabras = [w for w in todas if not _dentro_caja(w["caja"], cajas)]
+    # Una palabra que cae dentro de una tabla la dan sus celdas; lo que de ella no está en ninguna sale como texto.
+    leidos = en_tablas | {id(c.get(REAL, c)) for w in palabras for c in w["chars"]}
+    de_tabla = {id(c.get(REAL, c)) for w in todas if _dentro_caja(w["caja"], cajas) for c in w["chars"]}
+    sin_celda = de_tabla - leidos
+    sueltos = [c for c in vista.caracteres if _imprimible(c) and id(c) in sin_celda]
     lineas = [sorted(linea, key=lambda w: w["x0"]) for linea in _lineas(palabras)]
     if vista.giro:
         lineas = [
             trozo for n, linea in enumerate(lineas) for trozo in (_rotulos(linea) if _sola(lineas, n) else [linea])
         ]
+    if sueltos:
+        lineas += [sorted(linea, key=lambda w: w["x0"]) for linea in _lineas(_palabras(sueltos))]
+        lineas.sort(key=lambda linea: (linea[0]["top"], linea[0]["x0"]))
     resultado: list[Encontrado] = []
     for linea in lineas:
-        caja = Caja(
-            min(w["x0"] for w in linea),
-            min(w["top"] for w in linea),
-            max(w["x1"] for w in linea),
-            max(w["bottom"] for w in linea),
-        )
+        caja = _union([w["caja"] for w in linea])
         resultado.append(Encontrado(" ".join(w["text"] for w in linea), vista.a_pagina(caja), TipoBloque.texto))
     return resultado
 
 
-def _en_celda(caracter: dict[str, Any], celda: Caja) -> bool:
-    """Como pdfplumber: el centro del carácter, sin contar los bordes derecho e inferior (son de la celda vecina)."""
-    centro_x = (caracter["x0"] + caracter["x1"]) / 2
-    centro_y = (caracter["top"] + caracter["bottom"]) / 2
-    return bool(celda.x0 <= centro_x < celda.x1 and celda.y0 <= centro_y < celda.y1)
-
-
 def _texto_de_celda(celda: Caja, vistas: list[_Vista]) -> str:
     """El texto de una celda; si lo tiene en varias direcciones, primero el de la más usada en la página."""
-    textos = [extract_text(vista.recortada(celda).caracteres) for vista in vistas]
+    textos = [extract_text(separar_trazos(vista.recortada(celda).caracteres)) for vista in vistas]
     return _normalizar(" ".join(textos))
 
 
@@ -347,26 +362,42 @@ def _union(cajas: list[Caja]) -> Caja:
 class _Rejilla:
     """Las celdas de una tabla por fila y columna, con sus cajas en las coordenadas de la vista en que se lee.
 
-    `repetidas` son las posiciones que ocupa una celda combinada además de la primera, con su mismo texto.
+    `repetidas` son las posiciones que ocupa una celda combinada además de la primera, con su mismo texto. `leidos` es
+    el `id` de cada carácter de las vistas que está en alguna celda.
     """
 
     celdas: list[list[Celda]]
     cajas: list[list[Caja | None]]
     filas: list[Caja]
     repetidas: set[tuple[int, int]]
+    leidos: set[int] = field(default_factory=set)
+
+
+def _huecos(cajas: list[Caja], vistas: list[_Vista], principal: _Vista, bbox: Caja) -> list[Any]:
+    """Los huecos con texto de la tabla, en las coordenadas de la vista `principal`."""
+    visibles: list[dict[str, Any]] = []
+    for vista in vistas:
+        for c in vista.recortada(bbox).caracteres:
+            caja = principal.desde_pagina(vista.a_pagina(Caja(c["x0"], c["top"], c["x1"], c["bottom"])))
+            visibles.append({"text": c["text"], "x0": caja.x0, "top": caja.y0, "x1": caja.x1, "bottom": caja.y1})
+    return huecos_con_texto(cajas, visibles)
 
 
 def _rejilla(tabla: Any, vistas: list[_Vista], principal: _Vista) -> _Rejilla:
     cajas = [principal.desde_pagina(Caja(*celda)) for celda in tabla.cells]
     columnas = sorted({c.x0 for c in cajas})
+    huecos = _huecos(cajas, vistas, principal, Caja(*tabla.bbox))
     rejilla = _Rejilla([], [], [], set())
     for fila, arriba in enumerate(sorted({c.y0 for c in cajas})):
         propias = sorted((c for c in cajas if c.y0 == arriba), key=lambda c: c.x0)
-        caja_fila = _union(propias)
+        de_hueco = [h for h in huecos if h.arriba == arriba]
+        caja_fila = _union(propias + [h.caja for h in de_hueco])
         # Buscar cada celda solo en su fila: en toda la página, una tabla grande tarda varias veces más.
         de_la_fila = [vista.recortada(principal.a_pagina(caja_fila)) for vista in vistas]
-        celdas = [Celda("")] * len(columnas)
+        vacia = Celda("")
+        celdas = [vacia] * len(columnas)
         puestas: list[Caja | None] = [None] * len(columnas)
+        escritas: list[tuple[Celda, set[int]]] = []  # cada celda, con los caracteres que se le leyeron
         for caja in propias:
             en_pagina = principal.a_pagina(caja)
             dentro = [(v.giro, v.recortada(en_pagina).caracteres) for v in de_la_fila]
@@ -382,15 +413,31 @@ def _rejilla(tabla: Any, vistas: list[_Vista], principal: _Vista) -> _Rejilla:
                 derecha = caja.x1 if hasta == fin else columnas[hasta]
                 trozo = Caja(columnas[desde], caja.y0, derecha, caja.y1)
                 zona = principal.a_pagina(trozo)
-                celda = Celda(
-                    _texto_de_celda(zona, de_la_fila),
-                    negrita=_en_negrita([c for v in de_la_fila for c in v.recortada(zona).caracteres]),
-                )
+                de_la_celda = [c for v in de_la_fila for c in v.recortada(zona).caracteres]
+                celda = Celda(_texto_de_celda(zona, de_la_fila), negrita=_en_negrita(de_la_celda))
+                escritas.append((celda, {id(c) for c in de_la_celda}))
                 puestas[desde] = trozo
-                for columna in range(desde, hasta):
-                    celdas[columna] = celda
-                    if columna > desde:
-                        rejilla.repetidas.add((fila, columna))
+                celdas[desde:hasta] = [celda] * (hasta - desde)
+        for hueco in de_hueco:
+            zona = principal.a_pagina(hueco.caja)
+            # Sin lo que ya está en una celda: una combinada de una fila anterior puede asomar en el hueco.
+            ya = {i for _, ids in escritas for i in ids} | rejilla.leidos
+            libres = [_Vista([c for c in v.recortada(zona).caracteres if id(c) not in ya], v.giro) for v in de_la_fila]
+            celda = Celda(
+                _normalizar(" ".join(extract_text(separar_trazos(v.caracteres)) for v in libres)),
+                negrita=_en_negrita([c for v in libres for c in v.caracteres]),
+            )
+            escritas.append((celda, {id(c) for v in libres for c in v.caracteres}))
+            puestas[hueco.desde] = hueco.caja
+            celdas[hueco.desde : hueco.hasta] = [celda] * (hueco.hasta - hueco.desde)
+        # Con celdas irregulares una puede quedar tapada por otra: su texto no cuenta como leído y saldrá como texto.
+        puesta: set[int] = set()
+        for columna, celda in enumerate(celdas):
+            if id(celda) in puesta:
+                rejilla.repetidas.add((fila, columna))
+            elif celda is not vacia:
+                puesta.add(id(celda))
+        rejilla.leidos.update(i for celda, ids in escritas if id(celda) in puesta for i in ids)
         rejilla.celdas.append(celdas)
         rejilla.cajas.append(puestas)
         rejilla.filas.append(caja_fila)
@@ -410,18 +457,47 @@ def _sin_repetir(tabla: TablaNormalizada, repetidas: set[tuple[int, int]]) -> Ta
 
 @dataclass(frozen=True)
 class _Tablas:
-    """Los bloques de las tablas de una página, en orden de lectura."""
+    """Los bloques de las tablas de una página, en orden de lectura.
+
+    `recuadros` son las posiciones de las que resultaron ser texto en un recuadro: no dan bloques.
+    """
 
     bloques: list[Encontrado]
     sin_estructura: bool
     encabezado_final: tuple[str, ...] | None
+    recuadros: set[int] = field(default_factory=set)
+
+
+def _es_recuadro(rejilla: _Rejilla) -> bool:
+    """Si tiene texto y ninguna fila lo tiene en más de una celda (una combinada cuenta como una)."""
+    con_texto = [
+        sum(bool(c.texto) and (fila, columna) not in rejilla.repetidas for columna, c in enumerate(celdas))
+        for fila, celdas in enumerate(rejilla.celdas)
+    ]
+    return max(con_texto, default=0) == 1
+
+
+def _envuelve(rejilla: _Rejilla, rejillas: list[_Rejilla]) -> bool:
+    """Si es un marco: dentro de él hay otra tabla."""
+    marco = _union(rejilla.filas)
+    return any(otra is not rejilla and _dentro_caja(_union(otra.filas), [marco]) for otra in rejillas)
 
 
 def _bloques_de_tablas(rejillas: list[_Rejilla], principal: _Vista, previo: tuple[str, ...] | None) -> _Tablas:
     resultado: list[Encontrado] = []
     sin_estructura, final, numero = False, None, 0
-    for rejilla in rejillas:
+    recuadros: set[int] = set()
+    for posicion, rejilla in enumerate(rejillas):
         tabla = normalizar_tabla(rejilla.celdas, encabezado_previo=previo)
+        # La que hereda un encabezado sigue siendo tabla: puede ser el final de la de la página anterior.
+        hereda = tabla is not None and bool(tabla.encabezados) and not tabla.lineas_encabezado
+        if _es_recuadro(rejilla):
+            marco = _envuelve(rejilla, rejillas)
+            if marco or not hereda:
+                recuadros.add(posicion)
+                if not marco:  # corta la continuación entre las tablas que separa; un marco no las separa
+                    previo, final = None, None
+                continue
         if tabla is None:
             numero, sin_estructura, previo, final = numero + 1, True, None, None
             for celdas, caja in zip(rejilla.celdas, rejilla.filas, strict=True):
@@ -442,7 +518,7 @@ def _bloques_de_tablas(rejillas: list[_Rejilla], principal: _Vista, previo: tupl
                 cajas = [rejilla.filas[i] for i in indices]
             caja = principal.a_pagina(_union(cajas or rejilla.filas))
             resultado.append(Encontrado(b.texto, caja, b.tipo, b.texto_extraccion, b.sitio))
-    return _Tablas(resultado, sin_estructura, final)
+    return _Tablas(resultado, sin_estructura, final, recuadros)
 
 
 def _giro_de_tabla(caracteres: list[dict[str, Any]], tablas: list[Any]) -> int:
@@ -455,7 +531,8 @@ def _giro_de_tabla(caracteres: list[dict[str, Any]], tablas: list[Any]) -> int:
     dentro: Counter[int] = Counter()
     for caracter in caracteres:
         if _imprimible(caracter):
-            (dentro if _dentro(caracter, cajas) else fuera)[_giro(caracter)] += 1
+            propia = Caja(caracter["x0"], caracter["top"], caracter["x1"], caracter["bottom"])
+            (dentro if _dentro_caja(propia, cajas) else fuera)[_giro(caracter)] += 1
     if len(fuera) != 1 or not dentro:
         return 0
     (giro,) = fuera
@@ -468,7 +545,7 @@ def _encontrados(
     """Las líneas y filas de tabla que forman `caracteres`, que no incluyen los que van en diagonal."""
     giros = [giro for giro, _ in Counter(_giro(c) for c in caracteres if _imprimible(c)).most_common()]
     vistas = [_Vista([_girar_caracter(c, giro) for c in caracteres if _giro(c) == giro], giro) for giro in giros]
-    halladas = pagina.find_tables(AJUSTES_TABLA)
+    halladas = buscar_tablas(pagina, caracteres, AJUSTES_TABLA)
     giro_tabla = _giro_de_tabla(caracteres, halladas)
     principal = next((v for v in vistas if v.giro == giro_tabla), _Vista([], giro_tabla))
 
@@ -477,10 +554,14 @@ def _encontrados(
         return propia.y0, propia.x0
 
     ordenadas = sorted(halladas, key=lambda t: en_vista(Caja(*t.bbox)))
-    tablas = _bloques_de_tablas([_rejilla(t, vistas, principal) for t in ordenadas], principal, previo)
-    textos = [(vista, _bloques_de_texto(vista, halladas)) for vista in vistas]
+    rejillas = [_rejilla(t, vistas, principal) for t in ordenadas]
+    tablas = _bloques_de_tablas(rejillas, principal, previo)
+    de_tabla = [t for n, t in enumerate(ordenadas) if n not in tablas.recuadros]
+    en_tablas = {i for n, r in enumerate(rejillas) if n not in tablas.recuadros for i in r.leidos}
+    textos = [(vista, _bloques_de_texto(vista, de_tabla, en_tablas)) for vista in vistas]
     if giro_tabla:  # toda la página se lee en la orientación del texto
-        todos = [b for vista, bloques in textos if vista.giro == giro_tabla for b in bloques] + tablas.bloques
+        # Las otras vistas solo tienen texto fuera de las tablas si había alguno dentro de un recuadro.
+        todos = [b for _, bloques in textos for b in bloques] + tablas.bloques
         return sorted(todos, key=lambda b: en_vista(b.caja)), tablas
     derechos = [b for vista, bloques in textos if vista.giro == 0 for b in bloques] + tablas.bloques
     return _ordenar(derechos, [(vista, bloques) for vista, bloques in textos if vista.giro != 0]), tablas
@@ -517,11 +598,8 @@ def _leer_pagina(pagina: Any, previo: tuple[str, ...] | None) -> Unidad:
 def paginas_con_tabla_girada(contenido: bytes) -> list[int]:
     """Las páginas (desde 1) que cumplen la señal de tabla girada sin `/Rotate`, para la comprobación local."""
     with pdfplumber.open(BytesIO(contenido)) as pdf:
-        return [
-            int(p.page_number)
-            for p in pdf.pages
-            if _giro_de_tabla(_separar_diagonales(p)[0], p.find_tables(AJUSTES_TABLA))
-        ]
+        rectos = [(p, _separar_diagonales(p)[0]) for p in pdf.pages]
+        return [int(p.page_number) for p, cs in rectos if _giro_de_tabla(cs, buscar_tablas(p, cs, AJUSTES_TABLA))]
 
 
 def leer_pdf(contenido: bytes) -> Lectura:
