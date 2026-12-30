@@ -21,7 +21,7 @@ SOLAPE_MAXIMO = 1 / 3
 SOLAPE_CONTIGUO_PT = 1.5
 HUECO_CONTIGUO_PT = 0.5
 # Dentro de un trazo, el siguiente carácter empieza como mucho a esto del final del anterior.
-SALTO_MAXIMO_PT = 3.0
+SALTO_MAXIMO_PT = 8.0
 # Empezar a más de esto del inicio del último carácter es empezar dentro de él.
 DENTRO_PT = 0.5
 # pdfplumber separa palabras con más de 3 pt de hueco.

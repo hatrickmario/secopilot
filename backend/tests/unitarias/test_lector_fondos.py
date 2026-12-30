@@ -419,6 +419,39 @@ def test_una_cebra_pintada_celda_a_celda_con_marco_conserva_sus_filas(separacion
     assert _filas(dibujar) == FILAS_LEIDAS
 
 
+def test_una_cebra_de_dos_tonos_contiguos_conserva_sus_filas() -> None:
+    """Filas vecinas de distinto color no son fondos de renglón apilados."""
+
+    def dibujar(lienzo: Canvas) -> None:
+        for i in range(4):
+            _rect(lienzo, 72, 700 - 24 * (i + 1), 300, 24, 0.95 if i % 2 else 0.85)
+        lienzo.setFillGray(0)
+        lienzo.rect(72, 604, 300, 96)
+        lienzo.line(222, 604, 222, 700)
+        _textos_en_filas(lienzo, FILAS)
+
+    assert _filas(dibujar) == FILAS_LEIDAS
+
+
+@pytest.mark.parametrize("columnas", [(0, 1), (0, 2)], ids=["no_va_de_lado_a_lado", "no_son_contiguos"])
+def test_un_renglon_gris_en_dos_de_tres_columnas_no_parte_la_fila(columnas: tuple[int, int]) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        for j in columnas:
+            _rect(lienzo, 72 + 100 * j, 658, 100, 14, 0.85)
+        lienzo.setFillGray(0)
+        for y in (700, 676, 640):
+            lienzo.line(72, y, 372, y)
+        for x in (72, 172, 272, 372):
+            lienzo.line(x, 640, x, 700)
+        for j, letra in enumerate("abc"):
+            lienzo.drawString(78 + 100 * j, 684, f"SINT {letra}")
+        for j, letra in enumerate("def"):
+            lienzo.drawString(78 + 100 * j, 662, f"SINT {letra}1")
+            lienzo.drawString(78 + 100 * j, 646, f"SINT {letra}2")
+
+    assert _filas(dibujar) == ["SINT a | SINT b | SINT c", "SINT d1 SINT d2 | SINT e1 SINT e2 | SINT f1 SINT f2"]
+
+
 def test_un_fondo_en_una_celda_combinada_no_la_parte() -> None:
     """El texto largo cruza las dos columnas de la tabla, pero en su fila solo hay una celda."""
 
@@ -895,14 +928,28 @@ def test_un_texto_dibujado_agrupado_por_fuente_se_lee_en_orden(espaciado: float)
     assert _bloques(dibujar) == [("texto", "SINT la Ley 80, el articulo 5, la oferta. Fin")]
 
 
-def test_lo_que_sigue_a_4_puntos_va_detras_del_numero() -> None:
+def test_lo_que_sigue_a_10_puntos_va_detras_del_numero() -> None:
     def dibujar(lienzo: Canvas) -> None:
         lienzo.drawString(72, 700, "SINT debe firmar")
-        lienzo.drawString(76 + stringWidth("SINT debe firmar", "Helvetica", 10), 700, "hoy")
+        lienzo.drawString(82 + stringWidth("SINT debe firmar", "Helvetica", 10), 700, "hoy")
         lienzo.setFont("Helvetica-Bold", 10)
         lienzo.drawString(72 + stringWidth("SINT debe f", "Helvetica", 10), 700, "14")
 
     assert _bloques(dibujar) == [("texto", "SINT debe firmar 14 hoy")]
+
+
+@pytest.mark.parametrize("sitio", [16.1, 18.4, 20.7])  # sobre el hueco entre «SINT» y «garantia»
+def test_un_numero_sobre_el_hueco_de_un_texto_justificado_sale_entero(sitio: float) -> None:
+    """Con 3,5 pt añadidos a cada espacio, el renglón sigue siendo un solo trazo."""
+    renglones = ["SINT garantia de seriedad de la oferta por el diez", "SINT por ciento del presupuesto oficial"]
+
+    def dibujar(lienzo: Canvas) -> None:
+        for n, renglon in enumerate(renglones):
+            lienzo.drawString(72, 700 - 14 * n, renglon, wordSpace=3.5)
+        lienzo.setFont("Helvetica-Bold", 10)
+        lienzo.drawString(72 + sitio, 700, "14")
+
+    assert [texto for _, texto in _bloques(dibujar)] == [f"{renglones[0]} 14", renglones[1]]
 
 
 def test_un_numero_subido_2_puntos_y_medio_es_de_la_misma_linea() -> None:
