@@ -70,6 +70,7 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 - 30-dic, MJ: si al reextraer el modelo rechaza una página, los requisitos que ya tenía y cuyo texto sigue ahí se conservan y
   cuentan (hallazgo 57, #164).
 - 30-dic, MJ: autoriza la fila `S2-05-clasificacion` en su Mac, con el modelo real.
+- 30-dic, MJ: EBI-161 (copias escaneadas) y EBI-162 (cartas de cotización) quedan para el Sprint 3. Salen de Triage en su planning.
 - 29-dic, MJ: adelantar las historias que dependen de #156 sin esperar a su fusión. Van en ramas apiladas y no se fusionan antes
   que su base.
 - 29-dic, MJ: autoriza `make grabar` para EBI-78, una vez. Lanzada en su Mac: 10 grabaciones.
