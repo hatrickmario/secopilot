@@ -38,6 +38,9 @@ Capa 1. Harness de evaluación; habla con la API solo por HTTP y solo importa `c
 
     `null` o `{"tramo": null}` es el documento entero; `celdas` y `muestreo_especificaciones` son opcionales. Solo se
     mide lo que está en `documentos`, y con muestreo las especificaciones sin pareja no son falsos positivos.
+  - Celdas: `fila` debe ser un texto distintivo de su fila (una palabra que se repite en otras filas puede dar por
+    buena la celda de otra). Un `encabezado` o un `valor` que contenga ` | ` no se puede medir: es el separador de
+    las celdas en la lectura y la celda saldrá como incorrecta.
 - `conjunto` (procesos de la partición) y `precedencia` (pura: emparejamiento por documento, precedencia, origen y
   celdas).
 - `emparejamiento` y `metricas`: puros (PRD §7.2); `gold` traduce el vocabulario de `eval/guia-anotacion.md` §8
