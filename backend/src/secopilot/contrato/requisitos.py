@@ -46,8 +46,8 @@ class Requisito(BaseModel):
         description="`false` si su documento está sustituido o retirado: la propuesta se conserva, pero no cuenta.",
     )
     huella: str = Field(
-        description="SHA-256 del documento, la página, el texto literal normalizado y, si la cita no cubre filas "
-        "de tabla enteras, los pares citados."
+        description="SHA-256 del linaje del documento, la unidad y el texto literal normalizado y, si la cita no "
+        "cubre filas de tabla enteras, los pares citados."
     )
 
     @classmethod

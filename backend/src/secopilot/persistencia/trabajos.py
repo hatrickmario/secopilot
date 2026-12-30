@@ -5,13 +5,12 @@ mientras un trabajo se procesa. El almacén no se llama `...Repositorio` porque 
 propietarios (`@acceso_global`, §3.4) y los filtra por ellos solo cuando el llamador lo pide.
 """
 
-import random
 import time
 from collections.abc import Callable, Collection, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import Index, Integer, Select, String, Uuid, column, delete, select, table, update
+from sqlalchemy import Index, Integer, Select, String, Uuid, column, delete, exists, select, table, update
 from sqlalchemy.dialects import mysql
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
@@ -19,16 +18,17 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.cumplimiento import OrigenResultado, ResultadoValoracion, valoracion_fallida
-from secopilot.dominio.documentos import ResultadoClasificacion
+from secopilot.dominio.documentos import DocumentoRetirado, ResultadoClasificacion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
-from secopilot.dominio.licitaciones import EstadoLicitacion
-from secopilot.dominio.requisitos import ExtraccionOmitida, ResultadoExtraccion
+from secopilot.dominio.licitaciones import EstadoLicitacion, LicitacionPublicada
+from secopilot.dominio.requisitos import EtapaOmitida, ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoDeDocumento, ResultadoEtapa
 from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
     ETAPAS_DE_BORRADOR,
     Ambito,
     Cierre,
+    DocumentoSinTrabajo,
     EstadoTrabajo,
     Etapa,
     NuevoTrabajo,
@@ -46,6 +46,12 @@ from secopilot.persistencia.documentos import (
     escribir_codigos_aviso,
     escribir_expansion,
 )
+from secopilot.persistencia.interbloqueos import (
+    INTENTOS_INTERBLOQUEO as INTENTOS_INTERBLOQUEO,  # lo comprueban las pruebas
+)
+from secopilot.persistencia.interbloqueos import (
+    repetir_si_hay_interbloqueo,
+)
 from secopilot.persistencia.licitaciones import bloquear_licitacion, subir_version_cambios
 from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
 from secopilot.persistencia.resultados import escribir_valoracion
@@ -56,28 +62,19 @@ _DOCUMENTOS = table(
     column("id", Uuid(native_uuid=True)),
     column("tipo_propietario", String(20)),
     column("owner_id", Uuid(native_uuid=True)),
+    column("licitacion_id", Uuid(native_uuid=True)),
+    column("retirado_en", HORA),
+)
+
+_LICITACIONES = table(
+    "licitaciones",
+    column("id", Uuid(native_uuid=True)),
+    column("owner_id", Uuid(native_uuid=True)),
+    column("estado", String(20)),
+    column("version_extraccion", Integer),
 )
 
 Reloj = Callable[[], datetime]
-
-ER_LOCK_DEADLOCK = 1213  # InnoDB abortó la transacción por interbloqueo y pide repetirla
-INTENTOS_INTERBLOQUEO = 3  # transacciones de `reclamar` o de `cerrar` como mucho, la primera incluida
-ESPERA_INTERBLOQUEO_S = 0.05  # base de la espera entre intentos; crece con cada uno y lleva algo de azar
-
-
-def es_interbloqueo(error: BaseException) -> bool:
-    """El error es, o viene de, el 1213 de MariaDB (`Deadlock found when trying to get lock; try restarting...`).
-
-    Dentro de un punto de salvaguarda llega envuelto: el aborto ya lo borró y deshacerlo falla con otro código.
-    """
-    actual: BaseException | None = error
-    while actual is not None:
-        if isinstance(actual, DBAPIError):
-            argumentos: tuple[object, ...] = getattr(actual.orig, "args", ())
-            if argumentos and argumentos[0] == ER_LOCK_DEADLOCK:
-                return True
-        actual = actual.__context__
-    return False
 
 
 class TrabajoFila(Base):
@@ -248,15 +245,7 @@ class AlmacenTrabajosSql:
         return self._repetir_si_hay_interbloqueo(lambda: self._reclamar_una_vez(etapas), OperationalError)
 
     def _repetir_si_hay_interbloqueo[T](self, transaccion: Callable[[], T], errores: type[DBAPIError]) -> T:
-        intento = 1
-        while True:
-            try:
-                return transaccion()
-            except errores as error:
-                if not es_interbloqueo(error) or intento >= INTENTOS_INTERBLOQUEO:
-                    raise
-            self._esperar(ESPERA_INTERBLOQUEO_S * intento * (1 + random.random()))  # noqa: S311 (no es criptografía)
-            intento += 1
+        return repetir_si_hay_interbloqueo(transaccion, errores, self._esperar)
 
     def _reclamar_una_vez(self, etapas: Collection[Etapa]) -> Trabajo | None:
         consulta = (
@@ -280,6 +269,94 @@ class AlmacenTrabajosSql:
             fila.actualizado_en = ahora
             sesion.flush()
             return a_trabajo(fila)
+
+    def reabrir(self, trabajo_id: UUID, *, ambito_id: UUID, documento_id: UUID, owner_id: OwnerId) -> Trabajo | None:
+        """Devuelve a `pendiente`, sin intentos ni causa, un trabajo `fallido` de la licitación; `None` si no lo está.
+
+        En una transacción que bloquea licitación, documento y trabajo, en ese orden, y anota el cambio.
+        `LicitacionPublicada` si no es un borrador; `DocumentoRetirado` si `documento_id` lo está.
+        """
+
+        def transaccion() -> Trabajo | None:
+            with self._fabrica.begin() as sesion:
+                if bloquear_licitacion(sesion, ambito_id, owner_id=owner_id) is not EstadoLicitacion.borrador:
+                    raise LicitacionPublicada(ambito_id)
+                retirado_en = sesion.execute(
+                    select(_DOCUMENTOS.c.retirado_en)
+                    .where(_DOCUMENTOS.c.id == documento_id, _DOCUMENTOS.c.owner_id == owner_id)
+                    .with_for_update()
+                ).scalar_one_or_none()
+                if retirado_en is not None:
+                    raise DocumentoRetirado(documento_id)
+                fila = sesion.execute(
+                    select(TrabajoFila)
+                    .where(
+                        TrabajoFila.id == trabajo_id,
+                        TrabajoFila.ambito == Ambito.licitacion.value,
+                        TrabajoFila.ambito_id == ambito_id,
+                        TrabajoFila.tipo_propietario == TipoPropietario.administracion.value,
+                        TrabajoFila.owner_id == owner_id,
+                        TrabajoFila.estado == EstadoTrabajo.fallido.value,
+                    )
+                    .with_for_update()
+                ).scalar_one_or_none()
+                if fila is None:
+                    return None
+                fila.estado = EstadoTrabajo.pendiente.value
+                fila.intentos = 0
+                fila.token_reclamo = None
+                fila.latido = None
+                fila.causa_fallo = None
+                fila.actualizado_en = self._ahora()
+                sesion.flush()
+                subir_version_cambios(sesion, ambito_id)
+                return a_trabajo(fila)
+
+        return self._repetir_si_hay_interbloqueo(transaccion, OperationalError)
+
+    def borradores(self) -> list[tuple[UUID, OwnerId]]:
+        """Cada licitación en borrador con su propietario, de todos: solo para la reconciliación (`@acceso_global`)."""
+        consulta = select(_LICITACIONES.c.id, _LICITACIONES.c.owner_id).where(
+            _LICITACIONES.c.estado == EstadoLicitacion.borrador.value
+        )
+        with self._fabrica() as sesion:
+            return [(fila.id, OwnerId(fila.owner_id)) for fila in sesion.execute(consulta)]
+
+    def documentos_sin_trabajo(self) -> list[DocumentoSinTrabajo]:
+        """Los documentos sin retirar sin ningún trabajo, de todos los propietarios (`@acceso_global`).
+
+        En una licitación, que debe ser un borrador, se miran los trabajos de su versión vigente.
+        """
+        documento = _DOCUMENTOS.c
+        de_licitacion = (
+            select(documento.tipo_propietario, documento.owner_id, documento.licitacion_id, documento.id)
+            .join(_LICITACIONES, _LICITACIONES.c.id == documento.licitacion_id)
+            .where(
+                documento.retirado_en.is_(None),
+                _LICITACIONES.c.estado == EstadoLicitacion.borrador.value,
+                ~exists().where(
+                    TrabajoFila.unidad_id == documento.id,
+                    TrabajoFila.ambito == Ambito.licitacion.value,
+                    TrabajoFila.ambito_id == documento.licitacion_id,
+                    TrabajoFila.version_ambito == _LICITACIONES.c.version_extraccion,
+                ),
+            )
+        )
+        de_repositorio = select(documento.tipo_propietario, documento.owner_id, documento.owner_id, documento.id).where(
+            documento.retirado_en.is_(None),
+            documento.licitacion_id.is_(None),
+            ~exists().where(
+                TrabajoFila.unidad_id == documento.id,
+                TrabajoFila.ambito == Ambito.repositorio.value,
+                TrabajoFila.ambito_id == documento.owner_id,
+            ),
+        )
+        with self._fabrica() as sesion:
+            return [
+                DocumentoSinTrabajo(TipoPropietario(tipo), owner_id, ambito_id, documento_id)
+                for consulta in (de_licitacion, de_repositorio)
+                for tipo, owner_id, ambito_id, documento_id in sesion.execute(consulta)
+            ]
 
     def cerrar(
         self,
@@ -336,6 +413,14 @@ class AlmacenTrabajosSql:
             if isinstance(pendiente, ResultadoDeDocumento) and not self._documento_vigente(sesion, pendiente):
                 # El documento se retiró mientras corría la etapa: escribir violaría la FK. Se cierra sin escribir nada.
                 estado, causa, siguientes, pendiente = EstadoTrabajo.fallido, pendiente.causa_retirado, (), None
+            if isinstance(pendiente, ResultadoExpansion) and self._documento_retirado(sesion, pendiente):
+                # El ZIP se retiró mientras se expandía: sus archivos no se crean.
+                siguientes, pendiente = (
+                    (),
+                    EtapaOmitida(
+                        pendiente.tipo_propietario, pendiente.owner_id, pendiente.ambito_id, pendiente.documento_id
+                    ),
+                )
             if (
                 estado is EstadoTrabajo.fallido
                 and siguientes
@@ -347,7 +432,20 @@ class AlmacenTrabajosSql:
                 TrabajoFila.token_reclamo == token_reclamo,
                 TrabajoFila.estado == EstadoTrabajo.en_curso.value,
             )
-            if isinstance(pendiente, ExtraccionOmitida):
+            if type(pendiente) is EtapaOmitida and not self._documento_retirado(sesion, pendiente):
+                # Se omitió por retirado y un ZIP nuevo lo recuperó mientras tanto: se ejecuta otra vez.
+                actualizado = sesion.execute(
+                    update(TrabajoFila)
+                    .where(*suyo)
+                    .values(
+                        estado=EstadoTrabajo.pendiente.value,
+                        intentos=0,
+                        token_reclamo=None,
+                        latido=None,
+                        actualizado_en=ahora,
+                    )
+                )
+            elif isinstance(pendiente, EtapaOmitida):
                 # Sin fila, se puede volver a encolar con la misma huella si el documento recupera la vigencia.
                 actualizado = sesion.execute(delete(TrabajoFila).where(*suyo))
             else:
@@ -379,7 +477,7 @@ class AlmacenTrabajosSql:
             elif isinstance(pendiente, ResultadoExpansion):
                 omitidos = escribir_expansion(sesion, pendiente)
                 siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
-            elif pendiente is not None and not isinstance(pendiente, ExtraccionOmitida):
+            elif pendiente is not None and not isinstance(pendiente, EtapaOmitida):
                 escribir_resultado(sesion, pendiente)
                 if isinstance(pendiente, ResultadoLectura):
                     escribir_codigos_aviso(sesion, pendiente)
@@ -434,6 +532,15 @@ class AlmacenTrabajosSql:
                     origen=OrigenResultado.regla,
                 ),
             )
+
+    @staticmethod
+    def _documento_retirado(sesion: Session, resultado: ResultadoDeDocumento) -> bool:
+        retirado_en = sesion.execute(
+            select(_DOCUMENTOS.c.retirado_en)
+            .where(_DOCUMENTOS.c.id == resultado.documento_id, _DOCUMENTOS.c.owner_id == resultado.owner_id)
+            .with_for_update()
+        ).scalar_one_or_none()
+        return retirado_en is not None
 
     @staticmethod
     def _documento_vigente(sesion: Session, resultado: ResultadoDeDocumento) -> bool:

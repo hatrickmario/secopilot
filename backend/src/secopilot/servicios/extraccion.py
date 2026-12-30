@@ -57,7 +57,7 @@ def _bloques_por_pagina(
 
 
 def _verificar(
-    salida: SalidaExtraccion, documento_id: UUID, pagina: int, bloques: list[Bloque], tracer: Tracer
+    salida: SalidaExtraccion, documento_id: UUID, linaje_id: UUID, pagina: int, bloques: list[Bloque], tracer: Tracer
 ) -> tuple[list[Requisito], int]:
     """Los requisitos con cita verificada y cuántas propuestas se descartan; cada descarte deja un evento sin texto.
 
@@ -68,7 +68,11 @@ def _verificar(
     with tracer.start_as_current_span("validacion salida") as span:
         for propuesta in salida.requisitos:
             resultado = verificar_propuesta(
-                uuid4(), documento_id, bloques=bloques if propuesta.pagina == pagina else [], **propuesta.model_dump()
+                uuid4(),
+                documento_id,
+                linaje_id=linaje_id,
+                bloques=bloques if propuesta.pagina == pagina else [],
+                **propuesta.model_dump(),
             )
             if isinstance(resultado, CausaDescarte):
                 descartados += 1
@@ -117,7 +121,8 @@ def extraer_requisitos(
     página o las rechaza todas.
     """
     ambito_id, documento_id, propietario = trabajo.ambito_id, trabajo.unidad_id, OwnerId(trabajo.owner_id)
-    if contenedor.documentos.obtener(documento_id, licitacion_id=ambito_id, owner_id=propietario) is None:
+    documento = contenedor.documentos.obtener(documento_id, licitacion_id=ambito_id, owner_id=propietario)
+    if documento is None:
         raise EtapaFallida(ResultadoExtraccion.causa_retirado)  # antes de gastar llamadas
     paginas = _bloques_por_pagina(contenedor, documento_id, ambito_id, propietario)
     mal_leidas = _paginas_mal_leidas(contenedor, documento_id, ambito_id, propietario)
@@ -139,7 +144,7 @@ def extraer_requisitos(
             _avisar_sin_extraer(documento_id, pagina)
             continue
         salida = SalidaExtraccion.model_validate(respuesta.datos)
-        requisitos, fuera = _verificar(salida, documento_id, pagina, bloques, tracer)
+        requisitos, fuera = _verificar(salida, documento_id, documento.linaje, pagina, bloques, tracer)
         descartados += fuera
         for requisito in requisitos:
             por_huella.setdefault(requisito.huella, replace(requisito, lectura_deficiente=pagina in mal_leidas))

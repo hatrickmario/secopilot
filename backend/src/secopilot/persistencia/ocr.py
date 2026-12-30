@@ -9,7 +9,7 @@ from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import JSON, ForeignKey, Integer, String, Uuid, select, update
+from sqlalchemy import JSON, ForeignKey, Integer, String, Uuid, delete, select, update
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
@@ -71,6 +71,17 @@ class OcrRepositorio:
         )
         with self._fabrica.begin() as sesion:
             sesion.execute(sentencia.on_duplicate_key_update(resultado=sentencia.inserted.resultado))
+
+    def purgar_cache(self, huellas: Collection[str], *, owner_id: OwnerId) -> None:
+        """Borra lo que el motor leyó de esos archivos de ese propietario (todas las páginas y versiones)."""
+        if not huellas:
+            return
+        with self._fabrica.begin() as sesion:
+            sesion.execute(
+                delete(OcrPaginaFila).where(
+                    OcrPaginaFila.owner_id == owner_id, OcrPaginaFila.huella_sha256.in_(list(huellas))
+                )
+            )
 
     def empezar(self, documento_id: UUID, total: int, *, owner_id: OwnerId) -> None:
         sentencia = mysql.insert(ProgresoOcrFila).values(
