@@ -3,6 +3,7 @@ import { Fragment, useRef, useState, type FormEvent, type KeyboardEvent, type Mo
 import type { CambiosDocumento, Documento, ValorCorregible } from "../api/cliente";
 import { etiqueta } from "../etiquetas";
 import { AvisoIA } from "./AvisoIA";
+import { FORMATOS_LICITACION } from "./FormularioCarga";
 import { FormularioDocumento } from "./FormularioDocumento";
 
 export type Operacion =
@@ -95,6 +96,10 @@ function Estado({ documento, sucesor }: { documento: Documento; sucesor: Documen
   const enProceso = documento.estado === "en_cola" || documento.estado === "en_procesamiento";
   const notas = [etiqueta(documento.estado)];
   if (documento.causa_fallo) notas.push(`Causa: ${etiqueta(documento.causa_fallo)}`);
+  // Sin motor de OCR no hay avance y esas páginas se quedan sin leer, aunque el documento salga procesado.
+  if (!ocr && documento.paginas_requieren_ocr?.length) {
+    notas.push(`Páginas sin leer: ${documento.paginas_requieren_ocr.join(", ")}`);
+  }
   if (enProceso && ocr && ocr.hechas < ocr.total) notas.push(`OCR ${ocr.hechas} de ${ocr.total} páginas`);
   if (documento.paginas_sin_extraer?.length) {
     notas.push(`Busca a mano sus requisitos (páginas ${documento.paginas_sin_extraer.join(", ")})`);
@@ -158,7 +163,7 @@ function FormularioReemplazo({
         <input
           type="file"
           autoFocus
-          accept=".pdf,.docx,.xlsx,.html,.htm,.zip"
+          accept={FORMATOS_LICITACION}
           onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
         />
       </label>
@@ -186,18 +191,22 @@ export function TablaDocumentos({
   const [errores, setErrores] = useState<Record<string, string>>({});
   // El botón que abrió el panel: recupera el foco al cancelar o al guardar una corrección.
   const origen = useRef<HTMLButtonElement | null>(null);
+  // Sube cada vez que se abre o se cierra un panel: una respuesta lenta no toca el que se abrió después.
+  const apertura = useRef(0);
 
   if (documentos.length === 0) return <p>Aún no hay documentos adjuntados.</p>;
 
   const quitarError = (id: string) => setErrores(({ [id]: _, ...resto }) => resto);
 
   function abrir(documentoId: string, tipo: Panel["tipo"], boton: HTMLButtonElement) {
+    apertura.current += 1;
     origen.current = boton;
     quitarError(documentoId);
     setPanel({ documentoId, tipo });
   }
 
   function cerrar() {
+    apertura.current += 1;
     if (panel) quitarError(panel.documentoId);
     setPanel(null);
     origen.current?.focus();
@@ -211,12 +220,14 @@ export function TablaDocumentos({
     const desde = document.activeElement;
     const fila = document.getElementById(`documento-${documento.id}`);
     quitarError(documento.id);
+    const enviada = apertura.current;
     const fallo = await operar(documento, operacion);
     if (fallo === undefined) return;
     if (fallo !== null) {
       setErrores((actuales) => ({ ...actuales, [documento.id]: fallo }));
       return;
     }
+    if (apertura.current !== enviada) return;
     // Si mientras tanto se pasó a otro control, ni se cierra otro panel ni se le quita el foco.
     const activo = document.activeElement;
     const sigueAqui =
@@ -253,7 +264,7 @@ export function TablaDocumentos({
           return (
             <Fragment key={d.id}>
               <tr id={`documento-${d.id}`} tabIndex={-1}>
-                <td>
+                <td className="nombre">
                   {d.nombre}
                   {zip && (
                     <>

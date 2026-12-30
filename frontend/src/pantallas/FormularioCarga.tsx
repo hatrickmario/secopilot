@@ -4,12 +4,17 @@ import { ErrorApi, type Rechazado } from "../api/cliente";
 import { etiqueta } from "../etiquetas";
 import { AvisoIA } from "./AvisoIA";
 
+/** Lo que la API admite en los documentos de una licitación. */
+export const FORMATOS_LICITACION = ".pdf,.docx,.xlsx,.html,.htm,.zip,application/pdf";
+
 /** El detalle de un error de la API para mostrarlo; si la publicación no se permite, lo que falta. */
 export function textoError(error: unknown, porDefecto: string): string {
   if (error instanceof ErrorApi && error.problema?.condiciones_incumplidas?.length) {
     return `No se puede publicar: ${error.problema.condiciones_incumplidas.map(etiqueta).join("; ")}.`;
   }
-  return error instanceof ErrorApi && error.problema ? error.problema.detail : porDefecto;
+  if (!(error instanceof ErrorApi) || !error.problema) return porDefecto;
+  const { detail, causa } = error.problema;
+  return causa ? `${detail} Causa: ${etiqueta(causa)}.` : detail;
 }
 
 /** Botón que abre el formulario de carga de PDF, siempre con el aviso de IA (spec «Aviso de IA»). */
@@ -18,12 +23,15 @@ export function FormularioCarga({
   alSubir,
   abiertoAlInicio = false,
   alCerrar,
+  deLicitacion = false,
 }: {
   titulo: string;
   alSubir: (archivos: File[]) => Promise<Rechazado[]>;
   /** Abierto sin pulsar el botón: cuando otro control decide dónde cargar (un requisito de la postulación). */
   abiertoAlInicio?: boolean;
   alCerrar?: () => void;
+  /** Admite además DOCX, XLSX, HTML y ZIP. */
+  deLicitacion?: boolean;
 }) {
   const [abierto, setAbiertoInterno] = useState(abiertoAlInicio);
   const setAbierto = (valor: boolean) => {
@@ -67,11 +75,12 @@ export function FormularioCarga({
         Documentos PDF
         <input
           type="file"
-          accept="application/pdf,.pdf"
+          accept={deLicitacion ? FORMATOS_LICITACION : "application/pdf,.pdf"}
           multiple
           onChange={(e) => setArchivos(Array.from(e.target.files ?? []))}
         />
       </label>
+      {deLicitacion && <p>También DOCX, XLSX, HTML y ZIP.</p>}
       <button type="submit" disabled={subiendo || archivos.length === 0}>
         Subir
       </button>

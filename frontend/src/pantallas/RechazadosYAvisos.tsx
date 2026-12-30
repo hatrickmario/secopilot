@@ -12,7 +12,10 @@ export function Rechazados({ documentos }: { documentos: Documento[] }) {
       <h2>Rechazados</h2>
       <ul>
         {rechazados.map((r) => (
-          <li key={r.clave}>{`${r.ruta_interna} (en ${r.zip}): ${etiqueta(r.causa)}`}</li>
+          // Sin ruta interna, lo rechazado es el propio ZIP.
+          <li key={r.clave}>
+            {`${r.ruta_interna ? `${r.ruta_interna} (en ${r.zip})` : r.zip}: ${etiqueta(r.causa)}`}
+          </li>
         ))}
       </ul>
     </section>

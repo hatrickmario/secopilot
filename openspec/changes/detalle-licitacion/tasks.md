@@ -74,7 +74,14 @@ Decisiones sobre huecos de `## Public interface` (L3):
   200). La fecha se escribe en hora de Bogotá y viaja en ISO 8601 con `-05:00`.
 - Hay etiquetas en español para roles, versiones, vigencias, causas de rechazo y de fallo conocidas,
   `documentos_sin_clasificar` y `documento-no-reextraible`; un valor desconocido se muestra tal cual.
-- Al sustituir las columnas «Páginas» y «Notas», ya no se listan las páginas sin texto (`paginas_requieren_ocr`).
+- Las páginas sin texto (`paginas_requieren_ocr`) solo se listan, como «Páginas sin leer», si no hay avance de OCR
+  (`paginas_ocr` nulo: no hay motor o no ha empezado).
+- En un documento `sin_clasificar` sin rol del usuario, «Guardar» envía el rol elegido aunque coincida con el del
+  sistema: es la forma de confirmarlo.
+- Una fecha de cierre a medio escribir da error y no envía nada.
+- El presupuesto se muestra con los separadores de es-CO y sus decimales exactos; se sigue enviando sin separadores.
+- La carga de una licitación admite PDF, DOCX, XLSX, HTML y ZIP (el campo conserva el nombre «Documentos PDF», que
+  usan las pruebas). La carga de evidencias sigue admitiendo solo PDF.
 - «Rechazados» y «Avisos» no se pintan si están vacíos; en una publicada no se pinta la columna «Acciones».
 - Los requisitos con `en_ultima_extraccion: false` o `documento_vigente: false` se muestran como hasta ahora: el
   design no pide pantalla nueva.

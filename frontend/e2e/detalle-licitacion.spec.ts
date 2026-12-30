@@ -65,5 +65,5 @@ test("el detalle muestra ZIP, calidad, rechazados y avisos, y las correcciones s
 
   await page.reload();
   await expect(version).toHaveText("Única (corregido)");
-  await expect(page.getByLabel("Ficha", { exact: true })).toContainText("200000000 (corregido)");
+  await expect(page.getByLabel("Ficha", { exact: true })).toContainText("200.000.000 (corregido)");
 });

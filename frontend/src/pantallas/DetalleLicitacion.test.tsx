@@ -163,3 +163,81 @@ test("una lectura anterior que llega tarde no pisa la posterior a la operación"
 
   expect(filaDe(DEFINITIVO).textContent).toContain("Retirado");
 });
+
+test("tras guardar la ficha el foco vuelve al botón «Corregir ficha»", async () => {
+  await abrirSembrada();
+  await userEvent.click(screen.getByRole("button", { name: "Corregir ficha" }));
+  await userEvent.clear(screen.getByLabelText("Presupuesto oficial"));
+  await userEvent.type(screen.getByLabelText("Presupuesto oficial"), "1234567.50");
+  await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+
+  await waitFor(() => expect(screen.queryByRole("form", { name: "Corregir ficha" })).toBeNull());
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Corregir ficha"));
+  expect(screen.getByLabelText("Ficha").textContent).toContain("1.234.567,50 (corregido)");
+});
+
+test.each([
+  ["corregirFicha", "Corregir ficha"],
+  ["corregirDocumento", "Corregir documento"],
+] as const)("%s: la respuesta lenta no cierra un formulario vuelto a abrir", async (operacion, formulario) => {
+  const api = await abrirSembrada();
+  const soltar = api.retener(operacion);
+  const boton = () =>
+    operacion === "corregirFicha"
+      ? screen.getByRole("button", { name: "Corregir ficha" })
+      : en(filaDe(DEFINITIVO), "Corregir");
+
+  await userEvent.click(boton());
+  if (operacion === "corregirFicha") await userEvent.clear(screen.getByLabelText("Presupuesto oficial"));
+  if (operacion === "corregirFicha") await userEvent.type(screen.getByLabelText("Presupuesto oficial"), "5");
+  else await userEvent.selectOptions(screen.getByRole("combobox", { name: "Rol" }), "Otro");
+  await userEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  await userEvent.click(boton());
+  await act(async () => soltar());
+
+  await waitFor(() => expect(api.a("GET", `${base}/documentos`).length).toBeGreaterThan(1));
+  expect(screen.getByRole("form", { name: formulario })).toBeTruthy();
+});
+
+test("un rechazo del reemplazo dice la causa y sin motor de OCR se avisa de las páginas sin leer", async () => {
+  const api = crearApiFalsa({ conSesion: true, licitacion: "sembrada" });
+  const definitivo = "50555555-5555-4555-8555-555555555555";
+  api.cambiarDocumento(definitivo, { paginas_requieren_ocr: [1, 2], paginas_ocr: null });
+  api.fallar("reemplazar", 422, "archivo-rechazado", "El archivo no se admite.", { causa: "firma_no_coincide" });
+  vi.stubGlobal("fetch", api.fetch);
+  window.history.pushState(null, "", `/licitaciones/${LICITACION_ID}`);
+  render(<Aplicacion />);
+  await screen.findByText(DEFINITIVO, { selector: "td" });
+  expect(filaDe(DEFINITIVO).textContent).toContain("Páginas sin leer: 1, 2");
+
+  await userEvent.click(en(filaDe(DEFINITIVO), "Reemplazar"));
+  await userEvent.upload(screen.getByLabelText("Archivo de reemplazo"), new File(["x"], "SINT-x.pdf"), {
+    applyAccept: false,
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Subir reemplazo" }));
+
+  expect((await screen.findByRole("alert")).textContent).toContain("no corresponde a su formato");
+});
+
+test("el error de un sondeo desaparece con el siguiente que sale bien", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const api = crearApiFalsa({ conSesion: true, licitacion: "sembrada" });
+  api.cambiarDocumento("50555555-5555-4555-8555-555555555555", { estado: "en_cola" });
+  let avances = 0;
+  vi.stubGlobal("fetch", (entrada: RequestInfo | URL, init?: RequestInit) => {
+    const ruta = new URL(String(entrada), window.location.origin).pathname;
+    if (ruta === `${base}/avance` && ++avances === 2) return Promise.resolve(new Response(null, { status: 500 }));
+    return api.fetch(entrada, init);
+  });
+  window.history.pushState(null, "", `/licitaciones/${LICITACION_ID}`);
+  render(<Aplicacion />);
+  await screen.findByText(DEFINITIVO, { selector: "td" });
+
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect((await screen.findByRole("alert")).textContent).toBe("No se pudo leer el avance.");
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  vi.useRealTimers();
+});

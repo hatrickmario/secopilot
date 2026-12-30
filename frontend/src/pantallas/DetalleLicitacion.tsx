@@ -54,6 +54,8 @@ export function DetalleLicitacion({ id }: { id: string }) {
   const [versionRequisitos, setVersionRequisitos] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  // Los fallos de las lecturas van aparte: cada uno desaparece cuando esa lectura vuelve a salir bien.
+  const [fallos, setFallos] = useState<Partial<Record<"licitacion" | "documentos" | "avance", string>>>({});
   const trabajabaAntes = useRef(false);
   const tituloPropuestas = useRef<HTMLHeadingElement>(null);
   const enVuelo = useRef(new Set<string>()); // propuestas, documentos y ficha con un envío sin respuesta
@@ -65,19 +67,27 @@ export function DetalleLicitacion({ id }: { id: string }) {
   const refrescarLicitacion = useCallback(() => {
     const vigente = lecturaLicitacion.turno();
     leerLicitacion(id)
-      .then((nueva) => vigente() && setLicitacion(nueva))
-      .catch(
-        (e: unknown) =>
-          vigente() &&
-          setError(e instanceof ErrorApi && e.status === 404 ? "La licitación no existe." : "No se pudo cargar."),
-      );
+      .then((nueva) => {
+        if (!vigente()) return;
+        setLicitacion(nueva);
+        setFallos((f) => ({ ...f, licitacion: undefined }));
+      })
+      .catch((e: unknown) => {
+        if (!vigente()) return;
+        const texto = e instanceof ErrorApi && e.status === 404 ? "La licitación no existe." : "No se pudo cargar.";
+        setFallos((f) => ({ ...f, licitacion: texto }));
+      });
   }, [id, lecturaLicitacion]);
 
   const refrescarDocumentos = useCallback(() => {
     const vigente = lecturaDocumentos.turno();
     listarDocumentos(id)
-      .then((lista) => vigente() && setDocumentos(lista.elementos))
-      .catch(() => vigente() && setError("No se pudieron cargar los documentos."));
+      .then((lista) => {
+        if (!vigente()) return;
+        setDocumentos(lista.elementos);
+        setFallos((f) => ({ ...f, documentos: undefined }));
+      })
+      .catch(() => vigente() && setFallos((f) => ({ ...f, documentos: "No se pudieron cargar los documentos." })));
   }, [id, lecturaDocumentos]);
 
   const refrescarAvance = useCallback(() => {
@@ -87,6 +97,7 @@ export function DetalleLicitacion({ id }: { id: string }) {
         if (!vigente()) return;
         setAvance(nuevo);
         setSondeos((n) => n + 1);
+        setFallos((f) => ({ ...f, avance: undefined }));
         setDocumentos((actuales) =>
           actuales.map((d) => {
             const estado = nuevo.documentos.find((x) => x.documento_id === d.id);
@@ -94,7 +105,11 @@ export function DetalleLicitacion({ id }: { id: string }) {
           }),
         );
       })
-      .catch(() => vigente() && setError("No se pudo leer el avance."));
+      .catch(() => {
+        if (!vigente()) return;
+        setFallos((f) => ({ ...f, avance: "No se pudo leer el avance." }));
+        setSondeos((n) => n + 1); // mientras quede trabajo, se vuelve a intentar
+      });
   }, [id, lecturaAvance]);
 
   /** Vuelve a leer lo que una escritura puede haber cambiado: documentos, avisos y avance. */
@@ -270,13 +285,15 @@ export function DetalleLicitacion({ id }: { id: string }) {
     }
   }
 
+  const falloDeLectura = fallos.licitacion ?? fallos.documentos ?? fallos.avance;
+
   if (!licitacion) {
     return (
       <main>
         <p>
           <Enlace a="/licitaciones">Volver al listado</Enlace>
         </p>
-        {error ? <p role="alert">{error}</p> : <p>Cargando…</p>}
+        {falloDeLectura ? <p role="alert">{falloDeLectura}</p> : <p>Cargando…</p>}
       </main>
     );
   }
@@ -296,11 +313,12 @@ export function DetalleLicitacion({ id }: { id: string }) {
       <Ficha licitacion={licitacion} editable={editable} alCorregir={corregirLaFicha} />
 
       {error && <p role="alert">{error}</p>}
+      {falloDeLectura && <p role="alert">{falloDeLectura}</p>}
       {aviso && <p role="status">{aviso}</p>}
 
       <section aria-label="Documentos del proceso">
         <h2>Documentos</h2>
-        {editable && <FormularioCarga titulo="Adjuntar documentos" alSubir={alSubir} />}
+        {editable && <FormularioCarga titulo="Adjuntar documentos" alSubir={alSubir} deLicitacion />}
         <TablaDocumentos documentos={documentos} editable={editable} operar={operar} />
       </section>
 

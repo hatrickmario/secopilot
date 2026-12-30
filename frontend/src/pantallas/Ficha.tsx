@@ -1,8 +1,8 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { CambiosFicha, Licitacion, ValorCorregible } from "../api/cliente";
 import { fecha } from "../fechas";
-import { aCampoBogota, deCampoBogota, PRESUPUESTO_VALIDO } from "./valores";
+import { aCampoBogota, conMiles, deCampoBogota, PRESUPUESTO_VALIDO } from "./valores";
 
 /** El valor vigente; si lo puso el usuario, lo marca y deja el de SECOP II en el `title`. */
 function Corregible({ valor, mostrar }: { valor: ValorCorregible<string>; mostrar: (v: string | null) => string }) {
@@ -32,8 +32,20 @@ export function Ficha({
   const [error, setError] = useState<string | null>(null);
   const botonCorregir = useRef<HTMLButtonElement>(null);
   const formulario = useRef<HTMLFormElement>(null);
+  const campoCierre = useRef<HTMLInputElement>(null);
+  const devolverFoco = useRef(false);
+  // Sube cada vez que se abre o se cierra: la respuesta de un formulario anterior no cierra el que hay ahora.
+  const apertura = useRef(0);
+
+  // En un efecto: al cerrar tras la respuesta, el botón aún no está pintado.
+  useEffect(() => {
+    if (inicial || !devolverFoco.current) return;
+    devolverFoco.current = false;
+    botonCorregir.current?.focus();
+  }, [inicial]);
 
   function abrir() {
+    apertura.current += 1;
     const valores = {
       cierre: aCampoBogota(fecha_cierre.efectivo),
       presupuesto: presupuesto_oficial.efectivo ?? "",
@@ -47,16 +59,20 @@ export function Ficha({
   function cerrar() {
     // Si mientras se guardaba se pasó a otro control, no se le quita el foco.
     const activo = document.activeElement;
-    const sigueAqui = activo === document.body || !!formulario.current?.contains(activo);
+    devolverFoco.current = activo === document.body || !!formulario.current?.contains(activo);
+    apertura.current += 1;
     setInicial(null);
     setError(null);
-    // El botón se vuelve a pintar al cerrar el formulario.
-    if (sigueAqui) queueMicrotask(() => botonCorregir.current?.focus());
   }
 
   async function guardar(evento: FormEvent) {
     evento.preventDefault();
     if (!inicial) return;
+    // Una fecha a medio escribir llega como vacía: enviarla borraría la corrección.
+    if (campoCierre.current?.validity.badInput) {
+      setError("La fecha de cierre está incompleta: termínala o bórrala.");
+      return;
+    }
     const cambios: CambiosFicha = {};
     // Un campo vacío borra la corrección (`null`); si no la había, no hay nada que borrar.
     if (cierre !== inicial.cierre && (cierre !== "" || fecha_cierre.usuario !== null)) {
@@ -72,9 +88,11 @@ export function Ficha({
     }
     if (Object.keys(cambios).length === 0) return cerrar();
     setError(null);
+    const enviada = apertura.current;
     const fallo = await alCorregir(cambios);
-    if (fallo === null) cerrar();
-    else if (fallo !== undefined) setError(fallo);
+    if (fallo === null) {
+      if (apertura.current === enviada) cerrar();
+    } else if (fallo !== undefined) setError(fallo);
   }
 
   return (
@@ -93,7 +111,7 @@ export function Ficha({
         <dt>Fecha de cierre</dt>
         <Corregible valor={fecha_cierre} mostrar={fecha} />
         <dt>Presupuesto oficial</dt>
-        <Corregible valor={presupuesto_oficial} mostrar={(v) => v ?? "—"} />
+        <Corregible valor={presupuesto_oficial} mostrar={conMiles} />
       </dl>
       {editable && !inicial && (
         <button type="button" ref={botonCorregir} onClick={abrir}>
@@ -104,7 +122,13 @@ export function Ficha({
         <form aria-label="Corregir ficha" ref={formulario} onSubmit={guardar} noValidate>
           <label>
             Fecha de cierre
-            <input type="datetime-local" autoFocus value={cierre} onChange={(e) => setCierre(e.target.value)} />
+            <input
+              type="datetime-local"
+              ref={campoCierre}
+              autoFocus
+              value={cierre}
+              onChange={(e) => setCierre(e.target.value)}
+            />
           </label>
           <label>
             Presupuesto oficial

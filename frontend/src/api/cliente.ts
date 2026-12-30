@@ -164,6 +164,8 @@ export interface Problema {
   status: number;
   detail: string;
   condiciones_incumplidas?: CondicionPublicacion[] | null;
+  /** Solo en `archivo-rechazado`. */
+  causa?: string | null;
 }
 
 /** Respuesta de error de la API, con su cuerpo `application/problem+json` si lo hay. */

@@ -46,13 +46,18 @@ export function FormularioDocumento({
       return nuevos;
     });
 
+  // Guardar un documento sin clasificar confirma su rol aunque sea el que puso el sistema: sin un rol del usuario no
+  // sale de ese estado.
+  const confirmaElRol = (campo: Simple) =>
+    campo === "rol" && inicial.estado === "sin_clasificar" && !inicial.rol?.usuario && simples.rol !== "";
+
   function guardar(evento: FormEvent) {
     evento.preventDefault();
     const cambios: CambiosDocumento = {};
     for (const campo of ["rol", "version", "vigencia"] as const) {
       if (delSistema.has(campo)) {
         if (inicial[campo] && inicial[campo].usuario !== null) cambios[campo] = null;
-      } else if (simples[campo] !== (inicial[campo]?.efectivo ?? "")) {
+      } else if (simples[campo] !== (inicial[campo]?.efectivo ?? "") || confirmaElRol(campo)) {
         cambios[campo] = simples[campo];
       }
     }
@@ -108,7 +113,7 @@ export function FormularioDocumento({
   );
 
   return (
-    <form aria-label="Corregir documento" onSubmit={guardar}>
+    <form aria-label="Corregir documento" className="correccion" onSubmit={guardar}>
       {selector("rol", "Rol", ROLES, true)}
       {selector("version", "Versión", VERSIONES)}
       {selector("vigencia", "Vigencia", VIGENCIAS)}

@@ -19,3 +19,12 @@ export function deCampoBogota(campo: string): string {
  * separadores de miles: «200.000» no se puede leer como doscientos.
  */
 export const PRESUPUESTO_VALIDO = /^\d+(\.\d{1,2})?$/;
+
+/** Una cadena decimal con los separadores de es-CO y sus mismos decimales, sin pasar por `Number`. */
+export function conMiles(valor: string | null): string {
+  if (valor === null) return "—";
+  const partes = /^(\d+)(?:\.(\d+))?$/.exec(valor);
+  if (!partes) return valor;
+  const entero = partes[1].replace(/\B(?=(\d{3})+$)/g, ".");
+  return partes[2] === undefined ? entero : `${entero},${partes[2]}`;
+}
