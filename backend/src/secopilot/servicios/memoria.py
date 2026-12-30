@@ -279,6 +279,18 @@ class RequisitoRepositorioMemoria:
                 )
                 self._extracciones[documento_id] = replace(x, requisitos=requisitos)
 
+    def revision_extraccion(self, requisito_id: UUID) -> int | None:
+        with self._cerrojo:
+            return next(
+                (
+                    r.revision_extraccion
+                    for x in self._extracciones.values()
+                    for r in x.requisitos
+                    if r.id == requisito_id
+                ),
+                None,
+            )
+
     def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None:
         return next((r for r in self._decididos(ambito_id, owner_id) if r.id == requisito_id), None)
 
@@ -495,8 +507,11 @@ class AlmacenTrabajosMemoria:
                     raise LicitacionPublicada(ambito_id)
                 if self.documentos is not None and self.documentos.retirado(documento_id):
                     raise DocumentoRetirado(documento_id)
-                revision = self.documentos.revision(documento_id) if self.documentos is not None else 1
                 trabajo = self._trabajos.get(trabajo_id)
+                revision = self.documentos.revision(documento_id) if self.documentos is not None else 1
+                if trabajo is not None and trabajo.etapa is Etapa.validacion:
+                    propuesta = self.requisitos.revision_extraccion(trabajo.unidad_id)
+                    revision = propuesta if propuesta is not None else revision
                 propio = (Ambito.licitacion, ambito_id, TipoPropietario.administracion, owner_id)
                 if (
                     trabajo is None

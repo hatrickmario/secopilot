@@ -5,6 +5,7 @@ con el semáforo `OCR_CONCURRENCIA_MAX`. El avance y la caché se escriben pági
 que un reintento no repite las páginas hechas; los bloques los escribe `cerrar` con el token (ADR-008 §3.7).
 """
 
+import hashlib
 import threading
 import time
 from collections.abc import Iterator
@@ -106,6 +107,12 @@ def _bloques(pagina: ocr.PaginaOcr, numero: int, desde: int, encabezado_previo: 
     return _DePagina(bloques, sin_estructura, final)
 
 
+def _version_de_relectura(version_motor: str, trabajo: Trabajo) -> str:
+    """La «versión» de caché de lo que lee la relectura de un documento; 64 caracteres, como admite la columna."""
+    clave = f"{version_motor}|{trabajo.unidad_id}|{trabajo.revision_unidad}"
+    return hashlib.sha256(clave.encode()).hexdigest()
+
+
 def _de_la_cache(datos: dict[str, object] | None) -> ocr.PaginaOcr | None:
     if datos is None:
         return None
@@ -121,19 +128,24 @@ def leer_paginas_sin_texto(
     huella_sha256: str,
     original: bytes,
     lectura: Lectura,
-    *,
-    forzar: bool = False,
 ) -> tuple[Lectura, TiemposOcr | None]:
     """La lectura con los bloques de OCR en sus páginas sin texto, y los tiempos de las que leyó el motor.
 
     Sin motor, o sin páginas que lo requieran, devuelve la lectura tal cual. `EtapaFallida` si el motor no responde o
-    el documento pasa de los topes. Con `forzar` no lee la caché: pide cada página al motor y la sustituye.
+    el documento pasa de los topes.
+
+    Una relectura (revisión 2 o más) no se fía de la caché: pide cada página al motor y la sustituye. Lo que ya leyó
+    esa misma revisión sí se reutiliza, para que un reintento no repita páginas.
     """
     motor = contenedor.motor_ocr
     pendientes = [u for u in lectura.unidades if u.requiere_ocr]
     if motor is None or not pendientes:
         return lectura, None
     documento_id, propietario = trabajo.unidad_id, OwnerId(trabajo.owner_id)
+    # Con qué versión se guarda en la caché; la primera es la que se consulta.
+    versiones = [motor.version]
+    if trabajo.revision_unidad > 1:
+        versiones.insert(0, _version_de_relectura(motor.version, trabajo))
     contenedor.ocr.empezar(documento_id, len(pendientes), owner_id=propietario)
     previos = [b for u in lectura.unidades for b in u.bloques]
     total_bloques = len(previos)
@@ -143,9 +155,7 @@ def leer_paginas_sin_texto(
     segundos, reconocidas, paralelo = 0.0, 0, 0
     for hechas, unidad in enumerate(pendientes, start=1):
         numero = unidad.numero
-        pagina = None
-        if not forzar:
-            pagina = _de_la_cache(contenedor.ocr.cache(huella_sha256, motor.version, numero, owner_id=propietario))
+        pagina = _de_la_cache(contenedor.ocr.cache(huella_sha256, versiones[0], numero, owner_id=propietario))
         nueva = False
         try:
             if pagina is None:
@@ -169,9 +179,10 @@ def leer_paginas_sin_texto(
         if total_bloques > comun.BLOQUES_MAX or total_texto > comun.TEXTO_TOTAL_MAX:
             raise EtapaFallida(ocr.CAUSA_ILEGIBLE)
         if nueva and pagina is not None:  # solo se guarda lo que ya se sabe convertir en bloques
-            contenedor.ocr.guardar_cache(
-                huella_sha256, motor.version, numero, ocr.pagina_a_json(pagina), owner_id=propietario
-            )
+            for version in versiones:
+                contenedor.ocr.guardar_cache(
+                    huella_sha256, version, numero, ocr.pagina_a_json(pagina), owner_id=propietario
+                )
         leidas[numero] = replace(
             unidad,
             bloques=[*unidad.bloques, *leida.bloques],

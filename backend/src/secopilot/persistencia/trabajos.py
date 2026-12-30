@@ -56,7 +56,7 @@ from secopilot.persistencia.interbloqueos import (
     repetir_si_hay_interbloqueo,
 )
 from secopilot.persistencia.licitaciones import bloquear_licitacion, subir_version_cambios
-from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
+from secopilot.persistencia.requisitos import RequisitoFila, escribir_extraccion, escribir_validacion
 from secopilot.persistencia.resultados import escribir_valoracion
 
 # Solo las columnas que `cerrar` consulta; `documentos.py` importa de este módulo, así que no se puede importar su modelo.
@@ -311,12 +311,19 @@ class AlmacenTrabajosSql:
                         TrabajoFila.tipo_propietario == TipoPropietario.administracion.value,
                         TrabajoFila.owner_id == owner_id,
                         TrabajoFila.estado == EstadoTrabajo.fallido.value,
-                        # El de una revisión anterior ya no se reintenta.
-                        TrabajoFila.revision_unidad >= (documento.revision if documento is not None else 1),
                     )
                     .with_for_update()
                 ).scalar_one_or_none()
-                if fila is None:
+                revision = documento.revision if documento is not None else 1
+                if fila is not None and fila.etapa == Etapa.validacion.value:
+                    propuesta = sesion.execute(
+                        select(RequisitoFila.revision_extraccion)
+                        .where(RequisitoFila.id == fila.unidad_id, RequisitoFila.owner_id == owner_id)
+                        .with_for_update()
+                    ).scalar_one_or_none()
+                    revision = propuesta if propuesta is not None else revision
+                # El de una revisión anterior ya no se reintenta.
+                if fila is None or fila.revision_unidad < revision:
                     return None
                 fila.estado = EstadoTrabajo.pendiente.value
                 fila.intentos = 0

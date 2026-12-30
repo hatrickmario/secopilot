@@ -1,13 +1,20 @@
 """Reextraer un documento (EBI-156): lo que la aceptación no mira."""
 
+import io
 from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 
-from secopilot.dominio.documentos import DocumentoEnProceso, DocumentoNoReextraible, Vigencia
+from secopilot.dominio.documentos import (
+    DocumentoEnProceso,
+    DocumentoNoReextraible,
+    Vigencia,
+    clave_objeto,
+)
 from secopilot.dominio.licitaciones import LicitacionPublicada
+from secopilot.dominio.publicacion import CondicionPublicacion
 from secopilot.dominio.requisitos import (
     CategoriaRequisito,
     EstadoRevision,
@@ -18,15 +25,36 @@ from secopilot.dominio.requisitos import (
 )
 from secopilot.dominio.revision import ResultadoValidacion
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
-from secopilot.servicios.avance import obtener_avance
+from secopilot.ia.modelo import ClienteSimulado, ClienteValidado
+from secopilot.lectores.ocr import MotorOcrDeterminista
+from secopilot.servicios.avance import obtener_avance, obtener_avance_de
+from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import reextraer_documento
 from secopilot.servicios.memoria import AlmacenTrabajosMemoria
-from secopilot.servicios.publicacion import publicar_licitacion
+from secopilot.servicios.publicacion import PublicacionNoPermitida, publicar_licitacion
 from secopilot.servicios.trabajos import TrabajoNoFallido, reintentar_trabajo
 from secopilot.trabajos.cola import cerrar, reconciliar_documentos_sin_trabajo
 from secopilot.trabajos.worker import drenar
+from tests.fabricas.pdf import pdf_cifrado, pliego_sint
 from tests.fabricas.zip import zip_sint
-from tests.unitarias.test_operar_documentos_servicio import ADMIN, _Montaje, _pdf
+from tests.rutas import RAIZ
+from tests.unitarias.test_operar_documentos_servicio import (
+    ADMIN,
+    _hijo_de,
+    _Montaje,
+    _pdf,
+    _reemplazar,
+    _zip,
+    crear_borrador,
+)
+
+LINEA = "SINT El proponente puede presentarse como consorcio."
+ILEGIBLE = "xz qk zzt xz qk zzt xz qk zzt"
+CON_LINEA: dict[str, Any] = {
+    "requisitos": [{"texto_literal": LINEA, "pagina": 1, "tipo": "habilitante", "categoria": "documental"}]
+}
+SIN_REQUISITOS: dict[str, Any] = {"requisitos": []}
+TODAS = ("lectura", "extraccion", "validacion")
 
 
 def _reextraer(montaje: _Montaje, documento_id: UUID) -> Any:
@@ -199,3 +227,195 @@ def test_reintentar_el_trabajo_de_una_revision_anterior_y_el_avance_no_lo_cuenta
     assert avance is not None
     (lectura,) = avance.etapas
     assert (lectura.total, lectura.fallido, lectura.pendiente) == (1, 0, 1)
+
+
+# --- Gate 2 ---------------------------------------------------------------------------------------------------------
+
+
+def _con_modelo(*respuestas: dict[str, Any], etapas: tuple[str, ...] = TODAS) -> _Montaje:
+    montaje = _Montaje(*etapas)
+    montaje.contenedor = Contenedor.en_memoria(
+        etapas=set(etapas),
+        cliente_modelo=ClienteValidado(
+            ClienteSimulado(list(respuestas)), concurrencia_max=1, precios=RAIZ / "prompts" / "precios.yaml"
+        ),
+    )
+    montaje.id = crear_borrador(montaje.contenedor)
+    return montaje
+
+
+def _sustituir_original(montaje: _Montaje, documento_id: UUID, contenido: bytes) -> None:
+    clave = clave_objeto(montaje.id, documento_id)
+    montaje.contenedor.objetos.guardar(clave, io.BytesIO(contenido), owner_id=ADMIN)
+
+
+def _lectura(montaje: _Montaje, documento_id: UUID) -> NuevoTrabajo:
+    return NuevoTrabajo(
+        TipoPropietario.administracion, ADMIN, Ambito.licitacion, montaje.id, Etapa.lectura, documento_id
+    )
+
+
+def test_reextraer_entre_la_anotacion_y_la_comprobacion_impide_publicar(monkeypatch: pytest.MonkeyPatch) -> None:
+    montaje = _Montaje("lectura")
+    documento = montaje.adjuntar("SINT.pdf", _pdf())
+    drenar(montaje.contenedor)
+    original = montaje.contenedor.requisitos.pendientes
+    revisiones: list[int] = []
+
+    def envoltura(*args: Any, **kwargs: Any) -> Any:
+        if not revisiones:  # solo la escritura del almacén: la anotación previa del servicio ya se habría leído
+            revisiones.append(montaje.contenedor.trabajos.reextraer(_lectura(montaje, documento)))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(montaje.contenedor.requisitos, "pendientes", envoltura)
+
+    with pytest.raises(PublicacionNoPermitida) as error:
+        montaje.publicar()
+
+    assert revisiones == [2]
+    assert error.value.condiciones == [CondicionPublicacion.cambios_concurrentes]
+
+
+def test_la_validacion_de_una_propuesta_que_sigue_contando_se_puede_reintentar() -> None:
+    montaje = _con_modelo(CON_LINEA)
+    documento = montaje.adjuntar("SINT.pdf", _pdf(LINEA))
+    drenar(montaje.contenedor, etapas={"lectura", "extraccion"})
+    montaje.fallar(Etapa.validacion)
+    (fallida,) = [t for t in montaje.trabajos() if t.etapa is Etapa.validacion]
+    _sustituir_original(montaje, documento, pdf_cifrado())
+    _reextraer(montaje, documento)
+    drenar(montaje.contenedor)  # la relectura falla: la propuesta es la de la revisión 1 y sigue contando
+
+    reabierta = reintentar_trabajo(montaje.contenedor, montaje.id, fallida.id, owner_id=ADMIN)
+
+    assert (reabierta.id, reabierta.estado) == (fallida.id, EstadoTrabajo.pendiente)
+
+
+def test_la_validacion_de_una_extraccion_anterior_no_se_reintenta() -> None:
+    montaje = _con_modelo(CON_LINEA, CON_LINEA)
+    documento = montaje.adjuntar("SINT.pdf", _pdf(LINEA))
+    drenar(montaje.contenedor, etapas={"lectura", "extraccion"})
+    montaje.fallar(Etapa.validacion)
+    (fallida,) = [t for t in montaje.trabajos() if t.etapa is Etapa.validacion]
+    _reextraer(montaje, documento)
+    drenar(montaje.contenedor, etapas={"lectura", "extraccion"})
+
+    with pytest.raises(TrabajoNoFallido):
+        reintentar_trabajo(montaje.contenedor, montaje.id, fallida.id, owner_id=ADMIN)
+    almacen = montaje.contenedor.trabajos
+    assert almacen.reabrir(fallida.id, ambito_id=montaje.id, documento_id=documento, owner_id=ADMIN) is None
+
+
+def test_la_validacion_pendiente_de_una_propuesta_que_ya_no_aparece_no_cuenta() -> None:
+    montaje = _con_modelo(CON_LINEA, SIN_REQUISITOS)
+    documento = montaje.adjuntar("SINT.pdf", _pdf(LINEA))
+    drenar(montaje.contenedor, etapas={"lectura", "extraccion"})
+    _reextraer(montaje, documento)
+    drenar(montaje.contenedor, etapas={"lectura", "extraccion"})
+    (vieja,) = [t for t in montaje.trabajos() if t.etapa is Etapa.validacion]
+    assert vieja.estado is EstadoTrabajo.pendiente
+
+    avance = obtener_avance_de(
+        montaje.contenedor,
+        Ambito.licitacion,
+        montaje.id,
+        tipo_propietario=TipoPropietario.administracion,
+        owner_id=ADMIN,
+        si_no_coincide=None,
+    ).avance
+    assert avance is not None
+    assert [e.etapa for e in avance.etapas] == [Etapa.lectura, Etapa.extraccion]
+    assert avance.etapa_en_curso is None
+    montaje.publicar()
+
+
+def test_la_relectura_recalcula_los_avisos_y_la_calidad() -> None:
+    montaje = _Montaje("lectura")
+    documento = montaje.adjuntar("SINT.pdf", _pdf())
+    drenar(montaje.contenedor)
+    antes = montaje.estado(documento)
+    assert antes.documento.codigos_aviso == ()
+    assert antes.lectura is not None
+    _sustituir_original(montaje, documento, _pdf("\n".join([LINEA, *[ILEGIBLE] * 4])))
+
+    _reextraer(montaje, documento)
+    drenar(montaje.contenedor)
+
+    despues = montaje.estado(documento)
+    assert despues.documento.codigos_aviso == ("proponentes_plurales",)
+    assert despues.lectura is not None
+    assert despues.lectura.calidades is not None
+    assert antes.lectura.calidades is not None
+    assert despues.lectura.calidades[0] < antes.lectura.calidades[0]
+
+
+def test_la_fila_conservada_toma_el_fragmento_y_la_marca_de_lectura_nuevos() -> None:
+    montaje = _con_modelo(CON_LINEA, CON_LINEA, etapas=("lectura", "extraccion"))
+    documento = montaje.adjuntar("SINT.pdf", _pdf(LINEA))
+    drenar(montaje.contenedor)
+    (antes,) = _requisitos(montaje)
+    assert not antes.lectura_deficiente
+    _sustituir_original(montaje, documento, _pdf("\n".join([LINEA, *[ILEGIBLE] * 4])))
+
+    _reextraer(montaje, documento)
+    drenar(montaje.contenedor)
+
+    (despues,) = _requisitos(montaje)
+    assert despues.id == antes.id
+    assert despues.lectura_deficiente
+    assert despues.fragmento_citado != antes.fragmento_citado
+    assert ILEGIBLE in despues.fragmento_citado
+
+
+def test_un_hijo_de_zip_recuperado_vuelve_a_pedir_la_lectura_de_su_revision() -> None:
+    montaje = _Montaje("lectura")
+    v1 = montaje.adjuntar("SINT-v1.zip", _zip(a="a", b="b"))
+    drenar(montaje.contenedor)
+    hijo = _hijo_de(montaje, v1, "SINT-a.pdf")
+    _reextraer(montaje, hijo.id)
+    v2 = _reemplazar(montaje, v1, "SINT-v2.zip", _zip(a="a", b="c"))
+
+    drenar(montaje.contenedor)  # la relectura se omite por retirado y el ZIP nuevo recupera al hijo
+
+    assert _hijo_de(montaje, v2, "SINT-a.pdf").id == hijo.id
+    lecturas = [(t.revision_unidad, t.estado) for t in montaje.trabajos() if t.unidad_id == hijo.id]
+    assert lecturas == [(1, EstadoTrabajo.hecho), (2, EstadoTrabajo.hecho)]
+
+
+class _MotorQueFallaUnaVez:
+    """El determinista, que anota las páginas pedidas y falla la primera vez que le piden la 2 estando `roto`."""
+
+    def __init__(self) -> None:
+        self._motor = MotorOcrDeterminista()
+        self.version = self._motor.version
+        self.paginas: list[int] = []
+        self.roto = False
+
+    def reconocer(self, entrada: Any) -> Any:
+        self.paginas.append(entrada.numero_pagina)
+        if self.roto and entrada.numero_pagina == 2:
+            self.roto = False
+            raise RuntimeError("SINT el motor se cayó")
+        return self._motor.reconocer(entrada)
+
+
+def test_el_reintento_de_una_relectura_no_repite_las_paginas_ya_leidas() -> None:
+    motor = _MotorQueFallaUnaVez()
+    montaje = _Montaje("lectura")
+    montaje.contenedor = Contenedor.en_memoria(etapas={"lectura"}, motor_ocr=motor)
+    montaje.id = crear_borrador(montaje.contenedor)
+    contenido = pliego_sint(2, paginas_sin_texto=(1, 2), texto_ocr={1: "SINT uno", 2: "SINT dos"})
+    documento = montaje.adjuntar("SINT.pdf", contenido)
+    drenar(montaje.contenedor)
+    motor.roto = True
+
+    _reextraer(montaje, documento)
+    drenar(montaje.contenedor)
+
+    assert montaje.estado(documento).estado.value == "procesado"
+    assert motor.paginas == [1, 2, 1, 2, 2], "la relectura pide las dos, y su reintento solo la que faltaba"
+
+    _reextraer(montaje, documento)
+    drenar(montaje.contenedor)
+
+    assert motor.paginas[5:] == [1, 2], "otra revisión vuelve a pedirlas"
