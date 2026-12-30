@@ -67,15 +67,21 @@ linaje sobre filas existentes.
 - `vigencia` de un documento sin clasificar ni corregir: era siempre `null`; ahora es `vigente` en el listado una vez
   extraídos sus requisitos (lo exige `test_retirar_un_zip_…`). Con la clasificación activa no se da el caso.
 - `DELETE` devuelve `vigencia.efectivo = "retirado"` también en un ZIP.
-- Reemplazar un ZIP retira el anterior y sus hijos. El archivo que el nuevo trae igual no da `duplicado`: la fila
-  retirada por ese reemplazo pasa al ZIP nuevo (`origen_zip_id`, nombre, ruta, sin `retirado_en`) y conserva id, linaje,
-  requisitos, decisiones y original; se le vuelve a encolar lo que se omitió. Un hijo retirado a mano antes sigue dando
-  `duplicado`. Si el ZIP reemplazado se reemplazó antes de expandirse (no tiene hijos), se miran los del anterior. Los
-  archivos que cambian no heredan linaje. Reemplazar un hijo de un ZIP se permite: el nuevo es un documento suelto.
+- Reemplazar un ZIP retira el anterior y sus hijos. Lo que el ZIP nuevo trae igual no da `duplicado`: la fila pasa a
+  él (`origen_zip_id`, nombre, ruta, sin `retirado_en` ni `reemplazado_por`) y conserva id, linaje, requisitos,
+  decisiones y original; se le vuelve a encolar lo que se omitió. Se recorre toda la cadena `reemplaza_a`: los hijos
+  que retiró el reemplazo de cada ZIP y los archivos sueltos reemplazados (también `a.pdf` por un ZIP que trae ese
+  `a.pdf`; el ZIP conserva su `reemplaza_a`). Lo retirado a mano sigue dando `duplicado`. Los archivos que cambian no
+  heredan linaje. Reemplazar un hijo de un ZIP se permite: el nuevo es un documento suelto.
+- Entre reemplazar un ZIP y expandirlo sus hijos están retirados: si el definitivo va dentro, el proyecto vuelve a
+  estar vigente y se pide su extracción, hasta que se clasifica el hijo nuevo. Con un ZIP ilegible, el proyecto queda
+  vigente.
+- Una etapa omitida por retirado cuyo documento ya se recuperó al cerrar queda `pendiente`, no se borra.
 - El documento nuevo de un reemplazo hereda como valores del sistema el rol, la versión y las categorías del anterior,
-  provisionales hasta que su `clasificacion` los sobrescriba, además de las correcciones del usuario. Si esa
-  clasificación falla y no hay corrección de rol ni de vigencia, impide publicar aunque lo heredado lo dé por
-  sustituido.
+  provisionales hasta que su `clasificacion` los sobrescriba, además de las correcciones del usuario. Con la
+  clasificación activa y sin rol ni vigencia del usuario, mientras no termina da `documentos_en_proceso` y, si falla,
+  `documentos_sin_clasificar`, aunque lo heredado lo dé por sustituido. Si falla su `lectura` no impide publicar, como
+  cualquier documento; el anterior sigue retirado y lo sustituido por lo heredado sigue sustituido.
 - Reintentar un trabajo de un documento retirado: 409 `documento-retirado`; su `trabajo_fallido_id` es `null`.
 - Los trabajos de un documento retirado no impiden publicar. Ninguna etapa suya se ejecuta, tampoco la `lectura`: se
   borra el trabajo, así que un documento retirado antes de leerse queda `en_cola`.
