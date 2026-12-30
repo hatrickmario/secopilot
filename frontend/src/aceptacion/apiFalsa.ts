@@ -3,6 +3,7 @@
 // las pruebas comprueben qué envió la interfaz. Sustituye a `fetch` con `vi.stubGlobal`; no hay MSW.
 import avances from "./fixtures/avances.json";
 import cuentaAdministracion from "./fixtures/cuenta-administracion.json";
+import borrador from "./fixtures/detalle-borrador.json";
 import documentoFijo from "./fixtures/documento.json";
 import fichas from "./fixtures/fichas.json";
 import licitacionFija from "./fixtures/licitacion.json";
@@ -13,6 +14,15 @@ import requisitosFijos from "./fixtures/requisitos.json";
 export const CLAVE_ADMIN = "SINT-clave-admin";
 export const LICITACION_ID = licitacionFija.id;
 export const CODIGO = licitacionFija.codigo;
+
+/** Las seis operaciones del detalle (detalle-licitacion, design.md «Public interface»). */
+export type Operacion =
+  | "corregirFicha"
+  | "corregirDocumento"
+  | "reemplazar"
+  | "retirar"
+  | "reintentar"
+  | "reextraer";
 
 type Json = Record<string, unknown>;
 
@@ -28,8 +38,11 @@ export interface OpcionesApi {
   /** Sesión de administración abierta al empezar. */
   conSesion?: boolean;
   /** `nueva`: no hay licitación; `procesada`: borrador con el pliego procesado y sus propuestas;
-   *  `larga`: como `procesada`, con 250 propuestas (formulario-descartar). */
-  licitacion?: "nueva" | "procesada" | "larga";
+   *  `larga`: como `procesada`, con 250 propuestas (formulario-descartar); `sembrada`: el borrador de
+   *  `fixtures/detalle-borrador.json`, con sus ocho documentos y avisos (detalle-licitacion). */
+  licitacion?: "nueva" | "procesada" | "larga" | "sembrada";
+  /** Con `sembrada`: la licitación ya está publicada. */
+  publicada?: boolean;
   /** Con `larga` o `procesada`: propuestas que sustituyen a las del fixture. */
   requisitos?: object[];
   /** Número (desde 1) de la página de propuestas que no llega hasta que la prueba llama a `soltarPagina()`. */
@@ -73,6 +86,117 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
   const paginaSuelta = new Promise<void>((resolver) => {
     soltarPagina = resolver;
   });
+
+  const sembrada = opciones.licitacion === "sembrada";
+  const fallos = new Map<Operacion, () => Response>();
+  const retenidas = new Map<Operacion, Promise<void>>();
+  let creados = 0;
+
+  if (sembrada) {
+    licitacion = copia(borrador.licitacion) as unknown as Json;
+    documentos = copia(borrador.documentos.elementos) as unknown as Json[];
+    if (opciones.publicada) Object.assign(licitacion, { estado: "publicada", publicada_en: "2026-12-17T16:30:00Z" });
+  }
+
+  const corregir = (valor: unknown, usuario: unknown): Json => {
+    const sistema = (valor as Json | null)?.sistema ?? null;
+    return { sistema, usuario, efectivo: usuario ?? sistema };
+  };
+
+  const retirarFila = (documento: Json) =>
+    Object.assign(documento, {
+      vigencia: { ...((documento.vigencia as Json | null) ?? { sistema: null, usuario: null }), efectivo: "retirado" },
+      trabajo_fallido_id: null,
+    });
+
+  /** Retiene o rechaza la operación si la prueba lo pidió; después, la 409 de una publicada. */
+  async function antesDe(operacion: Operacion): Promise<Response | null> {
+    await retenidas.get(operacion);
+    const fallo = fallos.get(operacion);
+    if (fallo) return fallo();
+    return licitacion?.estado === "borrador" ? null : problema(409, "licitacion-publicada", "Solo lectura");
+  }
+
+  /** Las seis operaciones, como `backend/openapi.json`; `null` si la petición no es ninguna de ellas. */
+  async function operar(metodo: string, resto: string, init?: RequestInit): Promise<Response | null> {
+    if (resto === "" && metodo === "PATCH") {
+      const rechazo = await antesDe("corregirFicha");
+      if (rechazo) return rechazo;
+      const cambios = cuerpoDe(init) as Json;
+      const campos = Object.keys(cambios);
+      if (campos.length === 0 || campos.some((c) => c !== "fecha_cierre" && c !== "presupuesto_oficial")) {
+        return problema(422, "validacion", "Petición inválida");
+      }
+      for (const campo of campos) {
+        const valor = cambios[campo] === null ? null : String(cambios[campo]);
+        licitacion![campo] = corregir(licitacion![campo], valor);
+      }
+      return json(licitacion);
+    }
+    const reintento = /^\/trabajos\/([^/]+)\/reintentar$/.exec(resto);
+    if (reintento && metodo === "POST") {
+      const rechazo = await antesDe("reintentar");
+      if (rechazo) return rechazo;
+      const documento = documentos.find((d) => d.trabajo_fallido_id === reintento[1]);
+      if (!documento) return problema(404, "trabajo-no-encontrado", "Sin trabajo");
+      Object.assign(documento, { estado: "en_cola", causa_fallo: null, trabajo_fallido_id: null });
+      return json({ trabajo_id: reintento[1], estado: "pendiente" }, 202);
+    }
+    const ruta = /^\/documentos\/([^/]+)(\/reextraer)?$/.exec(resto);
+    if (!ruta) return null;
+    const operacion: Operacion | null = ruta[2]
+      ? metodo === "POST" ? "reextraer" : null
+      : metodo === "PATCH" ? "corregirDocumento" : metodo === "PUT" ? "reemplazar" : metodo === "DELETE" ? "retirar" : null;
+    if (!operacion) return null;
+    const rechazo = await antesDe(operacion);
+    if (rechazo) return rechazo;
+    const documento = documentos.find((d) => d.id === ruta[1]);
+    if (!documento) return problema(404, "documento-no-encontrado", "Sin documento");
+    const retirado = (documento.vigencia as Json | null)?.efectivo === "retirado";
+
+    if (operacion === "retirar") return json(retirarFila(documento));
+    if (operacion === "corregirDocumento") {
+      const cambios = cuerpoDe(init) as Json;
+      const campos = Object.keys(cambios);
+      const admitidos = ["rol", "version", "categorias", "vigencia"];
+      if (campos.length === 0 || campos.some((c) => !admitidos.includes(c)) || cambios.vigencia === "retirado") {
+        return problema(422, "validacion", "Petición inválida");
+      }
+      for (const campo of campos) documento[campo] = corregir(documento[campo], cambios[campo]);
+      // Fijar el rol de un documento sin clasificar encola su extracción (clasificar-documentos).
+      if (documento.estado === "sin_clasificar" && cambios.rol) {
+        Object.assign(documento, { estado: "en_cola", causa_fallo: null, trabajo_fallido_id: null });
+      }
+      return json(documento);
+    }
+    if (retirado) return problema(409, "documento-retirado", "El documento está retirado");
+    if (operacion === "reemplazar") {
+      const formulario = cuerpoDe(init);
+      const archivo = formulario instanceof FormData ? formulario.get("archivo") : null;
+      if (!(archivo instanceof File)) return problema(422, "validacion", "Falta `archivo`");
+      const nuevo: Json = {
+        ...nuevoDocumento(archivo.name),
+        rol: copia(documento.rol),
+        version: copia(documento.version),
+        categorias: copia(documento.categorias),
+        reemplaza_a: documento.id,
+      };
+      retirarFila(documento).reemplazado_por = nuevo.id;
+      documentos = [...documentos, nuevo];
+      return json(nuevo, 201);
+    }
+    if (documento.tipo_contenido === "zip") return problema(409, "documento-no-reextraible", "Es un ZIP");
+    if (documento.estado === "en_cola" || documento.estado === "en_procesamiento") {
+      return problema(409, "documento-en-proceso", "El documento está en proceso");
+    }
+    Object.assign(documento, { estado: "en_cola", revision: Number(documento.revision) + 1 });
+    return json(documento, 202);
+  }
+
+  function nuevoDocumento(nombre: string): Json {
+    creados += 1;
+    return { ...copia(documentoFijo), id: `77777777-7777-4777-8777-${String(creados).padStart(12, "0")}`, nombre };
+  }
 
   if (opciones.licitacion === "procesada" || opciones.licitacion === "larga") {
     const larga = opciones.licitacion === "larga";
@@ -153,10 +277,18 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
       const archivos = formulario instanceof FormData ? formulario.getAll("archivos") : [];
       if (archivos.length === 0) return problema(422, "sin-archivos", "Falta `archivos`");
       const nombre = (archivos[0] as File).name;
-      const documento = { ...copia(documentoFijo), nombre };
-      documentos = [documento];
-      avanceIndice = 0;
+      const documento = sembrada ? nuevoDocumento(nombre) : { ...copia(documentoFijo), nombre };
+      documentos = sembrada ? [...documentos, documento] : [documento];
+      if (!sembrada) avanceIndice = 0;
       return json({ guardados: [documento], rechazados: [] }, 201);
+    }
+    if (sembrada) {
+      const respuesta = await operar(metodo, resto, init);
+      if (respuesta) return respuesta;
+    }
+    if (sembrada && resto === "/avance" && metodo === "GET") {
+      const estados = documentos.map((d) => ({ documento_id: d.id, estado: d.estado, causa: d.causa_fallo }));
+      return json({ ...avanceActual(), documentos: estados });
     }
     if (resto === "/avance" && metodo === "GET") {
       const avance = avanceActual();
@@ -225,6 +357,7 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
       if (documentos.some((d) => d.estado === "en_cola" || d.estado === "en_procesamiento")) {
         condiciones.push("documentos_en_proceso");
       }
+      if (documentos.some((d) => d.estado === "sin_clasificar")) condiciones.push("documentos_sin_clasificar");
       if (requisitos.some((r) => r.estado_revision === "pendiente_revision")) condiciones.push("requisitos_pendientes");
       if (condiciones.length > 0) {
         return problema(409, "publicacion-no-permitida", "Falta algo para publicar", {
@@ -261,6 +394,25 @@ export function crearApiFalsa(opciones: OpcionesApi = {}) {
       const requisito = requisitos.find((r) => r.id === requisitoId);
       if (!requisito) throw new Error(`sin requisito ${requisitoId}`);
       Object.assign(requisito, { estado_revision: "confirmado", decidido_en: "2026-12-17T16:00:00Z" });
+    },
+    /** La operación responde este error (`application/problem+json`) en vez de aplicarse. */
+    fallar(operacion: Operacion, status: number, codigo: string, detalle: string, extra: Json = {}) {
+      fallos.set(operacion, () => problema(status, codigo, detalle, extra));
+    },
+    /** La operación queda en vuelo hasta que la prueba llama a la función devuelta. */
+    retener(operacion: Operacion): () => void {
+      let soltar = () => {};
+      retenidas.set(operacion, new Promise<void>((resolver) => (soltar = resolver)));
+      return () => soltar();
+    },
+    /** Cambia datos del servidor antes de abrir la pantalla: un documento (por `id`) o la licitación. */
+    cambiarDocumento(documentoId: string, cambios: Json) {
+      const documento = documentos.find((d) => d.id === documentoId);
+      if (!documento) throw new Error(`sin documento ${documentoId}`);
+      Object.assign(documento, cambios);
+    },
+    cambiarLicitacion(cambios: Json) {
+      Object.assign(licitacion!, cambios);
     },
     /** Llamadas a un método y ruta. */
     a(metodo: string, ruta: string): Llamada[] {

@@ -72,7 +72,8 @@ it("[interfaz-administracion:crear-y-adjuntar] crea el borrador desde el código
   // Al terminar, la interfaz vuelve a leer los documentos y las propuestas sin recargar la página.
   const propuestas = await screen.findByRole("table", { name: "Propuestas de requisitos" });
   await waitFor(() => expect(filasDeDatos(propuestas)).toHaveLength(3));
-  await waitFor(() => expect(filaDe(documentos, "SINT-pliego.pdf").textContent).toContain("3"));
+  // La tabla ya no tiene columna «Páginas» (detalle-licitacion): la relectura se comprueba en la llamada.
+  await waitFor(() => expect(api.a("GET", `${RUTA}/documentos`).length).toBeGreaterThan(1));
 
   const sondeos = api.a("GET", `${RUTA}/avance`).length;
   await vi.advanceTimersByTimeAsync(10_000);
