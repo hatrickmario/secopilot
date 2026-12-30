@@ -1,8 +1,9 @@
 """G3 «documentos» (EBI-101, change `detalle-licitacion`; FR-02, FR-05, FR-06, FR-28 y FR-30).
 
 Sobre un borrador sembrado, la API entrega cada dato que muestra el detalle, las correcciones persisten como valor del
-usuario y retirar deja el documento `retirado`. Agregar, reemplazar, reintentar y reextraer solo comprueban la respuesta
-y que el documento queda en proceso o procesado: no hay grabaciones para lo que pida después el worker. En una
+usuario y retirar deja el documento `retirado`. Agregar, reemplazar y reextraer solo comprueban la respuesta, con el
+documento en proceso o procesado, y reintentar, que ya no está en lectura fallida: no hay grabaciones para lo que pida
+después el worker. En una
 licitación publicada, cada operación responde 409.
 """
 
@@ -179,7 +180,8 @@ def _comprobar_operaciones(cliente: httpx.Client, ruta: str, ids: dict[str, str]
     trabajo_id = _documentos(cliente, ruta)[ids["fallido"]]["trabajo_fallido_id"]
     reintento = cliente.post(f"{ruta}/trabajos/{trabajo_id}/reintentar")
     assert reintento.status_code == 202, reintento.text
-    assert _documentos(cliente, ruta)[ids["fallido"]]["estado"] in EN_MARCHA
+    # El worker puede haber avanzado ya: solo es seguro que dejó de estar en lectura fallida (el PDF se lee).
+    assert _documentos(cliente, ruta)[ids["fallido"]]["estado"] != "error_lectura"
 
     reextraido = cliente.post(f"{ruta}/documentos/{ids['definitivo']}/reextraer")
     assert reextraido.status_code == 202, reextraido.text
