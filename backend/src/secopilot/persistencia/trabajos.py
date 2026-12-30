@@ -432,7 +432,20 @@ class AlmacenTrabajosSql:
                 TrabajoFila.token_reclamo == token_reclamo,
                 TrabajoFila.estado == EstadoTrabajo.en_curso.value,
             )
-            if isinstance(pendiente, EtapaOmitida):
+            if type(pendiente) is EtapaOmitida and not self._documento_retirado(sesion, pendiente):
+                # Se omitió por retirado y un ZIP nuevo lo recuperó mientras tanto: se ejecuta otra vez.
+                actualizado = sesion.execute(
+                    update(TrabajoFila)
+                    .where(*suyo)
+                    .values(
+                        estado=EstadoTrabajo.pendiente.value,
+                        intentos=0,
+                        token_reclamo=None,
+                        latido=None,
+                        actualizado_en=ahora,
+                    )
+                )
+            elif isinstance(pendiente, EtapaOmitida):
                 # Sin fila, se puede volver a encolar con la misma huella si el documento recupera la vigencia.
                 actualizado = sesion.execute(delete(TrabajoFila).where(*suyo))
             else:

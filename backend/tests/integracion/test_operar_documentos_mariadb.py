@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from alembic import command
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
 from secopilot.dominio.documentos import Documento
-from secopilot.dominio.requisitos import huella_requisito
-from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa
+from secopilot.dominio.requisitos import EtapaOmitida, huella_requisito
+from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, TipoPropietario
 from secopilot.ia.modelo import ClienteSimulado, ClienteValidado
 from secopilot.persistencia.base import crear_fabrica, crear_motor
 from secopilot.persistencia.ocr import OcrRepositorio
@@ -25,7 +25,7 @@ from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, reemplazar_documento, retirar_documento
 from secopilot.servicios.requisitos import listar_requisitos
 from secopilot.servicios.trabajos import reintentar_trabajo
-from secopilot.trabajos.cola import reconciliar_documentos_sin_trabajo
+from secopilot.trabajos.cola import cerrar, reconciliar_documentos_sin_trabajo
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pdf_cifrado, pliego_sint
 from tests.fabricas.zip import zip_sint
@@ -161,6 +161,38 @@ def test_reemplazar_un_zip_pasa_la_fila_del_archivo_igual_al_nuevo(fabrica_cola:
     despues = {x.requisito.documento_id: x.requisito for x in _requisitos(contenedor, licitacion_id)}
     assert despues[recuperado.id].id == propuestas[recuperado.id].id
     assert contenedor.documentos.obtener(v2.id, licitacion_id=licitacion_id, owner_id=ADMIN) is not None
+
+
+def test_un_zip_recupera_el_archivo_suelto_que_reemplaza(fabrica_cola: sessionmaker[Session]) -> None:
+    contenido = pliego_sint(1, LINEA)
+    contenedor, licitacion_id, suelto = _montaje(fabrica_cola, contenido, REQUISITOS)
+    drenar(contenedor)
+
+    archivo = ArchivoSubido("SINT.zip", io.BytesIO(zip_sint({"SINT-a.pdf": contenido})))
+    zip_adjunto = reemplazar_documento(contenedor, licitacion_id, suelto, archivo, owner_id=ADMIN).documento
+    drenar(contenedor)
+
+    recuperado = contenedor.documentos.obtener(suelto, licitacion_id=licitacion_id, owner_id=ADMIN)
+    assert recuperado is not None
+    assert (recuperado.origen_zip_id, recuperado.retirado_en, recuperado.reemplazado_por) == (
+        zip_adjunto.id,
+        None,
+        None,
+    )
+
+
+def test_una_etapa_omitida_de_un_documento_sin_retirar_queda_pendiente(fabrica_cola: sessionmaker[Session]) -> None:
+    contenedor, licitacion_id, documento_id = _montaje(fabrica_cola, pliego_sint(1, LINEA))
+    trabajo = contenedor.trabajos.reclamar({Etapa.lectura})
+    assert trabajo is not None
+    assert trabajo.token_reclamo is not None
+    omitida = EtapaOmitida(TipoPropietario.administracion, ADMIN, licitacion_id, documento_id)
+
+    cerrar(contenedor, trabajo, EstadoTrabajo.hecho, resultado=omitida)
+
+    (quedado,) = contenedor.trabajos.listar_ambito_global(Ambito.licitacion, licitacion_id)
+    assert (quedado.id, quedado.estado, quedado.intentos) == (trabajo.id, EstadoTrabajo.pendiente, 0)
+    assert (quedado.token_reclamo, quedado.latido) == (None, None)
 
 
 def test_si_no_se_puede_encolar_el_reemplazo_se_deshace(

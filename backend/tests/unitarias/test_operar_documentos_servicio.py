@@ -1,11 +1,13 @@
 """Retirar, reemplazar, reintentar y reconciliar (EBI-84): lo que la aceptación no mira."""
 
 import io
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
 from secopilot.dominio.documentos import (
@@ -15,16 +17,21 @@ from secopilot.dominio.documentos import (
     RolDocumento,
     TipoContenido,
     VersionDocumento,
+    Vigencia,
 )
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion, LicitacionPublicada
 from secopilot.dominio.publicacion import CondicionPublicacion
-from secopilot.dominio.requisitos import huella_requisito
+from secopilot.dominio.requisitos import EtapaOmitida, huella_requisito
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
+from secopilot.dominio.zip import hijos_recuperables
+from secopilot.persistencia.documentos import DocumentoRepositorio
+from secopilot.persistencia.trabajos import AlmacenTrabajosSql
 from secopilot.servicios import documentos as servicio_documentos
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import (
     ArchivoSubido,
     adjuntar,
+    corregir_documento,
     listar_documentos,
     reemplazar_documento,
     retirar_documento,
@@ -36,6 +43,7 @@ from secopilot.trabajos import cola
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pliego_sint
 from tests.fabricas.zip import zip_sint
+from tests.unitarias.test_persistencia_trabajos import _FabricaQueFalla, _interbloqueo
 
 ADMIN = OWNER_ADMINISTRACION
 
@@ -442,3 +450,211 @@ def test_un_fallo_despues_de_confirmar_no_sale_como_error(operacion: str, monkey
         _reemplazar(montaje, documento, "SINT2.pdf", _pdf("SINT dos"))
 
     assert montaje.vigencia_retirada(documento)
+
+
+@pytest.mark.parametrize("intermedio", [{"a": "a"}, {"z": "z"}])
+def test_un_zip_recupera_lo_retirado_por_cualquier_reemplazo_de_su_cadena(intermedio: dict[str, str]) -> None:
+    montaje = _Montaje()
+    v1 = montaje.adjuntar("SINT-v1.zip", _zip(a="a", b="b"))
+    drenar(montaje.contenedor)
+    b = _hijo_de(montaje, v1, "SINT-b.pdf")
+    v2 = _reemplazar(montaje, v1, "SINT-v2.zip", _zip(**intermedio))
+    drenar(montaje.contenedor)
+
+    v3 = _reemplazar(montaje, v2, "SINT-v3.zip", _zip(a="a", b="b", c="c"))
+    drenar(montaje.contenedor)
+
+    recuperado = _hijo_de(montaje, v3, "SINT-b.pdf")
+    assert (recuperado.id, recuperado.retirado_en) == (b.id, None)
+    assert not montaje.estado(v3).rechazados
+
+
+@pytest.mark.parametrize("saltos", [1, 2])
+def test_un_zip_recupera_el_archivo_suelto_que_reemplaza(saltos: int) -> None:
+    montaje = _Montaje()
+    suelto = montaje.adjuntar("SINT-a.pdf", _pdf("SINT a"))
+    drenar(montaje.contenedor)
+    anterior = suelto
+    if saltos == 2:
+        anterior = _reemplazar(montaje, suelto, "SINT-otro.pdf", _pdf("SINT otro"))
+        drenar(montaje.contenedor)
+
+    zip_id = _reemplazar(montaje, anterior, "SINT.zip", _zip(a="a"))
+    drenar(montaje.contenedor)
+
+    recuperado = _hijo_de(montaje, zip_id, "SINT-a.pdf")
+    assert (recuperado.id, recuperado.retirado_en, recuperado.reemplazado_por) == (suelto, None, None)
+    assert not montaje.estado(zip_id).rechazados
+    zip_adjunto = montaje.estado(zip_id).documento
+    assert isinstance(zip_adjunto, Documento)
+    assert zip_adjunto.reemplaza_a == anterior
+
+    # reemplazado el ZIP, el archivo recuperado y retirado a mano no vuelve
+    montaje.retirar(suelto)
+    v2 = _reemplazar(montaje, zip_id, "SINT2.zip", _zip(a="a", z="z"))
+    drenar(montaje.contenedor)
+    assert [x.causa.value for x in montaje.estado(v2).rechazados] == ["duplicado"]
+
+
+def test_la_cadena_de_reemplazos_con_un_ciclo_no_se_recorre_sin_fin() -> None:
+    uno, dos = uuid4(), uuid4()
+
+    def zip_de(documento_id: UUID, anterior: UUID) -> Documento:
+        return Documento(
+            documento_id,
+            uuid4(),
+            "SINT.zip",
+            "0" * 64,
+            1,
+            datetime(2026, 12, 30, tzinfo=UTC),
+            tipo_contenido=TipoContenido.zip,
+            reemplaza_a=anterior,
+        )
+
+    a, b = zip_de(uno, dos), zip_de(dos, uno)
+
+    assert hijos_recuperables(a, [a, b]) == {}
+
+
+def _reemplazo_de_proyecto(*etapas: str) -> tuple[_Montaje, UUID]:
+    """Un proyecto ya clasificado, con su definitivo, reemplazado; el nuevo nace `sustituido` y sin procesar."""
+    montaje = _Montaje(*(etapas or ("lectura", "clasificacion")))
+    proyecto = montaje.adjuntar("SINT-p.pdf", _pdf("SINT p"))
+    definitivo = montaje.adjuntar("SINT-d.pdf", _pdf("SINT d"))
+    drenar(montaje.contenedor, etapas={"lectura"})
+    almacen: Any = montaje.contenedor.trabajos
+    for documento, version in ((proyecto, VersionDocumento.proyecto), (definitivo, VersionDocumento.definitivo)):
+        montaje.contenedor.documentos.escribir_clasificacion(  # type: ignore[attr-defined]
+            ResultadoClasificacion(
+                TipoPropietario.administracion, ADMIN, montaje.id, documento, RolDocumento.pliego, version, ()
+            )
+        )
+    while trabajo := almacen.reclamar({Etapa.clasificacion}):
+        almacen.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho)
+    return montaje, _reemplazar(montaje, proyecto, "SINT-p2.pdf", _pdf("SINT p2"))
+
+
+def _condiciones(montaje: _Montaje) -> list[CondicionPublicacion]:
+    with pytest.raises(PublicacionNoPermitida) as error:
+        montaje.publicar()
+    return error.value.condiciones
+
+
+@pytest.mark.parametrize("momento", ["sin_leer", "leido", "clasificando", "sin_trabajo"])
+def test_un_reemplazo_sin_terminar_de_clasificar_sigue_en_proceso(momento: str) -> None:
+    montaje, nuevo = _reemplazo_de_proyecto()
+    if momento != "sin_leer":
+        drenar(montaje.contenedor, etapas={"lectura"})
+    if momento == "clasificando":
+        assert montaje.contenedor.trabajos.reclamar({Etapa.clasificacion}) is not None
+    if momento == "sin_trabajo":
+        _quitar_trabajos(montaje, nuevo)
+
+    assert _condiciones(montaje) == [CondicionPublicacion.documentos_en_proceso]
+
+
+@pytest.mark.parametrize("salida", ["retirar", "rol", "vigencia"])
+def test_retirar_o_corregir_el_reemplazo_sin_clasificar_permite_publicar(salida: str) -> None:
+    # con la corrección del rol, el fallo de la clasificación deja de contar cuando se pide su extracción
+    montaje, nuevo = _reemplazo_de_proyecto(*(("lectura", "clasificacion", "extraccion") if salida == "rol" else ()))
+    drenar(montaje.contenedor, etapas={"lectura"})
+    montaje.fallar(Etapa.clasificacion)
+    assert CondicionPublicacion.documentos_sin_clasificar in _condiciones(montaje)
+
+    if salida == "retirar":
+        montaje.retirar(nuevo)
+    elif salida == "vigencia":
+        corregir_documento(montaje.contenedor, montaje.id, nuevo, {"vigencia": Vigencia.sustituido}, owner_id=ADMIN)
+    else:
+        corregir_documento(montaje.contenedor, montaje.id, nuevo, {"rol": RolDocumento.otro}, owner_id=ADMIN)
+        drenar(montaje.contenedor, etapas={"extraccion"})  # sin modelo: fallan, y eso no impide publicar
+
+    montaje.publicar()
+
+
+def test_un_reemplazo_cuya_lectura_fallo_no_impide_publicar_como_cualquier_documento() -> None:
+    montaje, _ = _reemplazo_de_proyecto()
+    montaje.fallar(Etapa.lectura)
+
+    montaje.publicar()
+
+
+def test_sin_la_clasificacion_activa_un_reemplazo_no_impide_publicar() -> None:
+    montaje = _Montaje()
+    documento = montaje.adjuntar("SINT.pdf", _pdf("SINT p"))
+    drenar(montaje.contenedor)
+    montaje.contenedor.documentos.escribir_clasificacion(  # type: ignore[attr-defined]
+        ResultadoClasificacion(
+            TipoPropietario.administracion,
+            ADMIN,
+            montaje.id,
+            documento,
+            RolDocumento.pliego,
+            VersionDocumento.definitivo,
+            (),
+        )
+    )
+    _reemplazar(montaje, documento, "SINT2.pdf", _pdf("SINT dos"))
+    drenar(montaje.contenedor)
+
+    montaje.publicar()
+
+
+@pytest.mark.parametrize("recuperado", [True, False])
+def test_una_etapa_omitida_de_un_documento_recuperado_queda_pendiente(recuperado: bool) -> None:
+    montaje = _Montaje()
+    documento = montaje.adjuntar("SINT.pdf", _pdf())
+    trabajo = montaje.contenedor.trabajos.reclamar({Etapa.lectura})
+    assert trabajo is not None
+    assert trabajo.token_reclamo is not None
+    if not recuperado:
+        montaje.retirar(documento)
+    omitida = EtapaOmitida(TipoPropietario.administracion, ADMIN, montaje.id, documento)
+
+    cola.cerrar(montaje.contenedor, trabajo, EstadoTrabajo.hecho, resultado=omitida)
+
+    quedan = [(t.id, t.estado, t.intentos, t.token_reclamo) for t in montaje.trabajos()]
+    assert quedan == ([(trabajo.id, EstadoTrabajo.pendiente, 0, None)] if recuperado else [])
+
+
+@pytest.mark.parametrize("operacion", ["retirar", "reemplazar", "reabrir"])
+@pytest.mark.parametrize("fallos", [2, 99])
+def test_las_escrituras_repiten_la_transaccion_ante_un_interbloqueo(operacion: str, fallos: int) -> None:
+    class _Llego(Exception):
+        pass
+
+    class _Sesion:
+        def execute(self, consulta: Any) -> Any:
+            raise _Llego
+
+    fabrica: Any = _FabricaQueFalla(_Sesion(), fallos=fallos, error=_interbloqueo())
+    documentos = DocumentoRepositorio(fabrica, esperar=lambda _: None)
+    almacen = AlmacenTrabajosSql(fabrica, lambda: datetime(2026, 12, 30, tzinfo=UTC), esperar=lambda _: None)
+    ahora = datetime(2026, 12, 30, tzinfo=UTC)
+    nuevo = Documento(uuid4(), uuid4(), "SINT.pdf", "0" * 64, 1, ahora, reemplaza_a=uuid4())
+    llamadas: dict[str, Callable[[], object]] = {
+        "retirar": lambda: documentos.retirar(uuid4(), licitacion_id=uuid4(), owner_id=ADMIN, retirado_en=ahora),
+        "reemplazar": lambda: documentos.reemplazar(nuevo, owner_id=ADMIN, retirado_en=ahora),
+        "reabrir": lambda: almacen.reabrir(uuid4(), ambito_id=uuid4(), documento_id=uuid4(), owner_id=ADMIN),
+    }
+
+    with pytest.raises(_Llego if fallos == 2 else OperationalError):
+        llamadas[operacion]()
+
+    assert fabrica.transacciones == 3
+
+
+def test_si_no_se_puede_borrar_la_fila_de_una_subida_el_original_se_queda(monkeypatch: pytest.MonkeyPatch) -> None:
+    montaje = _Montaje()
+
+    def fallar(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("SINT")
+
+    monkeypatch.setattr(montaje.contenedor.trabajos, "encolar", fallar)
+    monkeypatch.setattr(montaje.contenedor.documentos, "eliminar", fallar)
+
+    with pytest.raises(RuntimeError):
+        montaje.adjuntar("SINT.pdf", _pdf())
+
+    assert len(montaje.contenedor.documentos.listar(montaje.id, owner_id=ADMIN)) == 1
+    assert len(montaje.contenedor.objetos.claves()) == 1  # type: ignore[attr-defined]

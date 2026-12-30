@@ -565,6 +565,17 @@ class AlmacenTrabajosMemoria:
             omitidos = self._escribir_expansion(resultado)
             siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
         if isinstance(resultado, EtapaOmitida) and estado is EstadoTrabajo.hecho:
+            if type(resultado) is EtapaOmitida and not self._sigue_retirado(resultado.documento_id):
+                # Como en SQL: un ZIP nuevo lo recuperó mientras tanto y la etapa se ejecuta otra vez.
+                self._trabajos[trabajo.id] = replace(
+                    trabajo,
+                    estado=EstadoTrabajo.pendiente,
+                    intentos=0,
+                    token_reclamo=None,
+                    latido=None,
+                    actualizado_en=self._ahora(),
+                )
+                return
             del self._trabajos[trabajo.id]
             del self._por_huella[trabajo.huella_trabajo]
             return
@@ -598,6 +609,9 @@ class AlmacenTrabajosMemoria:
                     self.documentos.escribir_codigos_aviso(resultado)
         if estado is EstadoTrabajo.fallido:
             self._al_fallar(trabajo, causa)
+
+    def _sigue_retirado(self, documento_id: UUID) -> bool:
+        return self.documentos is not None and self.documentos.retirado(documento_id)
 
     def _con_rol_del_usuario(self, documento_id: UUID) -> bool:
         return self.documentos is not None and self.documentos.con_rol_del_usuario(documento_id)
@@ -942,6 +956,7 @@ class DocumentoRepositorioMemoria:
                         nombre=nuevos[x.id].nombre,
                         ruta_interna=nuevos[x.id].ruta_interna,
                         retirado_en=None,
+                        reemplazado_por=None,
                     )
                     if dueno == owner_id and x.id in nuevos
                     else x,

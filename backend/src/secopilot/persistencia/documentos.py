@@ -279,6 +279,7 @@ def escribir_expansion(sesion: Session, resultado: ResultadoExpansion) -> set[UU
                 nombre=recuperado.nombre,
                 ruta_interna=recuperado.ruta_interna,
                 retirado_en=None,
+                reemplazado_por=None,
             )
         )
     repetidos: dict[UUID, UUID | None] = {}  # id del hijo que no se creó -> id del que ya estaba

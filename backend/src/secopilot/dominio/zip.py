@@ -12,7 +12,7 @@ from uuid import UUID
 
 from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.documentos import Documento, DocumentoEmpresa, RechazadoZip
+from secopilot.dominio.documentos import Documento, DocumentoEmpresa, RechazadoZip, TipoContenido
 from secopilot.dominio.trabajos import TipoPropietario
 
 CAUSA_ZIP_ILEGIBLE = "lectura:zip_ilegible"
@@ -94,17 +94,24 @@ class ResultadoExpansion:
 
 
 def hijos_recuperables(zip_nuevo: Documento, documentos: Collection[Documento]) -> dict[str, Documento]:
-    """Por huella, los hijos que `zip_nuevo` puede recuperar de los ZIP que reemplaza.
+    """Por huella, lo que `zip_nuevo` puede recuperar de su cadena de reemplazos.
 
-    Son los que retiró el reemplazo de su ZIP (mismo `retirado_en` que él): uno retirado a mano antes no vuelve. Se
-    miran los del ZIP reemplazado y, si nunca llegó a tener hijos (se reemplazó sin expandirse), los del anterior.
+    De cada ZIP de la cadena, los hijos que retiró su reemplazo (mismo `retirado_en` que él); de cada archivo suelto de
+    la cadena, él mismo si sigue reemplazado por el siguiente. Lo retirado a mano no vuelve.
     """
     por_id = {d.id: d for d in documentos}
-    anterior_id = zip_nuevo.reemplaza_a
-    while anterior_id is not None:
-        anterior = por_id[anterior_id]
-        hijos = [d for d in documentos if d.origen_zip_id == anterior.id]
-        if hijos:
-            return {d.huella_sha256: d for d in hijos if d.retirado_en == anterior.retirado_en}
-        anterior_id = anterior.reemplaza_a
-    return {}
+    recuperables: dict[str, Documento] = {}
+    vistos = {zip_nuevo.id}
+    siguiente = zip_nuevo
+    while siguiente.reemplaza_a is not None and siguiente.reemplaza_a not in vistos:
+        anterior = por_id[siguiente.reemplaza_a]
+        vistos.add(anterior.id)
+        if anterior.tipo_contenido is TipoContenido.zip:
+            propios = [
+                d for d in documentos if d.origen_zip_id == anterior.id and d.retirado_en == anterior.retirado_en
+            ]
+        else:
+            propios = [anterior] if anterior.reemplazado_por == siguiente.id else []
+        recuperables.update({d.huella_sha256: d for d in propios if d.retirado_en is not None})
+        siguiente = anterior
+    return recuperables

@@ -345,6 +345,7 @@ def expandir_documento(
                             nombre=nombre_con_ruta(f"{zip_adjunto.nombre}/{archivo.ruta_interna}"),
                             ruta_interna=archivo.ruta_interna,
                             retirado_en=None,
+                            reemplazado_por=None,  # vuelve a estar: es un hijo de este ZIP
                         )
                     )
                     continue
