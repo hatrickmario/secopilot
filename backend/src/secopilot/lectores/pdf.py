@@ -442,6 +442,12 @@ def _es_recuadro(rejilla: _Rejilla) -> bool:
     return max(con_texto, default=0) == 1
 
 
+def _envuelve(rejilla: _Rejilla, rejillas: list[_Rejilla]) -> bool:
+    """Si es un marco: dentro de él hay otra tabla."""
+    marco = _union(rejilla.filas)
+    return any(otra is not rejilla and _dentro_caja(_union(otra.filas), [marco]) for otra in rejillas)
+
+
 def _bloques_de_tablas(rejillas: list[_Rejilla], principal: _Vista, previo: tuple[str, ...] | None) -> _Tablas:
     resultado: list[Encontrado] = []
     sin_estructura, final, numero = False, None, 0
@@ -450,10 +456,13 @@ def _bloques_de_tablas(rejillas: list[_Rejilla], principal: _Vista, previo: tupl
         tabla = normalizar_tabla(rejilla.celdas, encabezado_previo=previo)
         # La que hereda un encabezado sigue siendo tabla: puede ser el final de la de la página anterior.
         hereda = tabla is not None and bool(tabla.encabezados) and not tabla.lineas_encabezado
-        if _es_recuadro(rejilla) and not hereda:
-            recuadros.add(posicion)
-            previo, final = None, None  # corta la continuación entre las tablas que separa
-            continue
+        if _es_recuadro(rejilla):
+            marco = _envuelve(rejilla, rejillas)
+            if marco or not hereda:
+                recuadros.add(posicion)
+                if not marco:  # corta la continuación entre las tablas que separa; un marco no las separa
+                    previo, final = None, None
+                continue
         if tabla is None:
             numero, sin_estructura, previo, final = numero + 1, True, None, None
             for celdas, caja in zip(rejilla.celdas, rejilla.filas, strict=True):
@@ -501,7 +510,7 @@ def _encontrados(
     """Las líneas y filas de tabla que forman `caracteres`, que no incluyen los que van en diagonal."""
     giros = [giro for giro, _ in Counter(_giro(c) for c in caracteres if _imprimible(c)).most_common()]
     vistas = [_Vista([_girar_caracter(c, giro) for c in caracteres if _giro(c) == giro], giro) for giro in giros]
-    halladas = buscar_tablas(pagina, AJUSTES_TABLA)
+    halladas = buscar_tablas(pagina, caracteres, AJUSTES_TABLA)
     giro_tabla = _giro_de_tabla(caracteres, halladas)
     principal = next((v for v in vistas if v.giro == giro_tabla), _Vista([], giro_tabla))
 
@@ -552,11 +561,8 @@ def _leer_pagina(pagina: Any, previo: tuple[str, ...] | None) -> Unidad:
 def paginas_con_tabla_girada(contenido: bytes) -> list[int]:
     """Las páginas (desde 1) que cumplen la señal de tabla girada sin `/Rotate`, para la comprobación local."""
     with pdfplumber.open(BytesIO(contenido)) as pdf:
-        return [
-            int(p.page_number)
-            for p in pdf.pages
-            if _giro_de_tabla(_separar_diagonales(p)[0], buscar_tablas(p, AJUSTES_TABLA))
-        ]
+        rectos = [(p, _separar_diagonales(p)[0]) for p in pdf.pages]
+        return [int(p.page_number) for p, cs in rectos if _giro_de_tabla(cs, buscar_tablas(p, cs, AJUSTES_TABLA))]
 
 
 def leer_pdf(contenido: bytes) -> Lectura:

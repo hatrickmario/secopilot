@@ -4,10 +4,14 @@ from collections.abc import Callable
 from io import BytesIO
 
 import pytest
+from pdfminer.pdftypes import PDFStream
+from pdfminer.psparser import LIT
+from reportlab.lib.colors import CMYKColorSep
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 
+from secopilot.lectores.bordes import declara_tinta_unica
 from secopilot.lectores.comun import BloqueLeido
 from secopilot.lectores.pdf import leer_pdf, paginas_con_tabla_girada
 
@@ -48,7 +52,11 @@ def _rejilla(lienzo: Canvas, arriba: float, filas: list[list[str]], ancho: float
             lienzo.drawString(78 + ancho * j, arriba - 24 * i - 16, texto)
 
 
-PARRAFO = ["SINT primer renglon", "SINT segundo renglon", "SINT tercer renglon"]
+PARRAFO = [  # cruzan x = 306, donde se juntan los dos rellenos de cada renglon
+    "SINT primer renglon del parrafo que ocupa todo el ancho de la pagina y sigue hasta el final",
+    "SINT segundo renglon del parrafo que ocupa todo el ancho de la pagina y sigue hasta el fin",
+    "SINT tercer renglon del parrafo que ocupa todo el ancho de la pagina y sigue hasta el fin",
+]
 
 
 def _parrafo(lienzo: Canvas, fondo: Callable[[Canvas], None], ancho: float = 468, trazo: int = 0) -> None:
@@ -106,9 +114,8 @@ def test_unas_lineas_blancas_sobre_el_papel_no_forman_una_tabla() -> None:
     assert _bloques(dibujar) == [("texto", "SINT uno SINT dos"), ("texto", "SINT tres SINT cuatro")]
 
 
-@pytest.mark.parametrize(("alto", "partida"), [(1.9, True), (2.1, False)])
-def test_un_relleno_es_ancho_desde_2_puntos(alto: float, partida: bool) -> None:
-    """Dentro de una tabla dibujada, un relleno de color fino es un borde y parte la fila; uno ancho, no."""
+def _partida_por(alto: float, gris: float) -> list[str]:
+    """Las filas de una tabla dibujada con un relleno de ese alto entre los dos renglones de una celda."""
 
     def dibujar(lienzo: Canvas) -> None:
         for y in (700, 676, 632):
@@ -120,15 +127,34 @@ def test_un_relleno_es_ancho_desde_2_puntos(alto: float, partida: bool) -> None:
         lienzo.drawString(78, 660, "SINT uno")
         lienzo.drawString(228, 660, "SINT primero")
         lienzo.drawString(228, 638, "SINT segundo")
-        _rect(lienzo, 72, 652, 300, alto, 0.4)
+        _rect(lienzo, 72, 650, 300, alto, gris)
 
-    filas = [texto for tipo, texto in _bloques(dibujar) if tipo == "fila_tabla"]
+    return [texto for tipo, texto in _bloques(dibujar) if tipo == "fila_tabla"]
 
-    enteras = ["SINT uno | SINT primero SINT segundo"]
-    assert filas == [
-        "SINT Item | SINT Detalle",
-        *(["SINT uno | SINT primero", " | SINT segundo"] if partida else enteras),
-    ]
+
+@pytest.mark.parametrize(("alto", "partida"), [(2.25, True), (4.9, True), (5.1, False)])
+def test_un_relleno_de_color_es_un_borde_por_debajo_de_5_puntos(alto: float, partida: bool) -> None:
+    """Los bordes de 2,25 pt de Word son rellenos."""
+    assert (" | SINT segundo" in _partida_por(alto, 0)) is partida
+
+
+@pytest.mark.parametrize("alto", [1.9, 2.1])
+def test_un_relleno_blanco_dentro_de_una_tabla_dibujada_no_la_parte(alto: float) -> None:
+    assert _partida_por(alto, 1) == ["SINT Item | SINT Detalle", "SINT uno | SINT primero SINT segundo"]
+
+
+def test_un_color_claro_sigue_siendo_un_borde() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFillColorRGB(1, 1, 0.6)
+        for y in (676, 652):
+            for x in (72, 222):
+                lienzo.rect(x, y, 150, 24, stroke=0, fill=1)
+        lienzo.setFillGray(0)
+        for y, fila in ((684, ("SINT uno", "SINT dos")), (660, ("SINT tres", "SINT cuatro"))):
+            for x, texto in zip((78, 228), fila, strict=True):
+                lienzo.drawString(x, y, texto)
+
+    assert [texto for _, texto in _bloques(dibujar)] == ["SINT uno | SINT dos", "SINT tres | SINT cuatro"]
 
 
 @pytest.mark.parametrize(("desfase", "tablas"), [(0.0, 1), (3.0, 0)])
@@ -145,6 +171,224 @@ def test_un_blanco_solo_cuenta_si_sus_lados_coinciden_con_los_de_un_color(desfas
     filas = [texto for tipo, texto in _bloques(dibujar) if tipo == "fila_tabla"]
 
     assert filas.count("SINT liquidez | 1,50") == tablas
+
+
+FILAS = [("SINT Cargo", "SINT Cantidad"), ("SINT director", "1"), ("SINT analista", "2"), ("SINT auxiliar", "3")]
+FILAS_LEIDAS = [f"{a} | {b}" for a, b in FILAS]
+
+
+def _textos_en_filas(lienzo: Canvas, filas: list[tuple[str, str]], x: float = 72) -> None:
+    lienzo.setFillGray(0)
+    for i, fila in enumerate(filas):
+        for j, texto in enumerate(fila):
+            lienzo.drawString(x + 6 + 150 * j, 700 - 24 * i - 16, texto)
+
+
+def _filas(dibujar: Dibujo) -> list[str]:
+    return [texto for tipo, texto in _bloques(dibujar) if tipo in ("encabezado", "fila_tabla")]
+
+
+def _lineas_blancas(lienzo: Canvas, x: float) -> None:
+    for i in range(5):
+        _rect(lienzo, x, 700 - 24 * i - 0.25, 300, 0.5, 1)
+    for j in range(3):
+        _rect(lienzo, x + 150 * j - 0.25, 604, 0.5, 96, 1)
+
+
+def test_una_tabla_de_fondo_solido_con_lineas_blancas_es_tabla() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        _rect(lienzo, 72, 604, 300, 96, 0.8)
+        _lineas_blancas(lienzo, 72)
+        _textos_en_filas(lienzo, FILAS)
+
+    assert _filas(dibujar) == FILAS_LEIDAS
+
+
+def test_unas_lineas_blancas_lejos_del_color_no_son_bordes() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        _rect(lienzo, 72, 300, 300, 96, 0.8)
+        _lineas_blancas(lienzo, 72)
+        _textos_en_filas(lienzo, FILAS)
+
+    assert _filas(dibujar) == []
+
+
+@pytest.mark.parametrize(("desfase", "cuenta"), [(0.8, True), (2.0, False)])
+def test_la_holgura_entre_los_lados_de_un_blanco_y_un_color_es_de_1_punto(desfase: float, cuenta: bool) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        for i in range(4):
+            for j in range(2):
+                corrido = desfase if i % 2 else 0
+                _rect(lienzo, 72 + 150 * j + corrido, 700 - 24 * (i + 1), 150, 24, 1 if i % 2 else 0.8)
+        _textos_en_filas(lienzo, FILAS)
+
+    assert (_filas(dibujar) == FILAS_LEIDAS) is cuenta
+
+
+def test_un_blanco_que_comparte_un_solo_lado_con_un_color_no_es_un_borde() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        for x in (72, 222):
+            _rect(lienzo, x, 676, 150, 24, 0.8)
+        _rect(lienzo, 72, 628, 260, 24, 1)
+        lienzo.setFillGray(0)
+        lienzo.drawString(78, 636, "SINT nota que no es de la tabla de arriba y sigue")
+        _textos_en_filas(lienzo, FILAS[:1])
+
+    assert ("texto", "SINT nota que no es de la tabla de arriba y sigue") in _bloques(dibujar)
+
+
+def test_unas_celdas_blancas_sobre_un_fondo_de_color_se_ven_y_forman_tabla() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        _rect(lienzo, 70, 602, 304, 100, 0)
+        for i in range(4):
+            for j in range(2):
+                _rect(lienzo, 72 + 150 * j, 700 - 24 * (i + 1) + 0.5, 149, 23, 1)
+        _textos_en_filas(lienzo, FILAS)
+
+    assert _filas(dibujar) == FILAS_LEIDAS
+
+
+def test_una_tabla_de_lineas_y_otra_de_celdas_de_color_debajo_y_al_lado() -> None:
+    def color(lienzo: Canvas, x: float, arriba: float) -> None:
+        for i in range(2):
+            for j in range(2):
+                _rect(lienzo, x + 100 * j, arriba - 24 * (i + 1), 100, 24, 0.8)
+        lienzo.setFillGray(0)
+        for i in range(2):
+            for j in range(2):
+                lienzo.drawString(x + 6 + 100 * j, arriba - 24 * i - 16, f"SINT c{i}{j}")
+
+    def dibujar(lienzo: Canvas) -> None:
+        _rejilla(lienzo, 700, [["SINT a", "SINT b"], ["SINT d", "SINT e"]], ancho=100)
+        color(lienzo, 72, 600)  # debajo
+        color(lienzo, 350, 700)  # al lado
+
+    assert sorted(_filas(dibujar)) == sorted(
+        ["SINT a | SINT b", "SINT d | SINT e", *["SINT c00 | SINT c01", "SINT c10 | SINT c11"] * 2]
+    )
+
+
+def _marco_con_verticales(lienzo: Canvas, fondo: Callable[[int], None]) -> None:
+    """Marco y vertical central, sin horizontales entre filas."""
+    for i in (1, 3):
+        fondo(700 - 24 * (i + 1))
+    lienzo.setFillGray(0)
+    lienzo.rect(72, 604, 300, 96)
+    lienzo.line(222, 604, 222, 700)
+    lienzo.line(72, 676, 372, 676)
+    _textos_en_filas(lienzo, FILAS)
+
+
+def test_una_tabla_cebreada_con_marco_y_sin_horizontales_conserva_sus_filas() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        _marco_con_verticales(lienzo, lambda y: _rect(lienzo, 72, y, 300, 24, 0.85))
+
+    assert _filas(dibujar) == FILAS_LEIDAS
+
+
+def test_un_fondo_a_todo_el_ancho_con_texto_en_una_sola_columna_no_parte_la_fila() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        _rect(lienzo, 72, 648, 300, 14, 0.85)
+        lienzo.setFillGray(0)
+        lienzo.rect(72, 620, 300, 80)
+        lienzo.line(222, 620, 222, 700)
+        lienzo.line(72, 676, 372, 676)
+        _textos_en_filas(lienzo, FILAS[:1])
+        for y, texto in ((664, "SINT uno"), (650, "SINT dos"), (636, "SINT tres")):
+            lienzo.drawString(228, y, texto)
+
+    assert _filas(dibujar) == ["SINT Cargo | SINT Cantidad", " | SINT uno SINT dos SINT tres"]
+
+
+def test_un_marco_de_pagina_no_anula_los_fondos_de_color_de_dentro() -> None:
+    def marco(lienzo: Canvas) -> None:
+        lienzo.rect(40, 40, 520, 740)
+        lienzo.line(40, 740, 560, 740)
+        lienzo.drawString(60, 755, "SINT entidad")
+
+    def celdas(lienzo: Canvas, filas: list[tuple[str, str]]) -> None:
+        for i in range(len(filas)):
+            for j in range(2):
+                _rect(lienzo, 72 + 150 * j, 700 - 24 * (i + 1), 150, 24, 0.75 if i == 0 else 0.85)
+        _textos_en_filas(lienzo, filas)
+
+    def primera(lienzo: Canvas) -> None:
+        marco(lienzo)
+        celdas(lienzo, FILAS[:2])
+
+    assert _bloques(primera)[0] == ("texto", "SINT entidad")
+    assert _filas(primera) == FILAS_LEIDAS[:2]
+    # Un marco que encierra la tabla no la separa de la de la página anterior.
+
+    def segunda_pagina(lienzo: Canvas) -> None:
+        marco(lienzo)
+        _rejilla(lienzo, 700, [["SINT capital", "3,00"]])
+
+    _, segunda = _paginas(lambda lienzo: _rejilla(lienzo, 700, PRIMERA), segunda_pagina)
+    assert _pares(segunda) == ["SINT Indicador: SINT capital | SINT Minimo: 3,00"]
+
+
+def test_un_recuadro_con_una_celda_combinada_es_texto() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        for y in (700, 676, 652):
+            lienzo.line(72, y, 472, y)
+        for x in (72, 472):
+            lienzo.line(x, 652, x, 700)
+        lienzo.line(272, 652, 272, 676)  # solo la segunda fila tiene dos celdas
+        lienzo.drawString(78, 684, "SINT titulo combinado que ocupa las dos columnas del recuadro")
+        lienzo.drawString(78, 660, "SINT unico dato")
+
+    assert [tipo for tipo, _ in _bloques(dibujar)] == ["texto", "texto"]
+
+
+def test_una_pagina_de_texto_girado_con_fondos_no_tiene_tabla_girada() -> None:
+    salida = BytesIO()
+    lienzo = Canvas(salida, pagesize=LETTER, invariant=1, pageCompression=0)
+    lienzo.translate(LETTER[0], 0)
+    lienzo.rotate(90)
+    _parrafo(lienzo, lambda c: c.setFillGray(1))
+    lienzo.showPage()
+    lienzo.save()
+
+    assert paginas_con_tabla_girada(salida.getvalue()) == []
+
+
+# --- Tintas planas -------------------------------------------------------------------------------------------------
+
+
+def _bordes_en_tinta_plana(lienzo: Canvas) -> None:
+    lienzo.setFillColor(CMYKColorSep(0, 0, 0, 1, spotName="Black"))
+    for y in (700, 676, 652):
+        lienzo.rect(72, y - 0.25, 300, 0.5, stroke=0, fill=1)
+    for x in (72, 222, 372):
+        lienzo.rect(x - 0.25, 652, 0.5, 48, stroke=0, fill=1)
+    _textos_en_filas(lienzo, FILAS[:2])
+
+
+def test_una_tinta_plana_al_100_no_es_blanco() -> None:
+    assert _filas(_bordes_en_tinta_plana) == FILAS_LEIDAS[:2]
+
+
+def test_tambien_cuenta_la_tinta_plana_declarada_en_un_formulario() -> None:
+    plana = [LIT("Separation"), LIT("Black"), LIT("DeviceCMYK"), None]
+    formulario = PDFStream({"Subtype": LIT("Form"), "Resources": {"ColorSpace": {"CS0": plana}}}, b"")
+
+    assert declara_tinta_unica({"XObject": {"Fm0": formulario}})
+
+
+@pytest.mark.parametrize(
+    ("espacio", "plana"),
+    [
+        ([LIT("Separation"), LIT("Black"), LIT("DeviceCMYK"), None], True),
+        ([LIT("DeviceN"), [LIT("Black")], LIT("DeviceCMYK"), None], True),
+        ([LIT("DeviceN"), [LIT("Cyan"), LIT("Black")], LIT("DeviceCMYK"), None], False),
+        ([LIT("ICCBased"), None], False),
+        (LIT("DeviceGray"), False),
+    ],
+)
+def test_reconoce_los_espacios_de_una_sola_tinta(espacio: object, plana: bool) -> None:
+    assert declara_tinta_unica({"ColorSpace": {"CS0": espacio}}) is plana
+    assert declara_tinta_unica({"XObject": {}, "Font": {}}) is False
 
 
 # --- Recuadros y herencia ------------------------------------------------------------------------------------------
@@ -258,9 +502,9 @@ def test_un_caracter_repetido_no_se_pierde(palabra: str) -> None:
     assert _bloques(lambda lienzo: lienzo.drawString(72, 700, palabra)) == [("texto", palabra)]
 
 
-@pytest.mark.parametrize(("solape", "texto"), [(1.0, "SINT AV"), (5.0, "SINT A V")])
-def test_dos_trazos_que_se_rozan_no_se_separan(solape: float, texto: str) -> None:
-    """Una cursiva o un `kerning` solapa poco: menos de un tercio del carácter más estrecho (6,67 pt)."""
+@pytest.mark.parametrize(("solape", "texto"), [(1.0, "SINT AV"), (5.0, "SINT AV")])
+def test_el_final_de_un_trazo_y_el_principio_del_siguiente_no_se_separan(solape: float, texto: str) -> None:
+    """Texto contiguo apretado (cursiva, `kerning`): aunque se rocen mucho, no está uno encima del otro."""
 
     def dibujar(lienzo: Canvas) -> None:
         lienzo.drawString(72, 700, "SINT A")
@@ -268,6 +512,104 @@ def test_dos_trazos_que_se_rozan_no_se_separan(solape: float, texto: str) -> Non
         lienzo.drawString(72 + stringWidth("SINT A", "Helvetica", 10) - solape, 700, "V")
 
     assert _bloques(dibujar) == [("texto", texto)]
+
+
+@pytest.mark.parametrize(("fraccion", "separado"), [(0.25, False), (0.4, True)])
+def test_un_caracter_encima_de_otro_cuenta_desde_un_tercio(fraccion: float, separado: bool) -> None:
+    ancho = stringWidth("1", "Helvetica", 10)
+
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.drawString(72, 700, "SINT a    fin")
+        lienzo.setFont("Helvetica-Bold", 10)
+        lienzo.drawString(72 + stringWidth("SINT a", "Helvetica", 10) - fraccion * ancho, 700, "1")
+
+    ((_, texto),) = _bloques(dibujar)
+
+    assert texto.endswith("fin 1") is separado
+
+
+@pytest.mark.parametrize("espaciado", [-0.5, -0.8, -1.0])
+def test_un_texto_condensado_con_cambios_de_fuente_se_lee_en_orden(espaciado: float) -> None:
+    trozos = [("SINT la ", ""), ("Ley 80", "-Bold"), (", el ", ""), ("articulo 5", "-Bold"), (", la ", "")]
+    trozos += [("oferta", "-Bold"), (".", "")]
+
+    def dibujar(lienzo: Canvas) -> None:
+        x = 72.0
+        for trozo, estilo in trozos:
+            lienzo.setFont(f"Helvetica{estilo}", 10)
+            lienzo.drawString(x, 700, trozo, charSpace=espaciado)
+            x += stringWidth(trozo, f"Helvetica{estilo}", 10) + espaciado * len(trozo)
+
+    assert _bloques(dibujar) == [("texto", "SINT la Ley 80, el articulo 5, la oferta.")]
+
+
+TILDE = "\u00b4"
+
+
+def test_una_tilde_dibujada_aparte_no_cuenta_como_texto_pisado() -> None:
+    """Como en LaTeX con fuentes OT1: la tilde primero y la letra debajo, retrocediendo."""
+
+    def ancho(texto: str) -> float:
+        return float(stringWidth(texto, "Helvetica", 10))
+
+    def dibujar(lienzo: Canvas) -> None:
+        x = 72.0
+        for letra in "SINT el diseno segun":
+            if letra in "nu" and x > 100:
+                lienzo.drawString(x + (ancho(letra) - ancho(TILDE)) / 2, 700, TILDE)
+            lienzo.drawString(x, 700, letra)
+            x += ancho(letra)
+
+    ((_, texto),) = _bloques(dibujar)
+
+    assert texto.replace(TILDE, "") == "SINT el diseno segun"
+
+
+def test_tres_trazos_en_cadena_se_leen_por_su_posicion() -> None:
+    """El segundo pisa al primero y el tercero solo al segundo: el orden es el de su `x0`."""
+
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.drawString(72, 700, "SINT uno dos")
+        lienzo.setFont("Helvetica-Bold", 10)
+        lienzo.drawString(110, 700, "AAAAAAAA")
+        lienzo.setFont("Helvetica-Oblique", 10)
+        lienzo.drawString(150, 700, "BBBB")
+
+    assert _bloques(dibujar) == [("texto", "SINT uno dos AAAAAAAA BBBB")]
+
+
+def test_un_numero_dibujado_antes_que_el_texto_va_detras() -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.setFont("Helvetica-Bold", 10)
+        lienzo.drawString(72 + stringWidth("SINT debe f", "Helvetica", 10), 700, "14")
+        lienzo.setFont("Helvetica", 10)
+        lienzo.drawString(72, 700, "SINT debe firmar")
+
+    assert _bloques(dibujar) == [("texto", "SINT debe firmar 14")]
+
+
+@pytest.mark.parametrize(
+    ("cuerpo", "subida", "esperado"),
+    [(7.5, 0.0, ["SINT debe firmar 14"]), (10.0, 4.0, ["14", "SINT debe firmar"])],
+)
+def test_solo_se_separan_los_textos_de_una_misma_linea(cuerpo: float, subida: float, esperado: list[str]) -> None:
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.drawString(72, 700, "SINT debe firmar")
+        lienzo.setFont("Helvetica-Bold", cuerpo)
+        lienzo.drawString(72 + stringWidth("SINT debe f", "Helvetica", 10), 700 + subida, "14")
+
+    assert [texto for _, texto in _bloques(dibujar)] == esperado
+
+
+def test_un_numero_sobre_un_hueco_de_espacios_no_pisa_nada() -> None:
+    """Los espacios no cuentan como pisados (respuesta 2): no se mueve nada."""
+
+    def dibujar(lienzo: Canvas) -> None:
+        lienzo.drawString(72, 700, "SINT a          b")
+        lienzo.setFont("Helvetica-Bold", 10)
+        lienzo.drawString(72 + stringWidth("SINT a   ", "Helvetica", 10), 700, "7")
+
+    assert _bloques(dibujar) == [("texto", "SINT a 7 b")]
 
 
 def test_un_numero_dibujado_despues_con_la_misma_fuente_tambien_sale_entero() -> None:

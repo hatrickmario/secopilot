@@ -4,36 +4,68 @@ pdfplumber toma como bordes los cuatro lados de cada rectángulo, aunque sea el 
 dos veces: primero con los bordes dibujados (líneas, rectángulos con trazo y rellenos finos que no son blancos) y después
 sin los rellenos que solo son fondo.
 
-- «Ancho» es un rectángulo con relleno, sin trazo y con los dos lados de 2 pt o más.
-- Dentro de una tabla dibujada de más de una celda, ni un relleno ancho ni uno fino blanco son bordes.
-- Fuera de ellas, un ancho de color sí lo es. Uno blanco, solo si sus lados verticales coinciden con los de uno de color
-  (las filas blancas de una tabla cebreada). Un fino blanco, solo si se ve porque toca un relleno de color.
+- «Ancho» es un rectángulo con relleno, sin trazo y con los dos lados de 2 pt o más si es blanco, o de 5 pt o más si
+  no (Word dibuja bordes de 2,25 pt como relleno).
+- Dentro de una tabla dibujada con texto en dos celdas de alguna fila, ni un relleno ancho ni uno fino blanco son bordes,
+  salvo el de color que ocupa todo el ancho de la tabla y tiene texto en más de una columna (una tabla cebreada).
+- Fuera de ellas (también dentro de un marco, que no es una de esas tablas), un ancho de color sí lo es. Uno blanco, solo
+  si se ve: sus lados verticales coinciden con los de uno de color o cae dentro de él. Un fino blanco, solo si toca un
+  relleno de color.
 """
 
+from bisect import bisect_right
 from typing import Any
 
-LADO_ANCHO_PT = 2.0
+from pdfminer.pdftypes import resolve1
+from pdfminer.psparser import literal_name
+
+LADO_ANCHO_BLANCO_PT = 2.0
+LADO_ANCHO_COLOR_PT = 5.0
 HOLGURA_PT = 1.0
 # En gris y RGB el blanco es 1; en CMYK, 0.
 BLANCO_MINIMO = 0.99
 TINTA_MAXIMA = 0.01
+
+Caja = tuple[float, float, float, float]
 
 
 def _es_relleno(rect: dict[str, Any]) -> bool:
     return bool(rect["fill"]) and not rect["stroke"]
 
 
-def _es_ancho(rect: dict[str, Any]) -> bool:
-    return _es_relleno(rect) and min(rect["width"], rect["height"]) >= LADO_ANCHO_PT
+def declara_tinta_unica(recursos: Any, vistos: set[int] | None = None) -> bool:
+    """Si los recursos (o los de sus formularios) declaran un `Separation` o `DeviceN` de un solo componente.
+
+    En esos espacios 1 es la tinta completa, no el blanco, y pdfplumber no dice de qué espacio es cada rectángulo.
+    """
+    vistos = set() if vistos is None else vistos
+    recursos = resolve1(recursos) or {}
+    for espacio in (resolve1(recursos.get("ColorSpace")) or {}).values():
+        partes = resolve1(espacio)
+        if not isinstance(partes, list) or len(partes) < 2:
+            continue
+        tipo = literal_name(resolve1(partes[0]))
+        if tipo == "Separation" or (tipo == "DeviceN" and len(resolve1(partes[1])) == 1):
+            return True
+    for objeto in (resolve1(recursos.get("XObject")) or {}).values():
+        formulario = resolve1(objeto)
+        atributos = getattr(formulario, "attrs", {})
+        if id(formulario) not in vistos and "Resources" in atributos:
+            vistos.add(id(formulario))
+            if declara_tinta_unica(atributos["Resources"], vistos):
+                return True
+    return False
 
 
-def _es_blanco(rect: dict[str, Any]) -> bool:
+def _es_blanco(rect: dict[str, Any], tinta_unica: bool) -> bool:
     color = rect.get("non_stroking_color")
     valores = tuple(color) if isinstance(color, (tuple, list)) else (color,)
     if not all(isinstance(v, (int, float)) for v in valores):
         return False  # un patrón, o sin color conocido
     if len(valores) == 4:
         return all(v <= TINTA_MAXIMA for v in valores)
+    if len(valores) == 1 and tinta_unica:
+        return False
     return len(valores) in (1, 3) and all(v >= BLANCO_MINIMO for v in valores)
 
 
@@ -60,28 +92,74 @@ def _se_tocan(a: dict[str, Any], b: dict[str, Any]) -> bool:
     )
 
 
+def _caja(rect: dict[str, Any]) -> Caja:
+    return rect["x0"], rect["top"], rect["x1"], rect["bottom"]
+
+
+def _centro_en(caracter: dict[str, Any], caja: Caja) -> bool:
+    x0, arriba, x1, abajo = caja
+    centro_x = (caracter["x0"] + caracter["x1"]) / 2
+    centro_y = (caracter["top"] + caracter["bottom"]) / 2
+    return bool(x0 <= centro_x <= x1 and arriba <= centro_y <= abajo)
+
+
+def _tiene_columnas(tabla: Any, caracteres: list[dict[str, Any]]) -> bool:
+    """Si alguna fila tiene texto en más de una celda; sin ella es un marco o un recuadro."""
+    for fila in tabla.rows:
+        celdas = [c for c in fila.cells if c is not None]
+        arriba, abajo = min(c[1] for c in celdas), max(c[3] for c in celdas)
+        de_la_fila = [c for c in caracteres if arriba <= (c["top"] + c["bottom"]) / 2 <= abajo]
+        if sum(any(_centro_en(c, celda) for c in de_la_fila) for celda in celdas) > 1:
+            return True
+    return False
+
+
+def _cruza_la_tabla(rect: dict[str, Any], tabla: Any, caracteres: list[dict[str, Any]]) -> bool:
+    """Si el relleno va de lado a lado de la tabla y tiene texto en más de una de sus columnas."""
+    x0, _, x1, _ = tabla.bbox
+    if abs(rect["x0"] - x0) > HOLGURA_PT or abs(rect["x1"] - x1) > HOLGURA_PT or not _dentro_de(rect, tabla.bbox):
+        return False
+    lados = sorted({celda[0] for celda in tabla.cells})
+    columnas = {bisect_right(lados, (c["x0"] + c["x1"]) / 2) for c in caracteres if _centro_en(c, _caja(rect))}
+    return len(columnas) > 1
+
+
 def _tablas_sin(pagina: Any, rects: set[int], ajustes: dict[str, Any]) -> list[Any]:
     """Las tablas de la página sin esos rectángulos (por `id`)."""
     return list(pagina.filter(lambda objeto: id(objeto) not in rects).find_tables(ajustes))
 
 
-def buscar_tablas(pagina: Any, ajustes: dict[str, Any]) -> list[Any]:
-    """Las tablas de la página formadas solo con los bordes que cuentan."""
-    anchos = [r for r in pagina.rects if _es_ancho(r)]
-    finos_blancos = [r for r in pagina.rects if _es_relleno(r) and _es_blanco(r) and not _es_ancho(r)]
-    if not anchos and not finos_blancos:  # sin fondos, una sola búsqueda
+def buscar_tablas(pagina: Any, caracteres: list[dict[str, Any]], ajustes: dict[str, Any]) -> list[Any]:
+    """Las tablas de la página formadas solo con los bordes que cuentan; `caracteres` es su texto sin diagonales."""
+    rellenos = [r for r in pagina.rects if _es_relleno(r)]
+    tinta_unica = bool(rellenos) and declara_tinta_unica(pagina.page_obj.resources)
+    blancos = {id(r) for r in rellenos if _es_blanco(r, tinta_unica)}
+    anchos = [
+        r
+        for r in rellenos
+        if min(r["width"], r["height"]) >= (LADO_ANCHO_BLANCO_PT if id(r) in blancos else LADO_ANCHO_COLOR_PT)
+    ]
+    finos_blancos = [r for r in rellenos if id(r) in blancos and min(r["width"], r["height"]) < LADO_ANCHO_BLANCO_PT]
+    candidatos = anchos + finos_blancos
+    if not candidatos:  # sin fondos, una sola búsqueda
         return list(pagina.find_tables(ajustes))
-    fondos = {id(r) for r in anchos + finos_blancos}
+    fondos = {id(r) for r in candidatos}
     dibujadas = _tablas_sin(pagina, fondos, ajustes)
-    cajas = [t.bbox for t in dibujadas]  # pdfplumber ya descarta las de una sola celda
-    libres = [r for r in anchos + finos_blancos if not any(_dentro_de(r, c) for c in cajas)]
-    de_color = [r for r in libres if not _es_blanco(r)]  # los finos de `libres` son todos blancos
+    texto = [c for c in caracteres if c["text"].strip()]
+    reales = [t for t in dibujadas if _tiene_columnas(t, texto)]
+    libres = [r for r in candidatos if not any(_dentro_de(r, t.bbox) for t in reales)]
+    de_color = [r for r in libres if id(r) not in blancos]  # los finos son todos blancos
     bordes = {id(r) for r in de_color}
+    bordes |= {id(r) for r in anchos if id(r) not in blancos and any(_cruza_la_tabla(r, t, texto) for t in reales)}
     for rect in libres:
-        if _es_blanco(rect):
-            se_ve = _mismos_lados if _es_ancho(rect) else _se_tocan
-            if any(se_ve(rect, color) for color in de_color):
-                bordes.add(id(rect))
+        if id(rect) not in blancos:
+            continue
+        if min(rect["width"], rect["height"]) < LADO_ANCHO_BLANCO_PT:
+            se_ve = any(_se_tocan(rect, color) for color in de_color)
+        else:
+            se_ve = any(_mismos_lados(rect, color) or _dentro_de(rect, _caja(color)) for color in de_color)
+        if se_ve:
+            bordes.add(id(rect))
     if not bordes:
         return dibujadas  # la primera búsqueda ya quitó todo lo que no cuenta
     return _tablas_sin(pagina, fondos - bordes, ajustes)
