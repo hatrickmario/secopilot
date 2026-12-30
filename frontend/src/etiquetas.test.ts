@@ -17,6 +17,20 @@ describe("etiqueta", () => {
   });
 });
 
+describe("etiquetas del detalle de la licitación", () => {
+  it("traduce roles, versiones, vigencias y causas, y deja tal cual lo desconocido", () => {
+    expect(etiqueta("anexo_tecnico")).toBe("Anexo técnico");
+    expect(etiqueta("unica")).toBe("Única");
+    expect(etiqueta("sustituido")).toBe("Sustituido");
+    expect(etiqueta("lectura:pdf_ilegible")).toContain("ilegible");
+    expect(etiqueta("documentos_sin_clasificar")).toContain("sin clasificar");
+    for (const causa of ["zip_ruta_insegura", "zip_limite_excedido", "zip_ilegible"]) {
+      expect(etiqueta(causa)).not.toBe(causa);
+    }
+    expect(etiqueta("infraestructura:RuntimeError")).toBe("infraestructura:RuntimeError");
+  });
+});
+
 describe("etiquetaCumplimiento", () => {
   it("usa la etiqueta del PRD y «En análisis» sin valoración", () => {
     const esperadas = {
