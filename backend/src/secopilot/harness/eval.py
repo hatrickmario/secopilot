@@ -75,8 +75,6 @@ def _argumentos(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--humo", action="store_true", help=f"--proceso {PROCESO_HUMO} --repeticiones 2, sin gold")
     parser.add_argument("--conjunto", help="dev: todos los procesos de esa partición del gold set")
     args = parser.parse_args(argv)
-    if args.repeticiones < 1:
-        parser.error("--repeticiones es al menos 1")
     if args.conjunto is not None:
         if args.humo or any(v is not None for v in (args.proceso, args.pliego, args.gold, args.tramo)):
             parser.error("--conjunto no se combina con --proceso, --pliego, --gold, --tramo ni --humo")
@@ -84,6 +82,8 @@ def _argumentos(argv: Sequence[str]) -> argparse.Namespace:
             parser.error("la partición test solo se ejecuta una vez, en S8-02")
         if args.conjunto != "dev":
             parser.error("--conjunto solo admite dev")
+        if args.repeticiones < 1:
+            parser.error("--repeticiones es al menos 1")
         return args
     if args.humo:
         if args.api is None or args.pliego is None:
@@ -91,6 +91,8 @@ def _argumentos(argv: Sequence[str]) -> argparse.Namespace:
         args.proceso, args.repeticiones, args.gold, args.tramo = PROCESO_HUMO, 2, None, None
     if args.proceso is None or args.pliego is None:
         parser.error("faltan --proceso y --pliego")
+    if args.repeticiones < 1:
+        parser.error("--repeticiones es al menos 1")
     if args.tramo is not None and args.gold is None:
         parser.error("--tramo exige --gold")
     # El gold solo es exhaustivo dentro de su tramo: medido sobre todo el pliego, cada propuesta correcta de fuera
