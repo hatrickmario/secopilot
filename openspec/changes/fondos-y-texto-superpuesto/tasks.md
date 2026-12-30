@@ -1,8 +1,9 @@
 ## 1. Tareas
 
-- [ ] 1.1 Antes del rojo: MJ lanza `diagnostico_tablas.py` sobre el pliego de la demo y la sesión del run contrasta las
-  causas con el `design.md`. Si no encajan, se para y se corrige el design
-- [ ] 1.2 `lectores/pdf.py`: sin rellenos invisibles al buscar tablas
+- [x] 1.1 Antes del rojo: MJ lanzó `diagnostico_tablas.py` sobre el pliego (30-dic) y el `design.md` se corrigió con él
+- [ ] 1.1b Antes del rojo: segunda medición de la celda del importe de la p. 4 y decisión sobre los escenarios
+  `cifra-repetida-encima` y `caracter-invisible`
+- [ ] 1.2 `lectores/pdf.py`: solo los bordes que cuentan al buscar tablas
 - [ ] 1.3 `lectores/pdf.py`: un recuadro sin más de una celda con texto por fila se lee como texto
 - [ ] 1.4 `lectores/pdf.py`: texto superpuesto por trazos y caracteres repetidos
 - [ ] 1.5 Fábrica `texto_con_fondo_sint`
@@ -16,6 +17,7 @@ superpuesto, además, `fr("FR-07")`) y `@pytest.mark.scenario`. Todos los PDF so
 
 - `fondos-y-texto-superpuesto:parrafo-con-fondo-invisible`
 - `fondos-y-texto-superpuesto:celda-de-varios-renglones-con-fondo-invisible`
+- `fondos-y-texto-superpuesto:tabla-con-bordes-y-fondos-de-color-por-renglon`
 - `fondos-y-texto-superpuesto:tabla-dibujada-con-rellenos`
 - `fondos-y-texto-superpuesto:filas-alternas-sin-lineas`
 - `fondos-y-texto-superpuesto:recuadro-de-texto`
@@ -23,7 +25,7 @@ superpuesto, además, `fr("FR-07")`) y `@pytest.mark.scenario`. Todos los PDF so
 - `fondos-y-texto-superpuesto:cifra-repetida-encima`
 - `fondos-y-texto-superpuesto:caracter-invisible`
 
-Unitarias (dev): blanco en gris, RGB y CMYK; relleno blanco con trazo; rótulo
+Unitarias (dev): subrayado suelto entre párrafos; blanco en gris, RGB y CMYK; relleno blanco con trazo; rótulo
 blanco sobre fondo oscuro; lado justo por debajo y por encima de 2 pt; trazos
 que se rozan sin pisarse (una letra con cursiva o `kerning` no se separa); el mismo carácter dos veces seguidas en una
 palabra (`carro`, `1.000`) no se pierde. Las pruebas de `leer-pdf`, `marcas-de-agua` y `normalizar-tablas` siguen en verde.

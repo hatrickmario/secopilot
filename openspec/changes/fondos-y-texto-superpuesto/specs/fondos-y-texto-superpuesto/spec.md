@@ -18,6 +18,11 @@ en el que ninguna fila tiene más de una celda con texto (FR-05).
   el ancho de la celda
 - **THEN** cada fila de la tabla es un solo bloque `fila_tabla`, con el texto completo de la celda y sus pares
 
+#### Scenario: Tabla con bordes y fondos de color por renglón
+
+- **WHEN** se lee una tabla con bordes finos cuyos rótulos y cuya última columna llevan un relleno gris detrás de cada renglón
+- **THEN** la página tiene una sola tabla, sin columnas vacías añadidas, con un bloque `fila_tabla` por fila
+
 #### Scenario: Tabla dibujada con rellenos
 
 - **WHEN** se leen una tabla cuyas celdas son rellenos de color sin líneas y otra cuyos bordes son rellenos de menos de 2 puntos

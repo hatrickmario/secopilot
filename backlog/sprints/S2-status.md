@@ -8,7 +8,8 @@ Actualizado: 2026-12-30, por MJ con la sesión del run (Claude Code). Fuente de 
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
 Próxima acción: Fabián revisa los roles de la evaluación de #156 (30-dic, Mac de MJ: 3 de 3 exigidos y los 12 documentos con
 rol), pone `hitl-approved` y lo fusiona. Después la sesión del run fusiona, en este orden y con la CI repetida contra `master`, #161, #163, #164, #166 y #165.
-Para EBI-159 y EBI-160: aprobar #162 y que MJ lance el script de diagnóstico sobre el pliego (P27).
+Para EBI-159 y EBI-160: el diagnóstico de MJ (30-dic) confirmó las causas y corrigió el design, salvo el importe de la p. 4,
+que necesita una segunda medición. Después, aprobar #162.
 Un ingeniero lanza `make e2e-navegador` para EBI-153, EBI-154 y EBI-101. Hay que decidir el calendario (abajo).
 
 ## Historias

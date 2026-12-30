@@ -39,8 +39,14 @@ bordes falsos: sin ella, las columnas de una tabla que sigue en otra página no 
 
 ## Diagnóstico previo
 
-El mismo de `fondos-y-texto-superpuesto`: sus páginas 4 y 25 a 30 dicen si las verticales coinciden entre páginas y
-dentro de la tabla. Si contradice una decisión de arriba, se corrige este design (HITL-3) antes de lanzar al tester.
+El mismo de `fondos-y-texto-superpuesto` (30-dic):
+
+- **P. 25 a 26:** la tabla del final tiene una fila y las mismas columnas y bordes que la de la página siguiente. Encaja con
+  «Encabezado al final».
+- **P. 29 a 30:** coinciden todas las verticales, salvo dos que salen de un relleno gris y desaparecen con EBI-159.
+- **P. 27 a 28:** la segunda tiene una vertical más, así que no hereda. Se acepta: falta el rótulo, pero no sale uno falso.
+- **Columnas por desfase:** las que se ven en el pliego distan 5 o 6 pt y salen de los rellenos, que ya quita EBI-159. La regla
+  de la respuesta 10 queda para otros documentos, con 6 pt en lugar de 15, para no unir columnas estrechas reales.
 
 ## Respuestas de la lectura en frío (DoR, 29-dic)
 
@@ -65,6 +71,5 @@ Mandan sobre lo anterior de este archivo.
    heredar: una fila sin rótulo es mejor que una con un rótulo falso.
 9. **Combinada frente a «más ancho en común».** La regla del ancho es para celdas que no están combinadas. Una combinada
    en una fila de datos lleva el rótulo de su primera columna.
-10. **Columnas por desfase.** Dos verticales a 15 pt o menos se unen si entre ellas ninguna fila tiene texto. El umbral es
-    provisional y se fija con el diagnóstico.
+10. **Columnas por desfase.** Dos verticales a 6 pt o menos se unen si entre ellas ninguna fila tiene texto.
 11. **Índice.** El localizador `, título` cuenta como de tabla en `dominio/fragmentos.py`, igual que `, encabezado`.
