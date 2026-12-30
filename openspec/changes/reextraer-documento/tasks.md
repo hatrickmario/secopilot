@@ -56,7 +56,8 @@ de la fila (sin vínculo: los vínculos solo existen en publicadas).
 ## Desviaciones
 
 - Reintentar un trabajo `fallido` de una revisión anterior del documento: 409 `trabajo-no-fallido`, como si ya no fuera
-  reintentable.
+  reintentable. Una `validacion` se compara con la `revision_extraccion` de su requisito, no con la revisión del
+  documento: la de una propuesta que sigue contando se puede reintentar.
 - Si falla el encolado no queda la revisión subida: revisión, `lectura` y `version_cambios` van en una transacción
   (`AlmacenTrabajos.reextraer`), como `reabrir`, así que no hace falta compensar. El servicio anota además antes, con
   `escribir_en_borrador(orden="anotar_antes")`. La reconciliación busca documentos sin trabajo en su revisión actual.
@@ -72,5 +73,15 @@ de la fila (sin vínculo: los vínculos solo existen en publicadas).
   trabajos `hecho` no vale: uno descartado u omitido también queda `hecho`, y una extracción sin propuestas no deja filas.
 - La `extraccion` de una revisión anterior que cierre tarde se omite, y una `validacion` anterior no pisa la propuesta
   que reescribió una extracción posterior.
-- El avance de la licitación cuenta, de cada unidad, los trabajos de su revisión más alta.
+- El avance de la licitación cuenta, de cada unidad, los trabajos de su revisión más alta, y no cuenta las
+  `validacion` de las propuestas que ya no están en la última extracción.
+- La relectura salta la caché de OCR de lecturas anteriores, pero su reintento reutiliza las páginas que ya leyó esa
+  revisión: se guardan además con una clave propia del documento y la revisión.
 - `persistencia/interbloqueos.py` reintenta también el error 1020.
+
+Comportamiento conocido, sin cambio de código:
+
+- Una página que el modelo rechaza al reextraer deja sin contar los requisitos anteriores de esa página. **Lo decide un
+  ingeniero.**
+- Si la extracción de la revisión 2 falla después de releer, el requisito conserva un `bloque_id` que ya no existe.
+- El registro de la ejecución suma las dos pasadas.
