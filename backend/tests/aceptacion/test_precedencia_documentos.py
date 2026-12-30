@@ -11,6 +11,7 @@ Supuestos que fija este archivo:
 - La extracción omitida no deja ningún trabajo `extraccion` del documento (lectura en frío, respuesta 1).
 """
 
+import contextlib
 import importlib
 import uuid
 from typing import Any
@@ -445,6 +446,14 @@ def test_documento_sustituido_con_propuestas() -> None:
     }
     assert _textos(montaje.requisitos(solo_vigentes=False)) == _textos(montaje.requisitos())
     assert _textos(montaje.requisitos(solo_vigentes=True)) == sorted([REQ_DEFINITIVO, REQ_ANEXO])
+    # El filtro va antes de paginar: `total` cuenta solo las vigentes y la primera página ya es una de ellas.
+    ruta = f"{montaje.licitacion}/requisitos"
+    pagina = montaje.admin.get(ruta, params={"solo_vigentes": True, "limite": 1})
+    assert pagina.status_code == 200
+    assert pagina.json()["total"] == 2
+    (primera,) = pagina.json()["elementos"]
+    assert primera["documento_vigente"] is True
+    assert montaje.admin.get(ruta, params={"limite": 1}).json()["total"] == 4
     uno = next(r for r in montaje.requisitos() if _normalizado(r["texto_literal"]) == REQ_PROYECTO)
     detalle = montaje.admin.get(f"{montaje.licitacion}/requisitos/{uno['id']}")
     assert detalle.status_code == 200
@@ -482,6 +491,24 @@ def test_las_empresas_no_ven_ni_valoran_las_propuestas_no_vigentes() -> None:
     assert resultados.status_code == 200
     (definitivo,) = montaje.requisitos(montaje.empresa)
     assert [r["requisito_id"] for r in resultados.json()["elementos"]] == [definitivo["id"]]
+
+
+@pytest.mark.fr("FR-06")
+@pytest.mark.scenario(f"{CHANGE}:documento-sustituido-con-propuestas")
+def test_la_empresa_no_abre_el_detalle_de_una_propuesta_no_vigente() -> None:
+    montaje = _Montaje()
+    _proyecto_ya_extraido(montaje)
+    ids = {_normalizado(r["texto_literal"]): r["id"] for r in montaje.requisitos()}
+    _publicada(montaje.publicar())
+    ruta = f"{montaje.licitacion}/requisitos"
+
+    assert montaje.empresa.get(f"{ruta}/{ids[REQ_DEFINITIVO]}").status_code == 200
+    no_vigente = montaje.empresa.get(f"{ruta}/{ids[REQ_PROYECTO]}")
+    assert no_vigente.status_code == 404, f"la empresa recibió {no_vigente.status_code}: {no_vigente.text}"
+    assert no_vigente.json()["type"].endswith("/requisito-no-encontrado")
+    de_administracion = montaje.admin.get(f"{ruta}/{ids[REQ_PROYECTO]}")
+    assert de_administracion.status_code == 200
+    assert de_administracion.json()["documento_vigente"] is False
 
 
 @pytest.mark.fr("FR-06")
@@ -558,6 +585,62 @@ def test_cambiar_la_version_del_definitivo_devuelve_la_vigencia_al_proyecto() ->
 
     assert montaje.vigencia(proyecto) == VIGENTE
     assert montaje.vigentes_por_texto() == {REQ_PROYECTO: True, REQ_DEFINITIVO: True}
+
+
+@pytest.mark.fr("FR-06")
+@pytest.mark.scenario(f"{CHANGE}:documento-que-vuelve-a-estar-vigente")
+def test_un_segundo_definitivo_devuelve_la_vigencia_y_extrae_el_proyecto_sin_patch() -> None:
+    def _pliego(version: str) -> dict[str, Any]:
+        return {"rol": "pliego", "version": version, "categorias": [], "motivo": "SINT"}
+
+    montaje = _Montaje(
+        etapas=("lectura", "clasificacion", "extraccion", "validacion"),
+        clasificaciones={
+            "SINT-definitivo.pdf": _pliego("definitivo"),
+            "SINT-proyecto.pdf": _pliego("proyecto"),
+            "SINT-definitivo-2.pdf": _pliego("definitivo"),
+        },
+    )
+    montaje.adjuntar("SINT-definitivo.pdf", _pdf(REQ_DEFINITIVO))
+    montaje.drenar()
+    proyecto = montaje.adjuntar("SINT-proyecto.pdf", _pdf(REQ_PROYECTO))
+    montaje.drenar()
+    assert montaje.vigencia(proyecto) == SUSTITUIDO
+    assert montaje.extracciones(proyecto) == []
+
+    montaje.adjuntar("SINT-definitivo-2.pdf", _pdf(REQ_ANEXO))
+    montaje.drenar()
+
+    assert montaje.vigencia(proyecto) == VIGENTE
+    assert montaje.extracciones(proyecto) == ["hecho"]
+    assert montaje.veces_extraido(REQ_PROYECTO) == 1
+    assert montaje.vigentes_por_texto() == {REQ_DEFINITIVO: True, REQ_PROYECTO: True, REQ_ANEXO: True}
+
+
+@pytest.mark.fr("FR-01")
+@pytest.mark.fr("FR-06")
+@pytest.mark.scenario(f"{CHANGE}:documento-que-vuelve-a-estar-vigente")
+def test_publicar_con_un_vigente_sin_extraccion_pedida(monkeypatch: pytest.MonkeyPatch) -> None:
+    montaje = _Montaje()
+    proyecto, _ = _par_de_pliegos(montaje)
+    assert montaje.extracciones(proyecto) == []
+    caidas: list[Any] = []
+
+    def _caida(*argumentos: Any, **opciones: Any) -> Any:
+        caidas.append(argumentos)
+        raise RuntimeError("SINT caída al encolar")
+
+    # La caída ocurre después de confirmar la vigencia y antes de que la extracción quede encolada.
+    with monkeypatch.context() as parche:
+        parche.setattr(montaje.contenedor.trabajos, "encolar", _caida)
+        with contextlib.suppress(RuntimeError):
+            montaje.admin.patch(f"{montaje.licitacion}/documentos/{proyecto}", json={"vigencia": VIGENTE})
+    assert caidas, "no se intentó encolar la extracción: la caída no se reprodujo"
+    assert montaje.vigencia(proyecto) == VIGENTE
+    assert montaje.extracciones(proyecto) == []
+
+    assert _condiciones(montaje.publicar()) == ["documentos_en_proceso"]
+    assert montaje.admin.get(montaje.licitacion).json()["estado"] == "borrador"
 
 
 # --- Avisos del borrador ------------------------------------------------------------------------------------------

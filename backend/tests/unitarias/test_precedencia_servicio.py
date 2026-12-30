@@ -4,11 +4,12 @@ from typing import Any
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION
 from secopilot.dominio.documentos import RolDocumento, Vigencia
-from secopilot.dominio.licitaciones import LicitacionPublicada
+from secopilot.dominio.licitaciones import EstadoLicitacion, LicitacionPublicada
 from secopilot.dominio.trabajos import EstadoTrabajo, Etapa
 from secopilot.ia.modelo import FalloModelo
 from secopilot.servicios.documentos import corregir_documento
 from secopilot.servicios.precedencia import encolar_pendientes, es_vigente
+from secopilot.servicios.publicacion import publicar_licitacion
 from secopilot.trabajos import cola
 from tests.unitarias.publicar import publicar_en_almacen
 from tests.unitarias.test_clasificacion_servicio import PLIEGO, SIN_ROL, _Montaje
@@ -54,6 +55,20 @@ def test_encolar_dos_veces_no_duplica_ni_reintenta_una_extraccion_fallida() -> N
     assert _encolar(montaje) == 0
 
 
+def test_una_extraccion_fallida_no_se_reencola_aunque_cambie_la_version_del_prompt() -> None:
+    fallo = FalloModelo("api", prompt_id="extraccion", huella="-")
+    montaje = _Montaje([PLIEGO], [fallo])
+    montaje.drenar()
+    etapas = montaje.contenedor.etapas
+    etapas.registrar(Etapa.extraccion, etapas.funcion(Etapa.extraccion), version_prompt="SINT-v2")
+
+    _vigencia(montaje, Vigencia.vigente)
+
+    assert _estados(montaje) == [EstadoTrabajo.fallido]
+    publicada = publicar_licitacion(montaje.contenedor, montaje.licitacion, owner_id=ADMIN)
+    assert publicada.estado is EstadoLicitacion.publicada  # un fallo de extracción no impide publicar
+
+
 def test_en_una_publicada_o_sin_la_etapa_no_encola() -> None:
     sin_etapa = _Montaje(etapas=("lectura",))
     sin_etapa.drenar()
@@ -63,6 +78,15 @@ def test_en_una_publicada_o_sin_la_etapa_no_encola() -> None:
     montaje.paso()
     publicar_en_almacen(montaje.contenedor, montaje.licitacion, montaje.reloj())
     assert _encolar(montaje) == 0
+
+
+def test_sin_la_etapa_extraccion_un_documento_leido_no_impide_publicar() -> None:
+    montaje = _Montaje(etapas=("lectura",))
+    montaje.drenar()
+
+    publicada = publicar_licitacion(montaje.contenedor, montaje.licitacion, owner_id=ADMIN)
+
+    assert publicada.estado is EstadoLicitacion.publicada
 
 
 def test_si_se_publica_mientras_encola_devuelve_cero(monkeypatch: Any) -> None:
@@ -123,3 +147,28 @@ def test_un_documento_que_ya_no_existe_cuenta_como_vigente() -> None:
     montaje = _Montaje()
 
     assert es_vigente(montaje.contenedor, montaje.licitacion, montaje.licitacion, owner_id=ADMIN)
+
+
+def test_el_rol_fijado_mientras_vence_el_latido_pide_la_extraccion(monkeypatch: Any) -> None:
+    montaje = _Montaje()
+    montaje.paso()  # lectura
+    contenedor = montaje.contenedor
+    contenedor.umbrales = contenedor.umbrales.model_copy(update={"intentos_max": 1})
+    assert cola.reclamar(contenedor, {Etapa.clasificacion}) is not None
+    original = contenedor.trabajos.reencolar_vencidos
+
+    def fijar_el_rol_despues(*argumentos: Any) -> int:
+        vencidos = original(*argumentos)
+        # El `PATCH` se confirmó sin que el cierre viera el rol, y su encolado vio aún la clasificación en curso.
+        contenedor.documentos.corregir(
+            montaje.documento_id, {"rol": RolDocumento.pliego}, licitacion_id=montaje.licitacion, owner_id=ADMIN
+        )
+        assert _estados(montaje) == []
+        return vencidos
+
+    monkeypatch.setattr(contenedor.trabajos, "reencolar_vencidos", fijar_el_rol_despues)
+    montaje.reloj.ahora = montaje.reloj.ahora.replace(hour=23)
+
+    assert cola.reencolar_vencidos(contenedor) == 1
+
+    assert _estados(montaje) == [EstadoTrabajo.pendiente]
