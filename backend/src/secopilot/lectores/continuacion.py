@@ -168,12 +168,18 @@ def rotulo_de(caja: Caja, rotulos: Sequence[Rotulo], propio: str) -> str:
 def rotulo_sobre(caja: Caja, rotulos: Sequence[Rotulo], vecinas: Sequence[Caja]) -> str:
     """El rótulo de un valor que se quedó sin él: el de la única celda que cubre más de la mitad de su ancho.
 
-    Ninguna si esa celda la comparte con otro valor de `vecinas`: es un encabezado combinado.
+    Ninguna si esa celda la comparte con otro valor de `vecinas` (es un encabezado combinado) o si el valor cubre entera
+    otra celda del encabezado (es una celda combinada). Una vacía de menos de la mitad del ancho de la primera no cuenta:
+    es una franja que deja un desfase de líneas.
     """
     propias = [r for r in rotulos if _comun(caja.x0, caja.x1, r.x0, r.x1) > (caja.x1 - caja.x0) / 2]
     if len(propias) != 1:
         return ""
     (rotulo,) = propias
+    for otro in rotulos:
+        entera = caja.x0 - TOLERANCIA_PT <= otro.x0 and otro.x1 <= caja.x1 + TOLERANCIA_PT
+        if otro != rotulo and entera and (otro.texto or otro.x1 - otro.x0 >= (rotulo.x1 - rotulo.x0) / 2):
+            return ""
     if any(_comun(v.x0, v.x1, rotulo.x0, rotulo.x1) > (v.x1 - v.x0) / 2 for v in vecinas):
         return ""
     return rotulo.texto

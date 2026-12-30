@@ -263,8 +263,13 @@ def _sin_marca_arriba(rejilla: Lineas, orientacion: Orientacion, heredado: Seque
 
 
 def _es_fila_suelta(fila: list[Celda]) -> bool:
-    """Si tiene celdas vacías o una sola celda de lado a lado: una sección o un trozo de fila, no un encabezado."""
-    return any(not c.texto for c in fila) or (len(fila) > 1 and len({id(c) for c in fila}) == 1)
+    """Si es una sección o un trozo de fila y no un encabezado.
+
+    Tiene un solo texto, o celdas vacías y algún número. Un encabezado puede dejar vacía una esquina.
+    """
+    con_texto = {id(c): c for c in fila if c.texto}.values()
+    vacias = any(not c.texto for c in fila)
+    return len(fila) > 1 and (len(con_texto) < 2 or (vacias and not all(es_rotulo(c.texto) for c in con_texto)))
 
 
 def _leer_rejilla(

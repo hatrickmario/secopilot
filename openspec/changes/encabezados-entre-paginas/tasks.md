@@ -59,11 +59,12 @@ OCR. Las pruebas de `normalizar-tablas` siguen en verde.
   tablas y alguna tiene sus mismas columnas, o la página no trae texto propio encima. Esto cubre la respuesta 1.
 - **Fila cortada abierta (Gate 2):** el texto entre los bordes, mientras siguen todas las verticales, no cuenta como texto
   en medio. Sale como `texto`, no como fila, y no lleva rótulos.
-- **Filas marcadas en una continuación (Gate 2):** una primera fila con celdas vacías, o de una sola celda a todo el
-  ancho, no sustituye al encabezado heredado. Solo en el texto nativo.
+- **Filas marcadas en una continuación (Gate 2):** una primera fila con un solo texto, o con celdas vacías y algún
+  número, no sustituye al encabezado heredado. Solo en el texto nativo.
 - **Título en el margen (Gate 2):** un texto en negrita del 10 % superior cuenta como texto en medio.
 - **Valor sin rótulo (Gate 2):** toma el de la única celda de encabezado que cubre más de la mitad de su ancho, si no la
-  comparte con otro valor de la fila. No cambia rótulos que ya existen. No se ha comprobado sobre la p. 19 del pliego.
+  comparte con otro valor de la fila ni el valor cubre entera otra celda de encabezado. Una celda vacía de menos de la
+  mitad del ancho de la rotulada no cuenta (es una franja por desfase). No cambia rótulos que ya existen.
 - **Internos nuevos:** `TablaNormalizada.linea_titulo`, el parámetro `continua` de `normalizar_tabla`, el parámetro
   `rotulos` de `bloques_de_tabla` y `Unidad.geometria`.
 - **Efecto de «más ancho en común»:** cambia rótulos solo cuando las verticales de los datos quedan a la izquierda de las
@@ -90,7 +91,11 @@ Límites conocidos (entre paréntesis, cómo lo leía EBI-159):
 - Una página que solo trae la fila de total (todas sus celdas combinadas respecto a alguna vertical) no hereda.
 - Una nota al pie de varias líneas que sube del 10 % inferior impide heredar (EBI-159 heredaba).
 - Una cabecera en negrita que cambia de una página a otra, en el 10 % superior, impide heredar (EBI-159 heredaba).
-- En una continuación, un encabezado nuevo de verdad con una celda vacía no sustituye al heredado: sus filas llevan los
-  rótulos anteriores y su fila sale como datos (EBI-159 lo reconocía).
+- En una continuación, una fila cortada con dos o más celdas en negrita, todas de texto, vuelve a tomarse por
+  encabezado (como en EBI-159).
+- En una continuación, un encabezado nuevo con celdas vacías y un año o un número, o con un solo texto, no sustituye al
+  heredado (EBI-159 lo reconocía).
+- Un valor combinado sobre una columna sin rótulo de menos de la mitad del ancho de la vecina (una columna «No.»
+  estrecha) toma el rótulo de la vecina (EBI-159 lo dejaba sin rótulo).
 - Una fila de rótulos con un año, un número o una celda vacía, o seguida de una página leída por OCR, no pasa (igual).
 - Si la segunda tabla tiene una vertical más (p. 27 a 28 del pliego), no hereda (EBI-159 tampoco, por el número).

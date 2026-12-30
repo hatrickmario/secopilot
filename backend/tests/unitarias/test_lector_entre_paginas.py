@@ -958,3 +958,51 @@ def test_una_cabecera_repetida_no_es_texto_propio_de_la_pagina() -> None:
     paginas = _leer(primera, central, _pagina(_fila("SINT director", "SINT ingeniero", xs=xs)))
 
     assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, fila 1"]
+
+
+# --- Encabezados nuevos con la esquina vacía y valores combinados -------------------------------------------------
+
+
+@pytest.mark.parametrize("con_titulo", [False, True], ids=["sin_titulo", "con_titulo"])
+def test_un_encabezado_nuevo_con_la_esquina_vacia_no_hereda_el_anterior(con_titulo: bool) -> None:
+    titulo = [_titulo()] if con_titulo else []
+    cabeza = _fila("", "SINT Cargo", "SINT Titulo", negrita=True)
+
+    paginas = _leer(PRIMERA, _pagina(*titulo, cabeza, _fila("1", "SINT director", "SINT ingeniero")))
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])][-2:] == ["tabla 1, encabezado", "tabla 1, fila 1"]
+    assert _pares(paginas[1]) == ["1 | SINT Cargo: SINT director | SINT Titulo: SINT ingeniero"]
+
+
+@pytest.mark.parametrize(
+    "marcada",
+    [_fila("SINT SUBTOTAL", "300", xs=(72, 372, 522), negrita=True), _fila("SINT SUBTOTAL", "", "300", negrita=True)],
+    ids=["combinada", "con_vacia"],
+)
+def test_un_subtotal_en_negrita_no_sustituye_al_heredado(marcada: Fila) -> None:
+    paginas = _leer(PRIMERA, _pagina(marcada, _fila(*OTROS)))
+
+    assert [sitio for sitio, _ in _tipos(paginas[1])] == ["tabla 1, fila 1", "tabla 1, fila 2"]
+    assert _pares(paginas[1])[1] == HEREDA[0]
+
+
+def test_un_valor_que_cubre_entera_una_columna_sin_rotulo_no_toma_el_de_la_vecina() -> None:
+    xs = (72, 170, 310, 450)
+    cabeza = _fila("", "SINT Cumple", "SINT Folio", xs=xs, negrita=True)
+    fila = _fila("SINT uno", "SINT si", "3", xs=xs)
+    combinada = _fila("SINT certificado de aseo", "4", xs=(72, 310, 450))
+
+    assert _pares(_leer(_pagina(cabeza, fila, combinada))[0])[1] == "SINT certificado de aseo | SINT Folio: 4"
+
+
+@pytest.mark.parametrize(
+    ("rotulos", "esperado"),
+    [
+        ([Rotulo(72, 170, ""), Rotulo(170, 310, "b")], ""),
+        ([Rotulo(72, 100, "a"), Rotulo(100, 310, "b")], ""),
+        ([Rotulo(72, 94, ""), Rotulo(94, 310, "b")], "b"),
+    ],
+    ids=["columna_vacia", "columna_estrecha_rotulada", "franja_vacia"],
+)
+def test_un_valor_que_cubre_otra_columna_entera(rotulos: list[Rotulo], esperado: str) -> None:
+    assert rotulo_sobre(Caja(72, 0, 310, 1), rotulos, []) == esperado
