@@ -5,14 +5,14 @@ van marcadas con `@acceso_global`.
 """
 
 import logging
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from typing import TypeVar
 from uuid import UUID
 
 from opentelemetry.context import Context
 
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.documentos import ResultadoClasificacion
+from secopilot.dominio.documentos import Documento, ResultadoClasificacion
 from secopilot.dominio.requisitos import EtapaOmitida, ExtraccionOmitida, ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
 from secopilot.dominio.trabajos import (
@@ -164,6 +164,38 @@ def _sin_extraccion_de_no_vigentes(
     return siguiente if vigente else None
 
 
+def _lo_que_falta_a_los_recuperados(
+    contenedor: Contenedor, trabajo: Trabajo, recuperados: Sequence[Documento]
+) -> list[tuple[Etapa, UUID]]:
+    """Lo que se omitió mientras el ZIP anterior de esos hijos estuvo retirado; la `extraccion` se pide aparte.
+
+    La `lectura` de los que no la tienen y, de los leídos, la `clasificacion` y las `validacion` que faltan.
+    """
+    if not recuperados:
+        return []
+    owner_id = OwnerId(trabajo.owner_id)
+    trabajos = contenedor.trabajos.listar_ambito(
+        Ambito.licitacion, trabajo.ambito_id, tipo_propietario=trabajo.tipo_propietario, owner_id=owner_id
+    )
+    pedidos = {(t.etapa, t.unidad_id) for t in trabajos}
+    ids = {d.id for d in recuperados}
+    leidos = {t.unidad_id for t in trabajos if (t.etapa, t.estado) == (Etapa.lectura, EstadoTrabajo.hecho)} & ids
+    activas = contenedor.etapas.activas()
+    faltan = [(Etapa.lectura, d.id) for d in recuperados if (Etapa.lectura, d.id) not in pedidos]
+    if Etapa.clasificacion in activas:
+        faltan += [(Etapa.clasificacion, d) for d in sorted(leidos) if (Etapa.clasificacion, d) not in pedidos]
+    if Etapa.validacion in activas:
+        requisitos, _ = contenedor.requisitos.listar(trabajo.ambito_id, owner_id=owner_id, limite=None)
+        faltan += [
+            (Etapa.validacion, x.requisito.id)
+            for x in requisitos
+            if x.requisito.documento_id in leidos
+            and x.requisito.estado_revision is None
+            and (Etapa.validacion, x.requisito.id) not in pedidos
+        ]
+    return faltan
+
+
 def cerrar(
     contenedor: Contenedor,
     trabajo: Trabajo,
@@ -195,6 +227,7 @@ def cerrar(
     if estado is EstadoTrabajo.hecho and not isinstance(resultado, EtapaOmitida):
         if isinstance(resultado, ResultadoExpansion):  # el ZIP no encadena: se lee cada uno de sus archivos
             unidades = [(Etapa.lectura, hijo.documento.id) for hijo in resultado.hijos]
+            unidades += _lo_que_falta_a_los_recuperados(contenedor, trabajo, resultado.recuperados)
         else:
             siguiente = etapa_siguiente(trabajo.ambito, trabajo.etapa, contenedor.etapas.activas())
             siguiente = _sin_extraccion_de_no_vigentes(contenedor, trabajo, siguiente, resultado)

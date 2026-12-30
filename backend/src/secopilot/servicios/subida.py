@@ -331,11 +331,12 @@ def reemplazar(
     try:
         _encolar(contenedor, destino, nuevo.id, owner_id)
     except Exception:
-        _limpiar(
+        deshecho = _limpiar(
             f"deshacer el reemplazo del documento {anterior.id}",
             lambda: contenedor.documentos.deshacer_reemplazo(nuevo, retirados, owner_id=owner_id),
         )
-        _borrar_objeto(contenedor, clave, owner_id)
+        if deshecho:  # si la fila sigue, la reconciliación encola su lectura y necesita el original
+            _borrar_objeto(contenedor, clave, owner_id)
         raise
     return nuevo, retirados
 
@@ -353,13 +354,15 @@ def encolar_lectura(
 
 
 def deshacer(contenedor: Contenedor, destino: DestinoSubida, guardado: DocumentoGuardado, *, owner_id: OwnerId) -> None:
-    """Borra la fila y el objeto de lo guardado. Cada paso se intenta aunque el otro falle.
+    """Borra la fila y el objeto de lo guardado; si la fila no se puede borrar, el objeto se queda.
+
+    Así, la fila que quede tiene su original y la reconciliación puede encolar su lectura.
 
     No toca la cola: solo vale mientras no hay trabajo `lectura` (antes de `encolar_lectura` o cuando esta falló).
     """
     documento_id = guardado.documento.id
-    _limpiar(f"borrar el documento {documento_id}", lambda: destino.eliminar(contenedor, documento_id, owner_id))
-    _borrar_objeto(contenedor, guardado.clave, owner_id)
+    if _limpiar(f"borrar el documento {documento_id}", lambda: destino.eliminar(contenedor, documento_id, owner_id)):
+        _borrar_objeto(contenedor, guardado.clave, owner_id)
 
 
 def _medir_archivo(contenido: BinaryIO) -> tuple[int, bytes]:
@@ -380,12 +383,14 @@ def _huella_contenido(contenido: BinaryIO) -> str:
     return resumen.hexdigest()
 
 
-def _limpiar(descripcion: str, accion: Callable[[], None]) -> None:
-    """Ejecuta una compensación: si falla, lo registra y sigue, para que salga el error que la provocó."""
+def _limpiar(descripcion: str, accion: Callable[[], None]) -> bool:
+    """Ejecuta una compensación y dice si salió; si falla, lo registra y sigue, para que salga el error original."""
     try:
         accion()
     except Exception:
         registro.exception("No se pudo %s al compensar una subida fallida", descripcion)
+        return False
+    return True
 
 
 def _borrar_objeto(contenedor: Contenedor, clave: str, owner_id: OwnerId) -> None:

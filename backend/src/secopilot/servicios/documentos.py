@@ -226,24 +226,32 @@ def reemplazar_documento(
     if isinstance(resultado, RechazoArchivo):
         raise ReemplazoRechazado(resultado.causa)
     nuevo, retirados = resultado
-    calculadas = vigencias_del_sistema(contenedor.documentos.listar(licitacion_id, owner_id=owner_id))
+    calculadas: dict[UUID, Vigencia] = {}
+    try:
+        calculadas = vigencias_del_sistema(contenedor.documentos.listar(licitacion_id, owner_id=owner_id))
+    except Exception:  # el reemplazo ya está hecho
+        registro.exception("No se pudo calcular la vigencia tras reemplazar en la licitación %s", licitacion_id)
     _tras_retirar(contenedor, licitacion_id, retirados, owner_id=owner_id)
     return DocumentoConEstado(nuevo, EstadoDocumento.en_cola, vigencia_sistema=calculadas.get(nuevo.id))
 
 
 def _tras_retirar(contenedor: Contenedor, licitacion_id: UUID, retirados: Sequence[UUID], *, owner_id: OwnerId) -> None:
-    """Purga la caché de OCR de lo que ya no tiene ningún documento y pide las extracciones que ahora faltan."""
-    huellas = {
-        d.huella_sha256
-        for d in contenedor.documentos.listar(licitacion_id, owner_id=owner_id)
-        if d.id in set(retirados)
-    }
+    """Purga la caché de OCR de lo que ya no tiene ningún documento y pide las extracciones que ahora faltan.
+
+    La retirada ya está confirmada: un fallo aquí se registra y no sale como error. La reconciliación pide las
+    extracciones que no se encolaron.
+    """
     try:
+        documentos = contenedor.documentos.listar(licitacion_id, owner_id=owner_id)
+        huellas = {d.huella_sha256 for d in documentos if d.id in set(retirados)}
         sobran = huellas - contenedor.documentos.huellas_en_uso(huellas, owner_id=owner_id)
         contenedor.ocr.purgar_cache(sobran, owner_id=owner_id)
-    except Exception:  # la retirada ya está hecha: una caché que sobra no la deshace
+    except Exception:  # una caché que sobra no deshace nada
         registro.exception("No se pudo purgar la caché de OCR de la licitación %s", licitacion_id)
-    encolar_pendientes(contenedor, licitacion_id, owner_id=owner_id)
+    try:
+        encolar_pendientes(contenedor, licitacion_id, owner_id=owner_id)
+    except Exception:
+        registro.exception("No se pudieron encolar las extracciones de la licitación %s", licitacion_id)
 
 
 def _con_estado(

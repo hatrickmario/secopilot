@@ -606,6 +606,9 @@ class AlmacenTrabajosMemoria:
         """Como `persistencia.documentos.escribir_expansion`: los ids de los hijos que resultaron duplicados."""
         omitidos: set[UUID] = set()
         rechazados = list(resultado.rechazados)
+        if resultado.recuperados:
+            assert self.documentos is not None  # noqa: S101 - el `Contenedor` lo asigna
+            self.documentos.recuperar(resultado.recuperados, owner_id=resultado.owner_id)
         for hijo in resultado.hijos:
             documento = hijo.documento
             try:
@@ -925,6 +928,26 @@ class DocumentoRepositorioMemoria:
         with self._cerrojo:
             self.eliminar(nuevo.id, licitacion_id=nuevo.licitacion_id, owner_id=owner_id)
             self._cambiar(set(retirados), retirado_en=None, reemplazado_por=None)
+
+    def recuperar(self, documentos: Collection[Documento], *, owner_id: OwnerId) -> None:
+        """Como `escribir_expansion` en SQL: los hijos recuperados pasan a su ZIP nuevo, sin retirar."""
+        nuevos = {d.id: d for d in documentos}
+        with self._cerrojo:
+            self._documentos = [
+                (
+                    dueno,
+                    replace(
+                        x,
+                        origen_zip_id=nuevos[x.id].origen_zip_id,
+                        nombre=nuevos[x.id].nombre,
+                        ruta_interna=nuevos[x.id].ruta_interna,
+                        retirado_en=None,
+                    )
+                    if dueno == owner_id and x.id in nuevos
+                    else x,
+                )
+                for dueno, x in self._documentos
+            ]
 
     def huellas_en_uso(self, huellas: Collection[str], *, owner_id: OwnerId) -> set[str]:
         with self._cerrojo:

@@ -15,7 +15,7 @@ import tempfile
 import zipfile
 import zlib
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
@@ -44,6 +44,7 @@ from secopilot.dominio.zip import (
     LimitesZip,
     ResultadoExpansion,
     es_ignorada,
+    hijos_recuperables,
     limites_zip,
     nombre_de_entrada,
     normalizar_separadores,
@@ -311,7 +312,14 @@ def expandir_documento(
         descomprimido_max_gb=umbrales.zip_descomprimido_max_gb,
         razon_max=umbrales.zip_razon_compresion_max,
     )
+    # El mismo archivo que en el ZIP reemplazado no es un duplicado: su fila pasa a este.
+    recuperables = (
+        hijos_recuperables(zip_adjunto, [d for d in destino if isinstance(d, Documento)])
+        if isinstance(zip_adjunto, Documento)
+        else {}
+    )
     hijos: list[HijoDeZip] = []
+    recuperados: list[Documento] = []
     with tempfile.TemporaryDirectory() as directorio:
         try:
             expansion = expandir(
@@ -320,7 +328,7 @@ def expandir_documento(
                 formatos_admitidos=umbrales.formatos_admitidos_repositorio
                 if en_repositorio
                 else umbrales.formatos_admitidos,
-                huellas_existentes={d.huella_sha256: d.id for d in destino},
+                huellas_existentes={d.huella_sha256: d.id for d in destino if d.huella_sha256 not in recuperables},
                 limite_archivo_bytes=umbrales.subida_max_archivo_mb * MB,
                 directorio=Path(directorio),
             )
@@ -328,6 +336,18 @@ def expandir_documento(
             raise EtapaFallida(CAUSA_ZIP_ILEGIBLE) from None
         try:
             for archivo in expansion.archivos:
+                anterior = recuperables.get(archivo.huella)
+                if anterior is not None:  # su original y lo que ya se leyó siguen guardados
+                    recuperados.append(
+                        replace(
+                            anterior,
+                            origen_zip_id=zip_adjunto.id,
+                            nombre=nombre_con_ruta(f"{zip_adjunto.nombre}/{archivo.ruta_interna}"),
+                            ruta_interna=archivo.ruta_interna,
+                            retirado_en=None,
+                        )
+                    )
+                    continue
                 hijo = _hijo(contenedor, trabajo, zip_adjunto, archivo)
                 hijos.append(hijo)  # antes de subir: una subida a medias también se borra
                 with archivo.ruta_temporal.open("rb") as contenido:
@@ -342,6 +362,7 @@ def expandir_documento(
         documento_id=zip_adjunto.id,
         hijos=tuple(hijos),
         rechazados=tuple(expansion.rechazados),
+        recuperados=tuple(recuperados),
     )
 
 

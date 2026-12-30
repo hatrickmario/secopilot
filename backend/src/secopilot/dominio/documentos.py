@@ -149,8 +149,15 @@ class Clasificacion:
 
 
 def clasificacion_heredada(anterior: Clasificacion) -> Clasificacion:
-    """Lo que hereda el documento que reemplaza a otro: las correcciones del usuario, salvo la de vigencia."""
+    """Lo que hereda el documento que reemplaza a otro: rol, versión y categorías; la vigencia corregida, no.
+
+    Los valores del sistema son provisionales, hasta que su `clasificacion` los sobrescriba: sin ellos, reemplazar un
+    definitivo devolvería la vigencia al proyecto mientras tanto.
+    """
     return Clasificacion(
+        rol_sistema=anterior.rol_sistema,
+        version_sistema=anterior.version_sistema,
+        categorias_sistema=anterior.categorias_sistema,
         rol_usuario=anterior.rol_usuario,
         version_usuario=anterior.version_usuario,
         categorias_usuario=anterior.categorias_usuario,

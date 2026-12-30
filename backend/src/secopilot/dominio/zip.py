@@ -5,6 +5,7 @@ Un ZIP puede ser hostil: aquí se decide qué rutas no se admiten, qué entradas
 
 import re
 import stat
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import ClassVar
 from uuid import UUID
@@ -78,7 +79,8 @@ class HijoDeZip:
 class ResultadoExpansion:
     """Lo que deja la etapa `lectura` de un ZIP; lo escribe `AlmacenTrabajos.cerrar`.
 
-    `documento_id` es el del ZIP y `ambito_id`, el de su trabajo (la licitación o la empresa).
+    `documento_id` es el del ZIP y `ambito_id`, el de su trabajo (la licitación o la empresa). `recuperados` son hijos
+    retirados de un ZIP anterior que este trae iguales: se actualiza su fila, ya como queda (ver `hijos_recuperables`).
     """
 
     tipo_propietario: TipoPropietario
@@ -88,3 +90,21 @@ class ResultadoExpansion:
     hijos: tuple[HijoDeZip, ...]
     rechazados: tuple[RechazadoZip, ...]
     causa_retirado: ClassVar[str] = CAUSA_DOCUMENTO_RETIRADO
+    recuperados: tuple[Documento, ...] = ()
+
+
+def hijos_recuperables(zip_nuevo: Documento, documentos: Collection[Documento]) -> dict[str, Documento]:
+    """Por huella, los hijos que `zip_nuevo` puede recuperar de los ZIP que reemplaza.
+
+    Son los que retiró el reemplazo de su ZIP (mismo `retirado_en` que él): uno retirado a mano antes no vuelve. Se
+    miran los del ZIP reemplazado y, si nunca llegó a tener hijos (se reemplazó sin expandirse), los del anterior.
+    """
+    por_id = {d.id: d for d in documentos}
+    anterior_id = zip_nuevo.reemplaza_a
+    while anterior_id is not None:
+        anterior = por_id[anterior_id]
+        hijos = [d for d in documentos if d.origen_zip_id == anterior.id]
+        if hijos:
+            return {d.huella_sha256: d for d in hijos if d.retirado_en == anterior.retirado_en}
+        anterior_id = anterior.reemplaza_a
+    return {}

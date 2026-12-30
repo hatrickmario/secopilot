@@ -8,10 +8,19 @@ from uuid import UUID, uuid4
 import pytest
 
 from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId
-from secopilot.dominio.documentos import Documento, DocumentoRetirado, RolDocumento, TipoContenido
+from secopilot.dominio.documentos import (
+    Documento,
+    DocumentoRetirado,
+    ResultadoClasificacion,
+    RolDocumento,
+    TipoContenido,
+    VersionDocumento,
+)
 from secopilot.dominio.licitaciones import EstadoLicitacion, FichaSecop, Licitacion, LicitacionPublicada
+from secopilot.dominio.publicacion import CondicionPublicacion
 from secopilot.dominio.requisitos import huella_requisito
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
+from secopilot.servicios import documentos as servicio_documentos
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import (
     ArchivoSubido,
@@ -21,7 +30,7 @@ from secopilot.servicios.documentos import (
     retirar_documento,
 )
 from secopilot.servicios.precedencia import encolar_pendientes
-from secopilot.servicios.publicacion import publicar_licitacion
+from secopilot.servicios.publicacion import PublicacionNoPermitida, publicar_licitacion
 from secopilot.servicios.trabajos import reintentar_trabajo
 from secopilot.trabajos import cola
 from secopilot.trabajos.worker import drenar
@@ -286,3 +295,150 @@ def test_reemplazar_en_una_publicada_no_deja_nada() -> None:
             ArchivoSubido("SINT2.pdf", io.BytesIO(_pdf("SINT dos"))),
             owner_id=ADMIN,
         )
+
+
+def _reemplazar(montaje: _Montaje, documento_id: UUID, nombre: str, contenido: bytes) -> UUID:
+    archivo = ArchivoSubido(nombre, io.BytesIO(contenido))
+    return reemplazar_documento(montaje.contenedor, montaje.id, documento_id, archivo, owner_id=ADMIN).documento.id
+
+
+def _hijo_de(montaje: _Montaje, zip_id: UUID, ruta: str) -> Documento:
+    documentos = montaje.contenedor.documentos.listar(montaje.id, owner_id=ADMIN)
+    return next(d for d in documentos if d.origen_zip_id == zip_id and d.ruta_interna == ruta)
+
+
+def _zip(**archivos: str) -> bytes:
+    return zip_sint({f"SINT-{n}.pdf": _pdf(f"SINT {t}") for n, t in archivos.items()})
+
+
+def _quitar_trabajos(montaje: _Montaje, unidad_id: UUID) -> None:
+    """Como las etapas omitidas de un documento retirado: sus filas desaparecen."""
+    almacen: Any = montaje.contenedor.trabajos
+    for trabajo in [t for t in montaje.trabajos() if t.unidad_id == unidad_id]:
+        del almacen._trabajos[trabajo.id]
+        del almacen._por_huella[trabajo.huella_trabajo]
+
+
+def _etapas_de(montaje: _Montaje, unidad_id: UUID) -> list[tuple[Etapa, EstadoTrabajo]]:
+    return [(t.etapa, t.estado) for t in montaje.trabajos() if t.unidad_id == unidad_id]
+
+
+@pytest.mark.parametrize("omitida", [Etapa.lectura, Etapa.clasificacion])
+def test_el_hijo_recuperado_por_un_zip_vuelve_a_pedir_lo_que_se_omitio(omitida: Etapa) -> None:
+    montaje = _Montaje("lectura", "clasificacion")
+    v1 = montaje.adjuntar("SINT-v1.zip", _zip(a="a", b="b"))
+    drenar(montaje.contenedor, etapas={"lectura"})
+    hijo = _hijo_de(montaje, v1, "SINT-a.pdf")
+    v2 = _reemplazar(montaje, v1, "SINT-v2.zip", _zip(a="a", b="c"))
+    if omitida is Etapa.lectura:
+        _quitar_trabajos(montaje, hijo.id)
+    else:
+        drenar(montaje.contenedor, etapas={"clasificacion"})  # las del ZIP retirado se omiten
+        assert _etapas_de(montaje, hijo.id) == [(Etapa.lectura, EstadoTrabajo.hecho)]
+
+    drenar(montaje.contenedor, etapas={"lectura"})
+
+    assert _hijo_de(montaje, v2, "SINT-a.pdf").id == hijo.id
+    esperadas = [(Etapa.lectura, EstadoTrabajo.hecho), (Etapa.clasificacion, EstadoTrabajo.pendiente)]
+    assert _etapas_de(montaje, hijo.id) == esperadas
+
+
+def test_el_hijo_recuperado_vuelve_a_pedir_la_validacion_que_falta(monkeypatch: pytest.MonkeyPatch) -> None:
+    montaje = _Montaje("lectura", "validacion")
+    v1 = montaje.adjuntar("SINT-v1.zip", _zip(a="a"))
+    drenar(montaje.contenedor)
+    hijo = _hijo_de(montaje, v1, "SINT-a.pdf")
+    sin_validar, validado = uuid4(), uuid4()
+    requisitos = [
+        type("_X", (), {"requisito": type("_R", (), {"id": i, "documento_id": hijo.id, "estado_revision": e})()})()
+        for i, e in ((sin_validar, None), (validado, "SINT"))
+    ]
+    _reemplazar(montaje, v1, "SINT-v2.zip", _zip(a="a", b="b"))
+    monkeypatch.setattr(montaje.contenedor.requisitos, "listar", lambda *a, **kw: (requisitos, 2))
+
+    drenar(montaje.contenedor, etapas={"lectura"})
+
+    assert _etapas_de(montaje, sin_validar) == [(Etapa.validacion, EstadoTrabajo.pendiente)]
+    assert _etapas_de(montaje, validado) == []
+
+
+def test_un_zip_anidado_recupera_sus_hijos_aunque_el_intermedio_no_se_haya_expandido() -> None:
+    montaje = _Montaje()
+    anidado = zip_sint({"SINT-dentro.zip": _zip(a="a")})
+    v1 = montaje.adjuntar("SINT-v1.zip", anidado)
+    drenar(montaje.contenedor)
+    hijo = _hijo_de(montaje, v1, "SINT-dentro.zip/SINT-a.pdf")
+    v2 = _reemplazar(montaje, v1, "SINT-v2.zip", _zip(z="z"))
+    v3 = _reemplazar(montaje, v2, "SINT-v3.zip", zip_sint({"SINT-dentro.zip": _zip(a="a", b="b")}))
+
+    drenar(montaje.contenedor)
+
+    recuperado = _hijo_de(montaje, v3, "SINT-dentro.zip/SINT-a.pdf")
+    assert (recuperado.id, recuperado.retirado_en) == (hijo.id, None)
+    assert recuperado.nombre == "SINT-v3.zip/SINT-dentro.zip/SINT-a.pdf"
+
+
+def test_si_no_se_puede_deshacer_el_reemplazo_el_objeto_se_queda_y_la_reconciliacion_lo_lee(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    montaje = _Montaje()
+    documento = montaje.adjuntar("SINT.pdf", _pdf())
+    drenar(montaje.contenedor)
+
+    def fallar(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("SINT")
+
+    with pytest.MonkeyPatch.context() as parche:
+        parche.setattr(montaje.contenedor.trabajos, "encolar", fallar)
+        parche.setattr(montaje.contenedor.documentos, "deshacer_reemplazo", fallar)
+        with pytest.raises(RuntimeError):
+            _reemplazar(montaje, documento, "SINT2.pdf", _pdf("SINT dos"))
+    (nuevo,) = [d for d in montaje.contenedor.documentos.listar(montaje.id, owner_id=ADMIN) if d.id != documento]
+
+    cola.reconciliar_documentos_sin_trabajo(montaje.contenedor)
+    drenar(montaje.contenedor)
+
+    assert montaje.estado(nuevo.id).estado.value == "procesado"
+
+
+def test_un_reemplazo_del_sistema_sin_clasificar_impide_publicar_aunque_herede_la_vigencia() -> None:
+    montaje = _Montaje("lectura", "clasificacion")
+    proyecto = montaje.adjuntar("SINT-p.pdf", _pdf("SINT p"))
+    definitivo = montaje.adjuntar("SINT-d.pdf", _pdf("SINT d"))
+    drenar(montaje.contenedor, etapas={"lectura"})
+    almacen: Any = montaje.contenedor.trabajos
+    for documento, version in ((proyecto, VersionDocumento.proyecto), (definitivo, VersionDocumento.definitivo)):
+        montaje.contenedor.documentos.escribir_clasificacion(  # type: ignore[attr-defined]
+            ResultadoClasificacion(
+                TipoPropietario.administracion, ADMIN, montaje.id, documento, RolDocumento.pliego, version, ()
+            )
+        )
+        trabajo = almacen.reclamar({Etapa.clasificacion})
+        almacen.cerrar(trabajo.id, trabajo.token_reclamo, EstadoTrabajo.hecho)
+    nuevo = _reemplazar(montaje, proyecto, "SINT-p2.pdf", _pdf("SINT p2"))
+    drenar(montaje.contenedor, etapas={"lectura"})
+    montaje.fallar(Etapa.clasificacion)
+
+    assert montaje.estado(nuevo).estado.value == "sin_clasificar"
+    with pytest.raises(PublicacionNoPermitida) as error:
+        montaje.publicar()
+    assert CondicionPublicacion.documentos_sin_clasificar in error.value.condiciones
+
+
+@pytest.mark.parametrize("operacion", ["retirar", "reemplazar"])
+def test_un_fallo_despues_de_confirmar_no_sale_como_error(operacion: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    montaje = _Montaje()
+    documento = montaje.adjuntar("SINT.pdf", _pdf())
+    drenar(montaje.contenedor)
+
+    def fallar(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("SINT")
+
+    monkeypatch.setattr(servicio_documentos, "encolar_pendientes", fallar)
+
+    if operacion == "retirar":
+        montaje.retirar(documento)
+    else:
+        _reemplazar(montaje, documento, "SINT2.pdf", _pdf("SINT dos"))
+
+    assert montaje.vigencia_retirada(documento)

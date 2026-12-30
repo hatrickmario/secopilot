@@ -8,15 +8,18 @@ from collections.abc import Callable
 from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
 from alembic import command
-from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, Perfil
+from secopilot.dominio.cuentas import OWNER_ADMINISTRACION, OwnerId, Perfil
 from secopilot.dominio.documentos import Documento
+from secopilot.dominio.requisitos import huella_requisito
 from secopilot.dominio.trabajos import Ambito, EstadoTrabajo, Etapa
 from secopilot.ia.modelo import ClienteSimulado, ClienteValidado
-from secopilot.persistencia.base import crear_motor
+from secopilot.persistencia.base import crear_fabrica, crear_motor
+from secopilot.persistencia.ocr import OcrRepositorio
 from secopilot.persistencia.requisitos import RequisitoRepositorio
 from secopilot.servicios.contenedor import Contenedor
 from secopilot.servicios.documentos import ArchivoSubido, reemplazar_documento, retirar_documento
@@ -25,6 +28,7 @@ from secopilot.servicios.trabajos import reintentar_trabajo
 from secopilot.trabajos.cola import reconciliar_documentos_sin_trabajo
 from secopilot.trabajos.worker import drenar
 from tests.fabricas.pdf import pdf_cifrado, pliego_sint
+from tests.fabricas.zip import zip_sint
 from tests.integracion.conftest import BASE_MIGRACIONES, configuracion_alembic, url_de_root
 from tests.integracion.test_lectura_mariadb import _adjuntar, _licitacion
 from tests.integracion.test_lectura_mariadb import _contenedor as _contenedor_lectura
@@ -111,28 +115,109 @@ def test_reconciliar_encola_la_lectura_del_documento_sin_trabajo(fabrica_cola: s
     assert [(t.etapa, t.unidad_id) for t in trabajos] == [(Etapa.lectura, documento_id)]
 
 
-def test_la_migracion_del_linaje_rellena_las_filas_que_ya_existian(recrear_base: Callable[[str], None]) -> None:
+def _documentos(contenedor: Contenedor, licitacion_id: UUID) -> list[Documento]:
+    return contenedor.documentos.listar(licitacion_id, owner_id=ADMIN)
+
+
+def _con_zip(fabrica: sessionmaker[Session], extracciones: int) -> tuple[Contenedor, UUID, UUID, bytes]:
+    """Un ZIP con `a` y `b`, que citan la misma línea, expandido y extraído; devuelve también el contenido de `a`."""
+    contenedor, licitacion_id, _ = _montaje(fabrica, pliego_sint(1, "SINT suelto"), *([REQUISITOS] * extracciones))
+    with fabrica.begin() as sesion:  # solo interesa el ZIP
+        sesion.execute(text("DELETE FROM trabajos"))
+    a = pliego_sint(1, f"{LINEA}\nSINT a")
+    contenido = zip_sint({"SINT-a.pdf": a, "SINT-b.pdf": pliego_sint(1, f"{LINEA}\nSINT b")})
+    (zip_id,) = _adjuntar(contenedor, licitacion_id, ("SINT-v1.zip", contenido))
+    drenar(contenedor)
+    return contenedor, licitacion_id, zip_id, a
+
+
+def test_retirar_un_zip_retira_sus_hijos_con_la_misma_hora(fabrica_cola: sessionmaker[Session]) -> None:
+    contenedor, licitacion_id, zip_id, _ = _con_zip(fabrica_cola, 2)
+
+    retirar_documento(contenedor, licitacion_id, zip_id, owner_id=ADMIN)
+
+    del_zip = [d for d in _documentos(contenedor, licitacion_id) if zip_id in (d.id, d.origen_zip_id)]
+    assert len(del_zip) == 3
+    assert len({d.retirado_en for d in del_zip}) == 1
+    assert del_zip[0].retirado_en is not None
+
+
+def test_reemplazar_un_zip_pasa_la_fila_del_archivo_igual_al_nuevo(fabrica_cola: sessionmaker[Session]) -> None:
+    contenedor, licitacion_id, v1, a = _con_zip(fabrica_cola, 3)
+    antes = {d.ruta_interna: d for d in _documentos(contenedor, licitacion_id) if d.origen_zip_id == v1}
+    propuestas = {x.requisito.documento_id: x.requisito for x in _requisitos(contenedor, licitacion_id)}
+
+    contenido = zip_sint({"SINT-a.pdf": a, "SINT-b.pdf": pliego_sint(1, f"{LINEA}\nSINT otro b")})
+    archivo = ArchivoSubido("SINT-v2.zip", io.BytesIO(contenido))
+    v2 = reemplazar_documento(contenedor, licitacion_id, v1, archivo, owner_id=ADMIN).documento
+    drenar(contenedor)
+
+    documentos = {d.id: d for d in _documentos(contenedor, licitacion_id)}
+    recuperado = documentos[antes["SINT-a.pdf"].id]
+    assert (recuperado.origen_zip_id, recuperado.retirado_en) == (v2.id, None)
+    assert recuperado.nombre == "SINT-v2.zip/SINT-a.pdf"
+    assert recuperado.linaje == antes["SINT-a.pdf"].linaje
+    assert documentos[antes["SINT-b.pdf"].id].retirado_en is not None
+    despues = {x.requisito.documento_id: x.requisito for x in _requisitos(contenedor, licitacion_id)}
+    assert despues[recuperado.id].id == propuestas[recuperado.id].id
+    assert contenedor.documentos.obtener(v2.id, licitacion_id=licitacion_id, owner_id=ADMIN) is not None
+
+
+def test_si_no_se_puede_encolar_el_reemplazo_se_deshace(
+    fabrica_cola: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contenedor, licitacion_id, v1, _ = _con_zip(fabrica_cola, 2)
+    antes = sorted(_documentos(contenedor, licitacion_id), key=lambda d: d.id)
+
+    def fallar(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("SINT")
+
+    monkeypatch.setattr(contenedor.trabajos, "encolar", fallar)
+    archivo = ArchivoSubido("SINT-v2.zip", io.BytesIO(zip_sint({"SINT-c.pdf": pliego_sint(1, "SINT c")})))
+
+    with pytest.raises(RuntimeError):
+        reemplazar_documento(contenedor, licitacion_id, v1, archivo, owner_id=ADMIN)
+
+    assert sorted(_documentos(contenedor, licitacion_id), key=lambda d: d.id) == antes
+
+
+def test_la_cache_de_ocr_y_las_huellas_en_uso_son_de_cada_propietario(fabrica_cola: sessionmaker[Session]) -> None:
+    contenedor, licitacion_id, documento_id = _montaje(fabrica_cola, pliego_sint(1, f"SINT {uuid4()}"))
+    documento = contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=ADMIN)
+    assert documento is not None
+    huella, otro = documento.huella_sha256, OwnerId(uuid4())
+    ocr = OcrRepositorio(fabrica_cola)
+    for propietario in (ADMIN, otro):
+        ocr.guardar_cache(huella, "v", 1, {"SINT": 1}, owner_id=propietario)
+
+    assert contenedor.documentos.huellas_en_uso({huella}, owner_id=ADMIN) == {huella}
+    assert contenedor.documentos.huellas_en_uso({huella}, owner_id=otro) == set()
+    ocr.purgar_cache({huella}, owner_id=ADMIN)
+
+    assert ocr.cache(huella, "v", 1, owner_id=ADMIN) is None
+    assert ocr.cache(huella, "v", 1, owner_id=otro) == {"SINT": 1}
+
+
+def test_la_migracion_del_linaje_no_cambia_la_huella_de_lo_que_ya_existia(
+    recrear_base: Callable[[str], None],
+) -> None:
     recrear_base(BASE_MIGRACIONES)
     destino = url_de_root(BASE_MIGRACIONES)
     config = configuracion_alembic(destino)
     motor = crear_motor(destino.render_as_string(hide_password=False))
     try:
-        command.upgrade(config, "0023")
-        documento_id, empresa = uuid4(), uuid4()
-        with motor.begin() as conexion:
-            conexion.execute(
-                text(
-                    "INSERT INTO documentos (id, tipo_propietario, owner_id, nombre, huella_sha256, tamano_bytes, "
-                    "creado_en) VALUES (:id, 'empresa', :empresa, 'SINT.pdf', :huella, 1, NOW())"
-                ),
-                {"id": str(documento_id), "empresa": str(empresa), "huella": "0" * 64},
-            )
+        command.upgrade(config, "head")
+        contenedor, licitacion_id, documento_id = _montaje(crear_fabrica(motor), pliego_sint(1, LINEA), REQUISITOS)
+        drenar(contenedor)
+        (propuesta,) = _requisitos(contenedor, licitacion_id)
 
+        command.downgrade(config, "0023")  # las filas quedan como antes de EBI-84
         command.upgrade(config, "head")
 
-        with motor.connect() as conexion:
-            linaje, retirado = conexion.execute(text("SELECT linaje_id, retirado_en FROM documentos")).one()
-        assert UUID(str(linaje)) == documento_id
-        assert retirado is None
+        documento = contenedor.documentos.obtener(documento_id, licitacion_id=licitacion_id, owner_id=ADMIN)
+        assert documento is not None
+        assert (documento.linaje, documento.retirado_en) == (documento_id, None)
+        requisito = propuesta.requisito
+        assert huella_requisito(documento.linaje, requisito.pagina, requisito.texto_literal) == requisito.huella
     finally:
         motor.dispose()

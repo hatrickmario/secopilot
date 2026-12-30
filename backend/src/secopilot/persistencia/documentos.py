@@ -5,7 +5,8 @@ veces el mismo contenido es un duplicado, con cualquier nombre. Un documento de 
 `owner_id` = la empresa; `ambito_id` (columna generada) es el uno o el otro, y es lo que hace único el índice.
 """
 
-from collections.abc import Collection
+import time
+from collections.abc import Callable, Collection
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -25,7 +26,7 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from secopilot.dominio.bloques import ResultadoLectura
@@ -53,6 +54,7 @@ from secopilot.dominio.requisitos import CategoriaRequisito
 from secopilot.dominio.trabajos import TipoPropietario
 from secopilot.dominio.zip import ResultadoExpansion
 from secopilot.persistencia.base import HORA, Base
+from secopilot.persistencia.interbloqueos import repetir_si_hay_interbloqueo
 from secopilot.persistencia.licitaciones import bloquear_licitacion, subir_version_cambios
 
 HUELLA_UNICA = "uq_documentos_ambito_huella"
@@ -268,6 +270,17 @@ def escribir_expansion(sesion: Session, resultado: ResultadoExpansion) -> set[UU
     Se insertan por orden de huella: así dos ZIP del mismo destino con archivos comunes toman los bloqueos del índice
     único en el mismo orden. Dentro de un ZIP no hay huellas repetidas; los rechazos conservan el orden del ZIP.
     """
+    for recuperado in resultado.recuperados:
+        sesion.execute(
+            update(DocumentoFila)
+            .where(DocumentoFila.id == recuperado.id, DocumentoFila.owner_id == resultado.owner_id)
+            .values(
+                origen_zip_id=recuperado.origen_zip_id,
+                nombre=recuperado.nombre,
+                ruta_interna=recuperado.ruta_interna,
+                retirado_en=None,
+            )
+        )
     repetidos: dict[UUID, UUID | None] = {}  # id del hijo que no se creó -> id del que ya estaba
     for hijo in sorted(resultado.hijos, key=lambda h: h.documento.huella_sha256):
         documento = hijo.documento
@@ -321,8 +334,9 @@ def escribir_expansion(sesion: Session, resultado: ResultadoExpansion) -> set[UU
 class DocumentoRepositorio:
     """`RepositorioDocumentos` (`servicios.puertos`) sobre la tabla `documentos`. Todo filtra por `owner_id`."""
 
-    def __init__(self, fabrica: sessionmaker[Session]) -> None:
+    def __init__(self, fabrica: sessionmaker[Session], *, esperar: Callable[[float], None] = time.sleep) -> None:
         self._fabrica = fabrica
+        self._esperar = esperar  # solo lo cambian las pruebas
 
     def crear(self, documento: Documento, *, owner_id: OwnerId) -> None:
         """Guarda el documento; `DocumentoExistente` si la licitación ya tiene esa huella."""
@@ -349,12 +363,16 @@ class DocumentoRepositorio:
         self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId, retirado_en: datetime
     ) -> list[UUID]:
         """Retira el documento (y los hijos de un ZIP) y anota el cambio; `LicitacionPublicada` si no es un borrador."""
-        with self._fabrica.begin() as sesion:
-            if bloquear_licitacion(sesion, licitacion_id, owner_id=owner_id) is not EstadoLicitacion.borrador:
-                raise LicitacionPublicada(licitacion_id)
-            retirados = _retirar(sesion, documento_id, licitacion_id, owner_id, retirado_en)
-            subir_version_cambios(sesion, licitacion_id)
-            return retirados
+
+        def transaccion() -> list[UUID]:
+            with self._fabrica.begin() as sesion:
+                if bloquear_licitacion(sesion, licitacion_id, owner_id=owner_id) is not EstadoLicitacion.borrador:
+                    raise LicitacionPublicada(licitacion_id)
+                retirados = _retirar(sesion, documento_id, licitacion_id, owner_id, retirado_en)
+                subir_version_cambios(sesion, licitacion_id)
+                return retirados
+
+        return repetir_si_hay_interbloqueo(transaccion, OperationalError, self._esperar)
 
     def reemplazar(self, nuevo: Documento, *, owner_id: OwnerId, retirado_en: datetime) -> list[UUID]:
         """Crea `nuevo` y retira `nuevo.reemplaza_a` (y sus hijos) en una transacción; da los retirados.
@@ -364,7 +382,8 @@ class DocumentoRepositorio:
         """
         anterior_id = nuevo.reemplaza_a
         assert anterior_id is not None  # noqa: S101 - lo construye `subida`
-        try:
+
+        def transaccion() -> list[UUID]:
             with self._fabrica.begin() as sesion:
                 licitacion_id = nuevo.licitacion_id
                 if bloquear_licitacion(sesion, licitacion_id, owner_id=owner_id) is not EstadoLicitacion.borrador:
@@ -380,6 +399,9 @@ class DocumentoRepositorio:
                 sesion.add(a_fila(nuevo, owner_id))
                 subir_version_cambios(sesion, licitacion_id)
                 return retirados
+
+        try:
+            return repetir_si_hay_interbloqueo(transaccion, OperationalError, self._esperar)
         except IntegrityError as error:
             if not _es_huella_repetida(error):
                 raise
