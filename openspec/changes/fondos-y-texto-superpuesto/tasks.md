@@ -39,14 +39,31 @@ none
 
 ## Desviaciones
 
-Sin cambios en `## Public interface`. Precisiones y diferencias con `design.md`:
+Sin cambios en `## Public interface`. Precisiones y diferencias con `design.md` (protegido), casi todas del Gate 2:
 
-- **Fino blanco fuera de las tablas dibujadas** (el diseño no lo dice): solo cuenta si toca un relleno de color, que es
-  cuando se ve. Sobre el papel no es un borde.
-- **Tabla cebreada:** los rellenos de color con los que se comparan los lados de un blanco son los de fuera de las tablas
-  dibujadas, los únicos que aportan bordes.
+- **Roce entre trazos:** no está encima el que empieza dentro del último carácter de otro y sigue más allá. Sin esta
+  excepción, el texto apretado con cambios de fuente salía desordenado sin tener nada superpuesto.
+- **Tildes sueltas** (´ ` ˜ ¨ ^ y combinantes): no cuentan como pisadas; dibujadas aparte, desordenaban la línea.
+- **Texto contiguo:** los trazos que continúan uno a otro son un mismo texto, y los textos pisados se ordenan por su
+  `x0` (respuesta 2). Así el de encima no parte una palabra escrita con dos fuentes.
+- **Tintas planas:** si la página o sus formularios declaran un `Separation` o `DeviceN` de un componente, un valor
+  único de 1,0 no es blanco: ahí es la tinta completa, y pdfplumber no dice el espacio de color de cada rectángulo.
+- **Ancho de un relleno de color:** desde 5 pt, no 2 (el blanco sigue en 2). Word dibuja bordes de 2,25 pt como relleno.
+- **Tabla cebreada dentro de una dibujada:** un relleno de color de lado a lado de la tabla, con texto en más de una
+  columna, sí es un borde. Sin esto, con marco y verticales pero sin horizontales, se fundían todas las filas.
+- **Marcos:** una tabla dibujada sin texto en dos celdas de ninguna fila no anula los rellenos de dentro, y un marco que
+  encierra otra tabla no corta la herencia de encabezado (no separa nada).
+- **Fino blanco fuera de las tablas dibujadas** (el diseño no lo decía): solo cuenta si toca un relleno de color.
+- **Blanco dentro de un color:** un relleno blanco ancho que cae dentro de uno de color también se ve y es un borde.
+- **Tabla cebreada:** los rellenos de color con los que se compara un blanco son los de fuera de las tablas dibujadas.
 - **Recuadro de una sola celda:** pdfplumber nunca lo tuvo por tabla, así que sigue como estaba y no corta la herencia.
-- **Texto partido en varios trazos:** el de encima se lee detrás del tramo contiguo que pisa (hueco de hasta 3 pt), no en
-  mitad de una palabra.
 - **Prueba unitaria de `leer-pdf`:** `test_en_una_pagina_girada_cada_etiqueta_sigue_junto_a_su_valor` usaba una tabla con
   texto en una sola celda, que ahora es un recuadro; lleva texto en las dos.
+
+Límites conocidos:
+
+- Una cebra pintada celda a celda (no de lado a lado) dentro de un marco sin horizontales sigue fundiendo las filas.
+- Una tabla de celdas de color dentro de una celda de una tabla dibujada no se reconoce; su texto queda en esa celda.
+- Un número de varias cifras dibujado sobre una tira de espacios sale partido, como antes: los espacios no cuentan como
+  pisados.
+- En una página con tintas planas, un relleno blanco en gris (1,0) se toma por tinta.
