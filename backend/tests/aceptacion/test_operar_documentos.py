@@ -99,10 +99,12 @@ class _Montaje:
         def _respuesta(peticion: Any) -> dict[str, Any]:
             crudo = "\n".join(m.contenido for m in peticion.mensajes)
             enviado = _normalizado(crudo)
-            if any(peticion.prompt_id == prompt and texto in enviado for prompt, texto in rotas):
+            # La validación lleva además el fragmento citado, con los bloques vecinos (FR-30): solo cuenta la propuesta.
+            propio = enviado.split("<fragmento>")[0]
+            if any(peticion.prompt_id == prompt and texto in propio for prompt, texto in rotas):
                 return {"SINT": "salida que incumple el esquema"}
             if peticion.prompt_id == "validacion":
-                respalda = not any(d in enviado for d in dudosos)
+                respalda = not any(d in propio for d in dudosos)
                 return {"respalda": respalda, "motivo": "SINT motivo"}
             pagina = re.search(r"Página (\d+):", crudo)
             assert pagina is not None, "la petición de extracción debe decir la página"
@@ -517,6 +519,23 @@ def test_retirar_el_ultimo_documento() -> None:
 
     cuerpo = _problema(montaje.publicar(), 409, "publicacion-no-permitida")
     assert cuerpo["condiciones_incumplidas"] == ["sin_documentos_vigentes"]
+
+
+@pytest.mark.fr("FR-30")
+@pytest.mark.scenario(f"{CHANGE}:retirar-un-documento")
+def test_retirar_un_documento_con_la_lectura_pendiente_no_bloquea_publicar() -> None:
+    montaje = _Montaje()
+    montaje.adjuntar("SINT-anexo.pdf", _pdf(REQ_A), rol="anexo_tecnico", version="unica")
+    montaje.drenar()
+    pendiente = montaje.adjuntar("SINT-pendiente.pdf", _pdf(REQ_B))
+    assert montaje.trabajo_de("lectura", pendiente).estado.value == "pendiente"
+    cuerpo = _problema(montaje.publicar(), 409, "publicacion-no-permitida")
+    assert cuerpo["condiciones_incumplidas"] == ["documentos_en_proceso"]
+
+    montaje.retirado(pendiente)
+
+    montaje.publicada()
+    assert montaje.detalle()["estado"] == "publicada"
 
 
 # --- Reemplazar ---------------------------------------------------------------------------------------------------
