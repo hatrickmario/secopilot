@@ -79,9 +79,14 @@ de la fila (sin vínculo: los vínculos solo existen en publicadas).
   revisión: se guardan además con una clave propia del documento y la revisión.
 - `persistencia/interbloqueos.py` reintenta también el error 1020.
 
+Decisión de MJ (30-dic), sobre el punto que quedaba pendiente:
+
+- Si al reextraer el modelo rechaza una página, los requisitos que esa página ya tenía y contaban se conservan y siguen
+  contando, mientras su texto literal siga en los bloques releídos: mismo `id`, decisión, tipo y categoría, con el
+  bloque, el localizador y la lectura de la relectura, y se revalidan. Si el texto leído cambió y ya no está, dejan de
+  contar. La página sigue en `paginas_sin_extraer`, y rechazarlas todas sigue siendo un fallo.
+
 Comportamiento conocido, sin cambio de código:
 
-- Una página que el modelo rechaza al reextraer deja sin contar los requisitos anteriores de esa página. **Lo decide un
-  ingeniero.**
 - Si la extracción de la revisión 2 falla después de releer, el requisito conserva un `bloque_id` que ya no existe.
 - El registro de la ejecución suma las dos pasadas.
