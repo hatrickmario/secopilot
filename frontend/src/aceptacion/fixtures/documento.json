@@ -9,5 +9,22 @@
   "paginas_requieren_ocr": null,
   "paginas_sin_extraer": null,
   "requisitos_descartados": null,
-  "fragmentos": null
+  "fragmentos": null,
+  "formato": "pdf",
+  "calidades": null,
+  "calidad": null,
+  "paginas_lectura_deficiente": null,
+  "paginas_ocr": null,
+  "tipo_contenido": "archivo",
+  "origen_zip_id": null,
+  "ruta_interna": null,
+  "rechazados": null,
+  "reemplaza_a": null,
+  "reemplazado_por": null,
+  "trabajo_fallido_id": null,
+  "revision": 1,
+  "rol": null,
+  "version": null,
+  "categorias": null,
+  "vigencia": null
 }
