@@ -1,0 +1,418 @@
+{
+  "licitacion": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "codigo": "SINT-PROC-001",
+    "estado": "borrador",
+    "ficha": {
+      "codigo": "SINT-PROC-001",
+      "nombre": "SINT Suministro de equipos de cómputo (adenda)",
+      "descripcion": "SINT Adquisición de equipos de cómputo, segunda publicación",
+      "referencia": "SINT-REF-001-B",
+      "entidad": "SINT Entidad Pública B",
+      "fase": "Presentación de oferta",
+      "fecha_cierre": "2027-01-27T17:00:00-05:00",
+      "presupuesto_oficial": "160000000",
+      "url": "https://sint.invalid/proceso/SINT-PROC-001/b"
+    },
+    "creada_en": "2026-12-17T15:00:00Z",
+    "publicada_en": null,
+    "ultima_ejecucion_id": null,
+    "fecha_cierre": {
+      "sistema": "2027-01-27T17:00:00-05:00",
+      "usuario": "2027-02-03T17:00:00-05:00",
+      "efectivo": "2027-02-03T17:00:00-05:00"
+    },
+    "presupuesto_oficial": {
+      "sistema": "160000000",
+      "usuario": null,
+      "efectivo": "160000000"
+    },
+    "avisos": [
+      {
+        "codigo": "fuente_faltante_cuestionario",
+        "texto": "Fuente faltante: cuestionario de SECOP II",
+        "detalle": null
+      },
+      {
+        "codigo": "proponentes_plurales",
+        "texto": "El pliego tiene reglas para consorcios o uniones temporales; el análisis no las valora",
+        "detalle": null
+      },
+      {
+        "codigo": "versiones_ambiguas",
+        "texto": "Hay varias versiones de un mismo tipo de documento; revisa cuál está vigente",
+        "detalle": {
+          "rol": "anexo_tecnico"
+        }
+      }
+    ]
+  },
+  "documentos": {
+    "elementos": [
+      {
+        "id": "50555555-5555-4555-8555-555555555555",
+        "nombre": "SINT-pliego-definitivo.pdf",
+        "huella_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "tamano_bytes": 8000,
+        "estado": "procesado",
+        "formato": "pdf",
+        "causa_fallo": null,
+        "paginas": 12,
+        "calidades": null,
+        "calidad": 0.987,
+        "paginas_lectura_deficiente": [],
+        "paginas_ocr": null,
+        "paginas_requieren_ocr": [],
+        "paginas_sin_extraer": [],
+        "requisitos_descartados": 0,
+        "fragmentos": null,
+        "tipo_contenido": "archivo",
+        "origen_zip_id": null,
+        "ruta_interna": null,
+        "rechazados": null,
+        "reemplaza_a": null,
+        "reemplazado_por": null,
+        "trabajo_fallido_id": null,
+        "revision": 1,
+        "rol": {
+          "sistema": "pliego",
+          "usuario": null,
+          "efectivo": "pliego"
+        },
+        "version": {
+          "sistema": "definitivo",
+          "usuario": null,
+          "efectivo": "definitivo"
+        },
+        "categorias": {
+          "sistema": [
+            "juridica",
+            "financiera",
+            "experiencia"
+          ],
+          "usuario": null,
+          "efectivo": [
+            "juridica",
+            "financiera",
+            "experiencia"
+          ]
+        },
+        "vigencia": {
+          "sistema": "vigente",
+          "usuario": null,
+          "efectivo": "vigente"
+        }
+      },
+      {
+        "id": "51555555-5555-4555-8555-555555555555",
+        "nombre": "SINT-pliego-proyecto.pdf",
+        "huella_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "tamano_bytes": 8001,
+        "estado": "procesado",
+        "formato": "pdf",
+        "causa_fallo": null,
+        "paginas": 3,
+        "calidades": null,
+        "calidad": 0.95,
+        "paginas_lectura_deficiente": [],
+        "paginas_ocr": null,
+        "paginas_requieren_ocr": [],
+        "paginas_sin_extraer": [],
+        "requisitos_descartados": 0,
+        "fragmentos": null,
+        "tipo_contenido": "archivo",
+        "origen_zip_id": null,
+        "ruta_interna": null,
+        "rechazados": null,
+        "reemplaza_a": null,
+        "reemplazado_por": null,
+        "trabajo_fallido_id": null,
+        "revision": 1,
+        "rol": {
+          "sistema": "pliego",
+          "usuario": null,
+          "efectivo": "pliego"
+        },
+        "version": {
+          "sistema": "proyecto",
+          "usuario": null,
+          "efectivo": "proyecto"
+        },
+        "categorias": {
+          "sistema": [
+            "juridica"
+          ],
+          "usuario": null,
+          "efectivo": [
+            "juridica"
+          ]
+        },
+        "vigencia": {
+          "sistema": "sustituido",
+          "usuario": null,
+          "efectivo": "sustituido"
+        }
+      },
+      {
+        "id": "52555555-5555-4555-8555-555555555555",
+        "nombre": "SINT-anexos.zip",
+        "huella_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "tamano_bytes": 8002,
+        "estado": "procesado",
+        "formato": "zip",
+        "causa_fallo": null,
+        "paginas": null,
+        "calidades": null,
+        "calidad": null,
+        "paginas_lectura_deficiente": null,
+        "paginas_ocr": null,
+        "paginas_requieren_ocr": null,
+        "paginas_sin_extraer": null,
+        "requisitos_descartados": null,
+        "fragmentos": null,
+        "tipo_contenido": "zip",
+        "origen_zip_id": null,
+        "ruta_interna": null,
+        "rechazados": [
+          {
+            "ruta_interna": "SINT-formato.doc",
+            "causa": "formato_no_admitido",
+            "existente_id": null
+          }
+        ],
+        "reemplaza_a": null,
+        "reemplazado_por": null,
+        "trabajo_fallido_id": null,
+        "revision": 1,
+        "rol": null,
+        "version": null,
+        "categorias": null,
+        "vigencia": null
+      },
+      {
+        "id": "53555555-5555-4555-8555-555555555555",
+        "nombre": "SINT-anexos.zip/SINT-anexo-tecnico-1.pdf",
+        "huella_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "tamano_bytes": 8003,
+        "estado": "procesado",
+        "formato": "pdf",
+        "causa_fallo": null,
+        "paginas": 3,
+        "calidades": null,
+        "calidad": 0.9,
+        "paginas_lectura_deficiente": [],
+        "paginas_ocr": null,
+        "paginas_requieren_ocr": [],
+        "paginas_sin_extraer": [],
+        "requisitos_descartados": 0,
+        "fragmentos": null,
+        "tipo_contenido": "archivo",
+        "origen_zip_id": "52555555-5555-4555-8555-555555555555",
+        "ruta_interna": "SINT-anexo-tecnico-1.pdf",
+        "rechazados": null,
+        "reemplaza_a": null,
+        "reemplazado_por": null,
+        "trabajo_fallido_id": null,
+        "revision": 1,
+        "rol": {
+          "sistema": "anexo_tecnico",
+          "usuario": null,
+          "efectivo": "anexo_tecnico"
+        },
+        "version": {
+          "sistema": "proyecto",
+          "usuario": null,
+          "efectivo": "proyecto"
+        },
+        "categorias": {
+          "sistema": [
+            "documental"
+          ],
+          "usuario": [
+            "tecnica"
+          ],
+          "efectivo": [
+            "tecnica"
+          ]
+        },
+        "vigencia": {
+          "sistema": "vigente",
+          "usuario": null,
+          "efectivo": "vigente"
+        }
+      },
+      {
+        "id": "54555555-5555-4555-8555-555555555555",
+        "nombre": "SINT-anexo-tecnico-2.pdf",
+        "huella_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "tamano_bytes": 8004,
+        "estado": "procesado",
+        "formato": "pdf",
+        "causa_fallo": null,
+        "paginas": 3,
+        "calidades": null,
+        "calidad": 0.356,
+        "paginas_lectura_deficiente": [
+          2
+        ],
+        "paginas_ocr": null,
+        "paginas_requieren_ocr": [],
+        "paginas_sin_extraer": [],
+        "requisitos_descartados": 0,
+        "fragmentos": null,
+        "tipo_contenido": "archivo",
+        "origen_zip_id": null,
+        "ruta_interna": null,
+        "rechazados": null,
+        "reemplaza_a": null,
+        "reemplazado_por": null,
+        "trabajo_fallido_id": null,
+        "revision": 1,
+        "rol": {
+          "sistema": "anexo_tecnico",
+          "usuario": null,
+          "efectivo": "anexo_tecnico"
+        },
+        "version": {
+          "sistema": "proyecto",
+          "usuario": null,
+          "efectivo": "proyecto"
+        },
+        "categorias": {
+          "sistema": [
+            "tecnica"
+          ],
+          "usuario": null,
+          "efectivo": [
+            "tecnica"
+          ]
+        },
+        "vigencia": {
+          "sistema": "vigente",
+          "usuario": null,
+          "efectivo": "vigente"
+        }
+      },
+      {
+        "id": "55555555-5555-4555-8555-555555555555",
+        "nombre": "SINT-estudio-previo.pdf",
+        "huella_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "tamano_bytes": 8005,
+        "estado": "error_lectura",
+        "formato": "pdf",
+        "causa_fallo": "lectura:pdf_ilegible",
+        "paginas": null,
+        "calidades": null,
+        "calidad": null,
+        "paginas_lectura_deficiente": null,
+        "paginas_ocr": null,
+        "paginas_requieren_ocr": null,
+        "paginas_sin_extraer": null,
+        "requisitos_descartados": null,
+        "fragmentos": null,
+        "tipo_contenido": "archivo",
+        "origen_zip_id": null,
+        "ruta_interna": null,
+        "rechazados": null,
+        "reemplaza_a": null,
+        "reemplazado_por": null,
+        "trabajo_fallido_id": "66666666-6666-4666-8666-666666666665",
+        "revision": 1,
+        "rol": null,
+        "version": null,
+        "categorias": null,
+        "vigencia": null
+      },
+      {
+        "id": "56555555-5555-4555-8555-555555555555",
+        "nombre": "SINT-adenda-1.pdf",
+        "huella_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+        "tamano_bytes": 8006,
+        "estado": "procesado",
+        "formato": "pdf",
+        "causa_fallo": null,
+        "paginas": 3,
+        "calidades": null,
+        "calidad": 0.82,
+        "paginas_lectura_deficiente": [],
+        "paginas_ocr": {
+          "hechas": 2,
+          "total": 2
+        },
+        "paginas_requieren_ocr": [
+          1,
+          2
+        ],
+        "paginas_sin_extraer": [
+          2,
+          3
+        ],
+        "requisitos_descartados": 0,
+        "fragmentos": null,
+        "tipo_contenido": "archivo",
+        "origen_zip_id": null,
+        "ruta_interna": null,
+        "rechazados": null,
+        "reemplaza_a": null,
+        "reemplazado_por": null,
+        "trabajo_fallido_id": null,
+        "revision": 1,
+        "rol": {
+          "sistema": "adenda",
+          "usuario": null,
+          "efectivo": "adenda"
+        },
+        "version": {
+          "sistema": "unica",
+          "usuario": null,
+          "efectivo": "unica"
+        },
+        "categorias": {
+          "sistema": [
+            "financiera"
+          ],
+          "usuario": null,
+          "efectivo": [
+            "financiera"
+          ]
+        },
+        "vigencia": {
+          "sistema": "vigente",
+          "usuario": null,
+          "efectivo": "vigente"
+        }
+      },
+      {
+        "id": "57555555-5555-4555-8555-555555555555",
+        "nombre": "SINT-otro.pdf",
+        "huella_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+        "tamano_bytes": 8007,
+        "estado": "sin_clasificar",
+        "formato": "pdf",
+        "causa_fallo": "clasificacion:informacion_insuficiente",
+        "paginas": 3,
+        "calidades": null,
+        "calidad": 0.95,
+        "paginas_lectura_deficiente": [],
+        "paginas_ocr": null,
+        "paginas_requieren_ocr": [],
+        "paginas_sin_extraer": null,
+        "requisitos_descartados": null,
+        "fragmentos": null,
+        "tipo_contenido": "archivo",
+        "origen_zip_id": null,
+        "ruta_interna": null,
+        "rechazados": null,
+        "reemplaza_a": null,
+        "reemplazado_por": null,
+        "trabajo_fallido_id": "66666666-6666-4666-8666-666666666667",
+        "revision": 1,
+        "rol": null,
+        "version": null,
+        "categorias": null,
+        "vigencia": null
+      }
+    ],
+    "total": 8
+  }
+}

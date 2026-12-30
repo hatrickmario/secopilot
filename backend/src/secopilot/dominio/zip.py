@@ -5,13 +5,14 @@ Un ZIP puede ser hostil: aquí se decide qué rutas no se admiten, qué entradas
 
 import re
 import stat
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import ClassVar
 from uuid import UUID
 
 from secopilot.dominio.bloques import CAUSA_DOCUMENTO_RETIRADO
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.documentos import Documento, DocumentoEmpresa, RechazadoZip
+from secopilot.dominio.documentos import Documento, DocumentoEmpresa, RechazadoZip, TipoContenido
 from secopilot.dominio.trabajos import TipoPropietario
 
 CAUSA_ZIP_ILEGIBLE = "lectura:zip_ilegible"
@@ -78,7 +79,8 @@ class HijoDeZip:
 class ResultadoExpansion:
     """Lo que deja la etapa `lectura` de un ZIP; lo escribe `AlmacenTrabajos.cerrar`.
 
-    `documento_id` es el del ZIP y `ambito_id`, el de su trabajo (la licitación o la empresa).
+    `documento_id` es el del ZIP y `ambito_id`, el de su trabajo (la licitación o la empresa). `recuperados` son hijos
+    retirados de un ZIP anterior que este trae iguales: se actualiza su fila, ya como queda (ver `hijos_recuperables`).
     """
 
     tipo_propietario: TipoPropietario
@@ -88,3 +90,28 @@ class ResultadoExpansion:
     hijos: tuple[HijoDeZip, ...]
     rechazados: tuple[RechazadoZip, ...]
     causa_retirado: ClassVar[str] = CAUSA_DOCUMENTO_RETIRADO
+    recuperados: tuple[Documento, ...] = ()
+
+
+def hijos_recuperables(zip_nuevo: Documento, documentos: Collection[Documento]) -> dict[str, Documento]:
+    """Por huella, lo que `zip_nuevo` puede recuperar de su cadena de reemplazos.
+
+    De cada ZIP de la cadena, los hijos que retiró su reemplazo (mismo `retirado_en` que él); de cada archivo suelto de
+    la cadena, él mismo si sigue reemplazado por el siguiente. Lo retirado a mano no vuelve.
+    """
+    por_id = {d.id: d for d in documentos}
+    recuperables: dict[str, Documento] = {}
+    vistos = {zip_nuevo.id}
+    siguiente = zip_nuevo
+    while siguiente.reemplaza_a is not None and siguiente.reemplaza_a not in vistos:
+        anterior = por_id[siguiente.reemplaza_a]
+        vistos.add(anterior.id)
+        if anterior.tipo_contenido is TipoContenido.zip:
+            propios = [
+                d for d in documentos if d.origen_zip_id == anterior.id and d.retirado_en == anterior.retirado_en
+            ]
+        else:
+            propios = [anterior] if anterior.reemplazado_por == siguiente.id else []
+        recuperables.update({d.huella_sha256: d for d in propios if d.retirado_en is not None})
+        siguiente = anterior
+    return recuperables

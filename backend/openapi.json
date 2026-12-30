@@ -715,6 +715,32 @@
             "description": "Solo en un ZIP ya expandido (vacía si no rechazó nada); `null` en lo demás.",
             "title": "Rechazados"
           },
+          "reemplaza_a": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El documento al que sustituye; `null` si ninguno.",
+            "title": "Reemplaza A"
+          },
+          "reemplazado_por": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El documento que lo sustituyó; `null` si no se ha reemplazado.",
+            "title": "Reemplazado Por"
+          },
           "requisitos_descartados": {
             "anyOf": [
               {
@@ -727,6 +753,12 @@
             "description": "Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; `null` mientras no se han extraído los requisitos.",
             "title": "Requisitos Descartados"
           },
+          "revision": {
+            "default": 1,
+            "description": "Desde 1; sube cada vez que se reextrae el documento.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "rol": {
             "anyOf": [
               {
@@ -736,7 +768,7 @@
                 "type": "null"
               }
             ],
-            "description": "Qué es el documento. `rol`, `version`, `categorias` y `vigencia` son `null` en el repositorio de una empresa y en un documento de licitación sin clasificar ni corregir."
+            "description": "Qué es el documento. `rol`, `version`, `categorias` y `vigencia` son `null` en el repositorio de una empresa y en un documento de licitación sin clasificar ni corregir (salvo `vigencia`, que aparece al extraer sus requisitos o al retirarlo)."
           },
           "ruta_interna": {
             "anyOf": [
@@ -758,6 +790,19 @@
             "$ref": "#/components/schemas/TipoContenido",
             "default": "archivo",
             "description": "`zip` es solo un contenedor: sin bloques ni requisitos; cuentan los documentos que salen de él."
+          },
+          "trabajo_fallido_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El trabajo `fallido` que explica su estado (el de la etapa más temprana), para `…/trabajos/{t}/reintentar`; `null` si ninguno o si está retirado.",
+            "title": "Trabajo Fallido Id"
           },
           "version": {
             "anyOf": [
@@ -1006,6 +1051,32 @@
             "description": "Solo en un ZIP ya expandido (vacía si no rechazó nada); `null` en lo demás.",
             "title": "Rechazados"
           },
+          "reemplaza_a": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El documento al que sustituye; `null` si ninguno.",
+            "title": "Reemplaza A"
+          },
+          "reemplazado_por": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El documento que lo sustituyó; `null` si no se ha reemplazado.",
+            "title": "Reemplazado Por"
+          },
           "requisitos_descartados": {
             "anyOf": [
               {
@@ -1018,6 +1089,12 @@
             "description": "Propuestas de requisito descartadas porque su cita no se verificó o su tipo o categoría no existen; `null` mientras no se han extraído los requisitos.",
             "title": "Requisitos Descartados"
           },
+          "revision": {
+            "default": 1,
+            "description": "Desde 1; sube cada vez que se reextrae el documento.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "rol": {
             "anyOf": [
               {
@@ -1027,7 +1104,7 @@
                 "type": "null"
               }
             ],
-            "description": "Qué es el documento. `rol`, `version`, `categorias` y `vigencia` son `null` en el repositorio de una empresa y en un documento de licitación sin clasificar ni corregir."
+            "description": "Qué es el documento. `rol`, `version`, `categorias` y `vigencia` son `null` en el repositorio de una empresa y en un documento de licitación sin clasificar ni corregir (salvo `vigencia`, que aparece al extraer sus requisitos o al retirarlo)."
           },
           "ruta_interna": {
             "anyOf": [
@@ -1049,6 +1126,19 @@
             "$ref": "#/components/schemas/TipoContenido",
             "default": "archivo",
             "description": "`zip` es solo un contenedor: sin bloques ni requisitos; cuentan los documentos que salen de él."
+          },
+          "trabajo_fallido_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "El trabajo `fallido` que explica su estado (el de la etapa más temprana), para `…/trabajos/{t}/reintentar`; `null` si ninguno o si está retirado.",
+            "title": "Trabajo Fallido Id"
           },
           "version": {
             "anyOf": [
@@ -1286,6 +1376,17 @@
           "descartado"
         ],
         "title": "EstadoRevision",
+        "type": "string"
+      },
+      "EstadoTrabajo": {
+        "description": "Estado de un trabajo.",
+        "enum": [
+          "pendiente",
+          "en_curso",
+          "hecho",
+          "fallido"
+        ],
+        "title": "EstadoTrabajo",
         "type": "string"
       },
       "Etapa": {
@@ -2077,6 +2178,17 @@
       "Problema": {
         "description": "Cuerpo de toda respuesta de error. `type` es `https://secopilot.local/problemas/<codigo>`.",
         "properties": {
+          "causa": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Causa"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo en `archivo-rechazado`: por qué no se admite."
+          },
           "condiciones_incumplidas": {
             "anyOf": [
               {
@@ -2244,8 +2356,14 @@
           },
           "documento_vigente": {
             "default": true,
-            "description": "`false` si su documento está sustituido o retirado: la propuesta se conserva, pero no cuenta.",
+            "description": "`false` si su documento está sustituido o retirado, o si la propuesta no está en la última extracción: se conserva, pero no cuenta.",
             "title": "Documento Vigente",
+            "type": "boolean"
+          },
+          "en_ultima_extraccion": {
+            "default": true,
+            "description": "`false` si la última extracción de su documento ya no la propuso. Mientras dura una reextracción siguen las de la anterior.",
+            "title": "En Ultima Extraccion",
             "type": "boolean"
           },
           "estado_revision": {
@@ -2265,7 +2383,7 @@
             "type": "string"
           },
           "huella": {
-            "description": "SHA-256 del documento, la página, el texto literal normalizado y, si la cita no cubre filas de tabla enteras, los pares citados.",
+            "description": "SHA-256 del linaje del documento, la unidad y el texto literal normalizado y, si la cita no cubre filas de tabla enteras, los pares citados.",
             "title": "Huella",
             "type": "string"
           },
@@ -2707,6 +2825,25 @@
         ],
         "title": "TipoRequisito",
         "type": "string"
+      },
+      "TrabajoReintentado": {
+        "description": "El trabajo que volvió a la cola: el mismo id que tenía, `pendiente`.",
+        "properties": {
+          "estado": {
+            "$ref": "#/components/schemas/EstadoTrabajo"
+          },
+          "trabajo_id": {
+            "format": "uuid",
+            "title": "Trabajo Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trabajo_id",
+          "estado"
+        ],
+        "title": "TrabajoReintentado",
+        "type": "object"
       },
       "VersionCorregible": {
         "description": "La versión corregible de un documento.",
@@ -3386,6 +3523,96 @@
       }
     },
     "/api/v1/licitaciones/{licitacion_id}/documentos/{documento_id}": {
+      "delete": {
+        "description": "Lo deja `retirado`: sus propuestas dejan de contar sin borrarse. No se deshace.\n\nEl original y los bloques se conservan. Un ZIP retira además los documentos que salieron de él. Retirar uno ya\nretirado responde 200 sin cambiar nada.",
+        "operationId": "retirar_api_v1_licitaciones__licitacion_id__documentos__documento_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documento_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Documento Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe o el documento no es suyo (`documento-no-encontrado`)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación ya está publicada (`licitacion-publicada`)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Retirar un documento de un borrador",
+        "x-perfil": "administracion"
+      },
       "patch": {
         "description": "Fija o borra (`null`) el rol, la versión, las categorías y la vigencia del usuario, sin perder los del sistema.\n\nUn campo ausente no cambia. Fijar el rol de un documento `sin_clasificar` pide la extracción de sus requisitos.",
         "operationId": "corregir_api_v1_licitaciones__licitacion_id__documentos__documento_id__patch",
@@ -3484,6 +3711,125 @@
           }
         },
         "summary": "Corregir la clasificación de un documento",
+        "x-perfil": "administracion"
+      },
+      "put": {
+        "description": "El archivo ocupa el lugar del documento, que queda `retirado`, y se procesa como cualquiera.\n\nMultipart con un campo `archivo`, con las comprobaciones de la subida. Las decisiones sobre los requisitos se\nconservan donde coinciden el texto literal y la unidad.",
+        "operationId": "reemplazar_api_v1_licitaciones__licitacion_id__documentos__documento_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documento_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Documento Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "archivo": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "archivo"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe o el documento no es suyo (`documento-no-encontrado`)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "`licitacion-publicada`, `documento-retirado` o `documento-duplicado` (la huella ya está en la licitación)"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La petición pasa del límite por petición (`peticion-demasiado-grande`)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Reemplazar un documento de un borrador",
         "x-perfil": "administracion"
       }
     },
@@ -3691,6 +4037,98 @@
           }
         },
         "summary": "Descargar el original de un documento",
+        "x-perfil": "administracion"
+      }
+    },
+    "/api/v1/licitaciones/{licitacion_id}/documentos/{documento_id}/reextraer": {
+      "post": {
+        "description": "Vuelve a leer el documento desde su original y repite su clasificación, extracción y validación.\n\nLas propuestas con la misma huella conservan su identificador y su decisión; las que ya no aparezcan se conservan\ncon `en_ultima_extraccion` en falso y no cuentan.",
+        "operationId": "reextraer_api_v1_licitaciones__licitacion_id__documentos__documento_id__reextraer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documento_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Documento Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe o el documento no es suyo (`documento-no-encontrado`)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "`licitacion-publicada`, `documento-retirado`, `documento-no-reextraible` (un ZIP) o `documento-en-proceso` (tiene la lectura, la clasificación o la extracción sin terminar)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Reextraer los requisitos de un documento",
         "x-perfil": "administracion"
       }
     },
@@ -4278,6 +4716,98 @@
           }
         },
         "summary": "Confirmar o descartar un requisito pendiente",
+        "x-perfil": "administracion"
+      }
+    },
+    "/api/v1/licitaciones/{licitacion_id}/trabajos/{trabajo_id}/reintentar": {
+      "post": {
+        "description": "Vuelve a poner en cola un trabajo `fallido` de cualquier etapa; una lectura vuelve a leer solo su documento.",
+        "operationId": "reintentar_api_v1_licitaciones__licitacion_id__trabajos__trabajo_id__reintentar_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "licitacion_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Licitacion Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "trabajo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Trabajo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrabajoReintentado"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sin sesión, o sesión cerrada o vencida"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Perfil no autorizado o falta la cabecera CSRF"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La licitación no existe o el trabajo no es suyo (`trabajo-no-encontrado`)"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "`licitacion-publicada`, `documento-retirado` o `trabajo-no-fallido`"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Petición inválida"
+          }
+        },
+        "summary": "Reintentar un trabajo fallido de un borrador",
         "x-perfil": "administracion"
       }
     },

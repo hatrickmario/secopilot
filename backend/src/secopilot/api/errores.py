@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from secopilot.contrato.problema import Problema
+from secopilot.dominio.documentos import Causa
 from secopilot.dominio.publicacion import CondicionPublicacion
 from secopilot.dominio.trabajos import EstadoDocumento
 
@@ -74,6 +75,45 @@ def ejecucion_no_encontrada() -> ProblemaError:
 
 def documento_no_encontrado() -> ProblemaError:
     return ProblemaError(404, "documento-no-encontrado", "Documento no encontrado", "No existe ese documento.")
+
+
+def documento_retirado() -> ProblemaError:
+    return ProblemaError(409, "documento-retirado", "Documento retirado", "El documento está retirado.")
+
+
+def documento_en_proceso() -> ProblemaError:
+    return ProblemaError(
+        409, "documento-en-proceso", "Documento en proceso", "El documento todavía se está procesando."
+    )
+
+
+def documento_no_reextraible() -> ProblemaError:
+    return ProblemaError(
+        409,
+        "documento-no-reextraible",
+        "Documento no reextraíble",
+        "Un ZIP no tiene requisitos: reextrae los documentos que salieron de él.",
+    )
+
+
+def documento_duplicado() -> ProblemaError:
+    return ProblemaError(
+        409, "documento-duplicado", "Documento duplicado", "La licitación ya tiene un documento con ese contenido."
+    )
+
+
+def archivo_rechazado(causa: Causa) -> ProblemaError:
+    error = ProblemaError(422, "archivo-rechazado", "Archivo rechazado", "El archivo no se admite.")
+    error.problema.causa = causa
+    return error
+
+
+def trabajo_no_encontrado() -> ProblemaError:
+    return ProblemaError(404, "trabajo-no-encontrado", "Trabajo no encontrado", "No existe ese trabajo.")
+
+
+def trabajo_no_fallido() -> ProblemaError:
+    return ProblemaError(409, "trabajo-no-fallido", "Trabajo no fallido", "Solo se reintenta un trabajo `fallido`.")
 
 
 def requisito_no_encontrado() -> ProblemaError:
@@ -144,9 +184,9 @@ def peticion_demasiado_grande() -> ProblemaError:
     )
 
 
-def archivos_ausentes() -> ProblemaError:
+def archivos_ausentes(campo: str = "archivos") -> ProblemaError:
     return ProblemaError(
-        422, "validacion", "Petición inválida", "Campos inválidos: la petición debe traer al menos un `archivos`."
+        422, "validacion", "Petición inválida", f"Campos inválidos: la petición debe traer al menos un `{campo}`."
     )
 
 

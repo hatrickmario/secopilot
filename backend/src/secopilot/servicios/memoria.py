@@ -26,7 +26,9 @@ from secopilot.dominio.documentos import (
     CorreccionClasificacion,
     Documento,
     DocumentoEmpresa,
+    DocumentoEnProceso,
     DocumentoExistente,
+    DocumentoRetirado,
     RechazadoZip,
     ResultadoClasificacion,
     corregir_clasificacion,
@@ -55,6 +57,7 @@ from secopilot.dominio.requisitos import (
     Decision,
     DecisionExistente,
     EstadoRevision,
+    EtapaOmitida,
     ExtraccionOmitida,
     Requisito,
     RequisitoConDocumento,
@@ -66,15 +69,17 @@ from secopilot.dominio.requisitos import (
 from secopilot.dominio.resultados import ResultadoDeDocumento, ResultadoEtapa
 from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
-    ETAPAS_DE_BORRADOR,
+    ETAPAS_DE_DOCUMENTO,
     Ambito,
     Cierre,
+    DocumentoSinTrabajo,
     EstadoTrabajo,
     Etapa,
     NuevoTrabajo,
     TipoPropietario,
     Trabajo,
     crear_trabajo,
+    escribe_en_borrador,
     hora_utc_sin_zona,
     huella_trabajo,
 )
@@ -202,6 +207,14 @@ class OcrRepositorioMemoria:
         with self._cerrojo:
             self._cache[(owner_id, huella_sha256, version_motor, pagina)] = resultado
 
+    def purgar_cache(self, huellas: Collection[str], *, owner_id: OwnerId) -> None:
+        with self._cerrojo:
+            self._cache = {
+                clave: valor
+                for clave, valor in self._cache.items()
+                if not (clave[0] == owner_id and clave[1] in huellas)
+            }
+
     def empezar(self, documento_id: UUID, total: int, *, owner_id: OwnerId) -> None:
         with self._cerrojo:
             self._avances[documento_id] = (owner_id, AvanceOcr(0, total))
@@ -232,9 +245,21 @@ class RequisitoRepositorioMemoria:
         self.licitaciones: LicitacionRepositorioMemoria | None = None
 
     def reemplazar(self, resultado: ResultadoExtraccion) -> None:
-        """Sustituye la extracción del documento; lo llama `cerrar` con el cerrojo de la cola tomado."""
+        """Como `escribir_extraccion` en SQL; lo llama `cerrar` con el cerrojo de la cola tomado."""
         with self._cerrojo:
-            self._extracciones[resultado.documento_id] = resultado
+            previa = self._extracciones.get(resultado.documento_id)
+            anteriores = {r.huella: r for r in previa.requisitos} if previa is not None else {}
+            nuevos = tuple(
+                replace(
+                    r,
+                    id=anteriores.pop(r.huella).id if r.huella in anteriores else r.id,
+                    revision_extraccion=resultado.revision,
+                )
+                for r in resultado.requisitos
+            )
+            # Las de esta misma revisión que no aparecen se sustituyen; las de una anterior se conservan.
+            conservados = (r for r in anteriores.values() if r.revision_extraccion < resultado.revision)
+            self._extracciones[resultado.documento_id] = replace(resultado, requisitos=(*nuevos, *conservados))
 
     def _propias(self, ambito_id: UUID, owner_id: OwnerId) -> list[ResultadoExtraccion]:
         with self._cerrojo:
@@ -242,27 +267,45 @@ class RequisitoRepositorioMemoria:
         vigentes = [x for x in propias if self.documentos is None or self.documentos.existe(x.documento_id, x.owner_id)]
         return sorted(vigentes, key=lambda x: x.documento_id)
 
-    def escribir_validacion(self, requisito_id: UUID, *, estado: EstadoRevision, motivo: str) -> None:
-        """Guarda lo que decidió la validación."""
+    def escribir_validacion(self, requisito_id: UUID, *, estado: EstadoRevision, motivo: str, revision: int) -> None:
+        """Guarda lo que decidió la validación, salvo que una extracción posterior reescribiera la propuesta."""
         with self._cerrojo:
             for documento_id, x in self._extracciones.items():
                 requisitos = tuple(
-                    replace(r, estado_revision=estado, motivo_revision=motivo) if r.id == requisito_id else r
+                    replace(r, estado_revision=estado, motivo_revision=motivo)
+                    if r.id == requisito_id and r.revision_extraccion <= revision
+                    else r
                     for r in x.requisitos
                 )
                 self._extracciones[documento_id] = replace(x, requisitos=requisitos)
+
+    def revision_extraccion(self, requisito_id: UUID) -> int | None:
+        with self._cerrojo:
+            return next(
+                (
+                    r.revision_extraccion
+                    for x in self._extracciones.values()
+                    for r in x.requisitos
+                    if r.id == requisito_id
+                ),
+                None,
+            )
 
     def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None:
         return next((r for r in self._decididos(ambito_id, owner_id) if r.id == requisito_id), None)
 
     def _decididos(self, ambito_id: UUID, owner_id: OwnerId) -> list[Requisito]:
         """Los requisitos de la licitación con su decisión unida."""
-        propios = [r for x in self._propias(ambito_id, owner_id) for r in x.requisitos]
+        propios = [
+            replace(r, en_ultima_extraccion=r.revision_extraccion == x.revision)
+            for x in self._propias(ambito_id, owner_id)
+            for r in x.requisitos
+        ]
         with self._cerrojo:
             return [con_decision(r, self._decisiones.get((ambito_id, r.huella))) for r in propios]
 
     def pendientes(self, ambito_id: UUID, *, owner_id: OwnerId) -> list[Requisito]:
-        return [r for r in self._decididos(ambito_id, owner_id) if esta_pendiente(r)]
+        return [r for r in self._decididos(ambito_id, owner_id) if r.en_ultima_extraccion and esta_pendiente(r)]
 
     def decidir(self, decisiones: Sequence[Decision], *, owner_id: OwnerId) -> None:
         nuevas = {(d.licitacion_id, d.huella): d for d in decisiones}
@@ -307,8 +350,13 @@ class RequisitoRepositorioMemoria:
         limite: int | None,
         desplazamiento: int = 0,
         excluidos: Collection[UUID] = (),
+        solo_ultima: bool = False,
     ) -> tuple[list[RequisitoConDocumento], int]:
-        decididos = [r for r in self._decididos(ambito_id, owner_id) if r.documento_id not in excluidos]
+        decididos = [
+            r
+            for r in self._decididos(ambito_id, owner_id)
+            if r.documento_id not in excluidos and (r.en_ultima_extraccion or not solo_ultima)
+        ]
         # Una sola lectura de los nombres: con ella se filtra, se cuenta y se nombra.
         nombres = None if self.documentos is None else self.documentos.nombres(owner_id)
         coinciden = [
@@ -353,12 +401,14 @@ class AlmacenTrabajosMemoria:
     ) -> AbstractContextManager[bool]:
         """Bloquea la licitación mientras se cierra un trabajo que escribe en ella y da si está publicada.
 
-        Escriben en ella la clasificación, los requisitos y los archivos de un ZIP.
+        Escriben en ella la clasificación, los requisitos, una relectura y los archivos de un ZIP.
         """
         if (
             self.licitaciones is None
             or trabajo.ambito is not Ambito.licitacion
-            or not (trabajo.etapa in ETAPAS_DE_BORRADOR or isinstance(resultado, ResultadoExpansion))
+            or not (
+                escribe_en_borrador(trabajo.etapa, trabajo.revision_unidad) or isinstance(resultado, ResultadoExpansion)
+            )
         ):
             return nullcontext(False)
         return self.licitaciones.escritura_de_cierre(trabajo.ambito_id)
@@ -447,6 +497,91 @@ class AlmacenTrabajosMemoria:
                 self._trabajos[trabajo.id] = replace(trabajo, latido=ahora)
             return len(vivos)
 
+    def reabrir(self, trabajo_id: UUID, *, ambito_id: UUID, documento_id: UUID, owner_id: OwnerId) -> Trabajo | None:
+        with self._cerrojo:
+            licitaciones = self.licitaciones
+            bloqueo: AbstractContextManager[object] = licitaciones.cerrojo if licitaciones else nullcontext()
+            with bloqueo:
+                borrador = EstadoLicitacion.borrador
+                if licitaciones and licitaciones.obtener(ambito_id, owner_id=owner_id, estado=borrador) is None:
+                    raise LicitacionPublicada(ambito_id)
+                if self.documentos is not None and self.documentos.retirado(documento_id):
+                    raise DocumentoRetirado(documento_id)
+                trabajo = self._trabajos.get(trabajo_id)
+                revision = self.documentos.revision(documento_id) if self.documentos is not None else 1
+                if trabajo is not None and trabajo.etapa is Etapa.validacion:
+                    propuesta = self.requisitos.revision_extraccion(trabajo.unidad_id)
+                    revision = propuesta if propuesta is not None else revision
+                propio = (Ambito.licitacion, ambito_id, TipoPropietario.administracion, owner_id)
+                if (
+                    trabajo is None
+                    or (trabajo.ambito, trabajo.ambito_id, trabajo.tipo_propietario, trabajo.owner_id) != propio
+                    or trabajo.estado is not EstadoTrabajo.fallido
+                    or trabajo.revision_unidad < revision  # el de una revisión anterior ya no se reintenta
+                ):
+                    return None
+                reabierto = replace(
+                    trabajo,
+                    estado=EstadoTrabajo.pendiente,
+                    intentos=0,
+                    token_reclamo=None,
+                    latido=None,
+                    causa_fallo=None,
+                    actualizado_en=self._ahora(),
+                )
+                self._trabajos[trabajo_id] = reabierto
+                if licitaciones:
+                    licitaciones.anotar_cambio(ambito_id, owner_id=owner_id)
+                return reabierto
+
+    def reextraer(self, nuevo: NuevoTrabajo) -> int:
+        documento_id, owner_id = nuevo.unidad_id, OwnerId(nuevo.owner_id)
+        assert self.documentos is not None  # noqa: S101 - el `Contenedor` lo asigna
+        assert self.licitaciones is not None  # noqa: S101
+        with self._cerrojo, self.licitaciones.cerrojo:
+            borrador = EstadoLicitacion.borrador
+            if self.licitaciones.obtener(nuevo.ambito_id, owner_id=owner_id, estado=borrador) is None:
+                raise LicitacionPublicada(nuevo.ambito_id)
+            if self.documentos.retirado(documento_id):
+                raise DocumentoRetirado(documento_id)
+            sin_terminar = (EstadoTrabajo.pendiente, EstadoTrabajo.en_curso)
+            if any(
+                (t.ambito_id, t.unidad_id) == (nuevo.ambito_id, documento_id)
+                and t.etapa in ETAPAS_DE_DOCUMENTO
+                and t.estado in sin_terminar
+                for t in self._trabajos.values()
+            ):
+                raise DocumentoEnProceso(documento_id)
+            revision = self.documentos.revision(documento_id) + 1
+            self._insertar(replace(nuevo, revision_unidad=revision))  # antes de subirla: si falla, no queda nada
+            self.documentos.fijar_revision(documento_id, revision)
+            self.licitaciones.anotar_cambio_bloqueado(nuevo.ambito_id)
+            return revision
+
+    def borradores(self) -> list[tuple[UUID, OwnerId]]:
+        return self.licitaciones.borradores() if self.licitaciones is not None else []
+
+    def documentos_sin_trabajo(self) -> list[DocumentoSinTrabajo]:
+        with self._cerrojo:
+            con_trabajo = {
+                (t.ambito_id, t.unidad_id, t.version_ambito, t.revision_unidad) for t in self._trabajos.values()
+            }
+        unidades = {(ambito_id, unidad_id) for ambito_id, unidad_id, _, _ in con_trabajo}
+        administracion, empresa = TipoPropietario.administracion, TipoPropietario.empresa
+        versiones = self.licitaciones.versiones_de_borradores() if self.licitaciones is not None else {}
+        de_licitacion = [
+            DocumentoSinTrabajo(administracion, owner_id, x.licitacion_id, x.id, x.revision)
+            for owner_id, x in (self.documentos.todos() if self.documentos is not None else [])
+            if x.retirado_en is None
+            and x.licitacion_id in versiones
+            and (x.licitacion_id, x.id, versiones[x.licitacion_id], x.revision) not in con_trabajo
+        ]
+        return de_licitacion + [
+            DocumentoSinTrabajo(empresa, owner_id, owner_id, x.id)
+            for owner_id, x in (self.documentos_empresa.todos() if self.documentos_empresa is not None else [])
+            if (owner_id, x.id) not in unidades
+        ]
+
     def cerrar(
         self,
         trabajo_id: UUID,
@@ -485,10 +620,44 @@ class AlmacenTrabajosMemoria:
         """Lo que escribe `cerrar`, con el cerrojo de la cola tomado."""
         if isinstance(resultado, ResultadoDeDocumento) and estado is EstadoTrabajo.hecho and self._retirado(resultado):
             estado, causa, siguientes, resultado = EstadoTrabajo.fallido, resultado.causa_retirado, (), None
+        if (
+            isinstance(resultado, ResultadoExtraccion)
+            and self.documentos is not None
+            and resultado.revision < self.documentos.revision(resultado.documento_id)
+        ):  # la extracción de una revisión anterior llegó después de la reextracción: se omite
+            siguientes, resultado = (
+                (),
+                ExtraccionOmitida(
+                    resultado.tipo_propietario, resultado.owner_id, resultado.ambito_id, resultado.documento_id
+                ),
+            )
+        if (
+            isinstance(resultado, ResultadoExpansion)
+            and estado is EstadoTrabajo.hecho
+            and self.documentos is not None
+            and self.documentos.retirado(resultado.documento_id)
+        ):  # el ZIP se retiró mientras se expandía: sus archivos no se crean
+            siguientes, resultado = (
+                (),
+                EtapaOmitida(
+                    resultado.tipo_propietario, resultado.owner_id, resultado.ambito_id, resultado.documento_id
+                ),
+            )
         if isinstance(resultado, ResultadoExpansion) and estado is EstadoTrabajo.hecho:
             omitidos = self._escribir_expansion(resultado)
             siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
-        if isinstance(resultado, ExtraccionOmitida) and estado is EstadoTrabajo.hecho:
+        if isinstance(resultado, EtapaOmitida) and estado is EstadoTrabajo.hecho:
+            if type(resultado) is EtapaOmitida and not self._sigue_retirado(resultado.documento_id):
+                # Como en SQL: un ZIP nuevo lo recuperó mientras tanto y la etapa se ejecuta otra vez.
+                self._trabajos[trabajo.id] = replace(
+                    trabajo,
+                    estado=EstadoTrabajo.pendiente,
+                    intentos=0,
+                    token_reclamo=None,
+                    latido=None,
+                    actualizado_en=self._ahora(),
+                )
+                return
             del self._trabajos[trabajo.id]
             del self._por_huella[trabajo.huella_trabajo]
             return
@@ -508,7 +677,10 @@ class AlmacenTrabajosMemoria:
                 self.requisitos.reemplazar(resultado)
             elif isinstance(resultado, ResultadoValidacion):
                 self.requisitos.escribir_validacion(
-                    resultado.requisito_id, estado=resultado.estado, motivo=resultado.motivo
+                    resultado.requisito_id,
+                    estado=resultado.estado,
+                    motivo=resultado.motivo,
+                    revision=resultado.revision,
                 )
             elif isinstance(resultado, ResultadoValoracion):
                 self.postulaciones.escribir_valoracion(resultado)
@@ -516,12 +688,15 @@ class AlmacenTrabajosMemoria:
                 if self.documentos is not None:
                     self.documentos.escribir_clasificacion(resultado)
             else:
-                assert not isinstance(resultado, ExtraccionOmitida)  # noqa: S101 - salió antes
+                assert not isinstance(resultado, EtapaOmitida)  # noqa: S101 - salió antes
                 self.bloques.escribir(resultado)
                 if isinstance(resultado, ResultadoLectura) and self.documentos is not None:
                     self.documentos.escribir_codigos_aviso(resultado)
         if estado is EstadoTrabajo.fallido:
             self._al_fallar(trabajo, causa)
+
+    def _sigue_retirado(self, documento_id: UUID) -> bool:
+        return self.documentos is not None and self.documentos.retirado(documento_id)
 
     def _con_rol_del_usuario(self, documento_id: UUID) -> bool:
         return self.documentos is not None and self.documentos.con_rol_del_usuario(documento_id)
@@ -530,6 +705,9 @@ class AlmacenTrabajosMemoria:
         """Como `persistencia.documentos.escribir_expansion`: los ids de los hijos que resultaron duplicados."""
         omitidos: set[UUID] = set()
         rechazados = list(resultado.rechazados)
+        if resultado.recuperados:
+            assert self.documentos is not None  # noqa: S101 - el `Contenedor` lo asigna
+            self.documentos.recuperar(resultado.recuperados, owner_id=resultado.owner_id)
         for hijo in resultado.hijos:
             documento = hijo.documento
             try:
@@ -569,7 +747,9 @@ class AlmacenTrabajosMemoria:
         """
         if trabajo.etapa is Etapa.validacion:
             estado, motivo = estado_tras_validacion(None)
-            self.requisitos.escribir_validacion(trabajo.unidad_id, estado=estado, motivo=motivo)
+            self.requisitos.escribir_validacion(
+                trabajo.unidad_id, estado=estado, motivo=motivo, revision=trabajo.revision_unidad
+            )
         elif trabajo.etapa is Etapa.valoracion:
             self.postulaciones.escribir_valoracion(
                 ResultadoValoracion(
@@ -668,6 +848,23 @@ class LicitacionRepositorioMemoria:
         self, codigo: str, *, owner_id: OwnerId, estado: EstadoLicitacion | None = None
     ) -> Licitacion | None:
         return next((x for x in self.listar(owner_id=owner_id, estado=estado) if x.codigo == codigo), None)
+
+    def borradores(self) -> list[tuple[UUID, OwnerId]]:
+        """Los de todos los propietarios: solo para la reconciliación."""
+        with self.cerrojo:
+            return [(x.id, o) for o, x in self._licitaciones.values() if x.estado is EstadoLicitacion.borrador]
+
+    def versiones_de_borradores(self) -> dict[UUID, int]:
+        with self.cerrojo:
+            return {
+                x.id: x.version_extraccion
+                for _, x in self._licitaciones.values()
+                if x.estado is EstadoLicitacion.borrador
+            }
+
+    def anotar_cambio_bloqueado(self, licitacion_id: UUID) -> None:
+        """Como `subir_version_cambios`: dentro de la escritura que ya tiene el cerrojo y comprobó el borrador."""
+        self._subir_version(licitacion_id)
 
     def anotar_cambio(self, licitacion_id: UUID, *, owner_id: OwnerId) -> bool:
         with self.cerrojo:
@@ -814,6 +1011,100 @@ class DocumentoRepositorioMemoria:
         # Lo asigna el `Contenedor`: `corregir` comprueba el borrador, como la transacción real.
         self.licitaciones: LicitacionRepositorioMemoria | None = None
 
+    def retirar(
+        self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId, retirado_en: datetime
+    ) -> list[UUID]:
+        with self._escritura_de_borrador(licitacion_id, owner_id), self._cerrojo:
+            return self._retirar(documento_id, licitacion_id, owner_id, retirado_en)
+
+    def reemplazar(self, nuevo: Documento, *, owner_id: OwnerId, retirado_en: datetime) -> list[UUID]:
+        anterior_id = nuevo.reemplaza_a
+        assert anterior_id is not None  # noqa: S101 - lo construye `subida`
+        with self._escritura_de_borrador(nuevo.licitacion_id, owner_id), self._cerrojo:
+            anterior = self.obtener(anterior_id, licitacion_id=nuevo.licitacion_id, owner_id=owner_id)
+            if anterior is None or anterior.retirado_en is not None:
+                raise DocumentoRetirado(anterior_id)
+            self.crear(nuevo, owner_id=owner_id)  # antes de retirar: si la huella se repite, no cambia nada
+            retirados = self._retirar(anterior_id, nuevo.licitacion_id, owner_id, retirado_en)
+            self._cambiar({anterior_id}, reemplazado_por=nuevo.id)
+            return retirados
+
+    def deshacer_reemplazo(self, nuevo: Documento, retirados: Collection[UUID], *, owner_id: OwnerId) -> None:
+        with self._cerrojo:
+            self.eliminar(nuevo.id, licitacion_id=nuevo.licitacion_id, owner_id=owner_id)
+            self._cambiar(set(retirados), retirado_en=None, reemplazado_por=None)
+
+    def recuperar(self, documentos: Collection[Documento], *, owner_id: OwnerId) -> None:
+        """Como `escribir_expansion` en SQL: los hijos recuperados pasan a su ZIP nuevo, sin retirar."""
+        nuevos = {d.id: d for d in documentos}
+        with self._cerrojo:
+            self._documentos = [
+                (
+                    dueno,
+                    replace(
+                        x,
+                        origen_zip_id=nuevos[x.id].origen_zip_id,
+                        nombre=nuevos[x.id].nombre,
+                        ruta_interna=nuevos[x.id].ruta_interna,
+                        retirado_en=None,
+                        reemplazado_por=None,
+                    )
+                    if dueno == owner_id and x.id in nuevos
+                    else x,
+                )
+                for dueno, x in self._documentos
+            ]
+
+    def huellas_en_uso(self, huellas: Collection[str], *, owner_id: OwnerId) -> set[str]:
+        with self._cerrojo:
+            return {
+                x.huella_sha256
+                for dueno, x in self._documentos
+                if dueno == owner_id and x.retirado_en is None and x.huella_sha256 in huellas
+            }
+
+    def revision(self, documento_id: UUID) -> int:
+        with self._cerrojo:
+            return next((x.revision for _, x in self._documentos if x.id == documento_id), 1)
+
+    def fijar_revision(self, documento_id: UUID, revision: int) -> None:
+        with self._cerrojo:
+            self._cambiar({documento_id}, revision=revision)
+
+    def retirado(self, documento_id: UUID) -> bool:
+        with self._cerrojo:
+            return any(x.id == documento_id and x.retirado_en is not None for _, x in self._documentos)
+
+    def todos(self) -> list[tuple[OwnerId, Documento]]:
+        """Los de todos los propietarios: solo para la reconciliación."""
+        with self._cerrojo:
+            return list(self._documentos)
+
+    @contextmanager
+    def _escritura_de_borrador(self, licitacion_id: UUID, owner_id: OwnerId) -> Iterator[None]:
+        """Como la transacción real: con la licitación bloqueada y en borrador, y anotando el cambio al terminar."""
+        if self.licitaciones is None:
+            yield
+            return
+        with self.licitaciones.escritura_de_cierre(licitacion_id):
+            if self.licitaciones.obtener(licitacion_id, owner_id=owner_id, estado=EstadoLicitacion.borrador) is None:
+                raise LicitacionPublicada(licitacion_id)
+            yield
+
+    def _retirar(self, documento_id: UUID, licitacion_id: UUID, owner_id: OwnerId, ahora: datetime) -> list[UUID]:
+        retirados = [
+            x.id
+            for x in self.listar(licitacion_id, owner_id=owner_id)
+            if documento_id in (x.id, x.origen_zip_id) and x.retirado_en is None
+        ]
+        self._cambiar(set(retirados), retirado_en=ahora)
+        return retirados
+
+    def _cambiar(self, documento_ids: set[UUID], **cambios: Any) -> None:
+        self._documentos = [
+            (dueno, replace(x, **cambios) if x.id in documento_ids else x) for dueno, x in self._documentos
+        ]
+
     def corregir(
         self, documento_id: UUID, cambios: CorreccionClasificacion, *, licitacion_id: UUID, owner_id: OwnerId
     ) -> None:
@@ -943,6 +1234,11 @@ class DocumentoEmpresaRepositorioMemoria:
     def guardar_rechazos(self, zip_id: UUID, rechazados: Sequence[RechazadoZip]) -> None:
         with self._cerrojo:
             self._rechazos[zip_id] = list(rechazados)
+
+    def todos(self) -> list[tuple[OwnerId, DocumentoEmpresa]]:
+        """Los de todos los propietarios: solo para la reconciliación."""
+        with self._cerrojo:
+            return list(self._documentos)
 
     def rechazados(self, *, owner_id: OwnerId) -> dict[UUID, list[RechazadoZip]]:
         with self._cerrojo:

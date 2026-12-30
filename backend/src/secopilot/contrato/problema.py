@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from secopilot.dominio.documentos import Causa
 from secopilot.dominio.publicacion import CondicionPublicacion
 from secopilot.dominio.trabajos import EstadoDocumento
 
@@ -18,6 +19,7 @@ class Problema(BaseModel):
     condiciones_incumplidas: list[CondicionPublicacion] | None = Field(
         default=None, description="Solo en `publicacion-no-permitida`: lo que falta para publicar, en orden fijo."
     )
+    causa: Causa | None = Field(default=None, description="Solo en `archivo-rechazado`: por qué no se admite.")
     estado: EstadoDocumento | None = Field(
         default=None, description="Solo en `documento-no-vinculable`: el estado del documento."
     )

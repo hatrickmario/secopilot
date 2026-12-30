@@ -95,3 +95,4 @@ class ResultadoLectura:
     bloques: tuple[Bloque, ...]
     ocr: TiemposOcr | None = None
     codigos_aviso: tuple[str, ...] = ()  # solo de un documento de licitación
+    revision: int = 1  # la del trabajo: una relectura (2 o más) no se escribe en una publicada

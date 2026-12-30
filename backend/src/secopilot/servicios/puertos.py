@@ -19,7 +19,16 @@ from secopilot.dominio.postulaciones import Postulacion, Vinculo
 from secopilot.dominio.publicacion import ResultadoPublicar
 from secopilot.dominio.requisitos import Decision, EstadoRevision, Requisito, RequisitoConDocumento, ResumenExtraccion
 from secopilot.dominio.resultados import ResultadoEtapa
-from secopilot.dominio.trabajos import Ambito, Cierre, EstadoTrabajo, Etapa, NuevoTrabajo, TipoPropietario, Trabajo
+from secopilot.dominio.trabajos import (
+    Ambito,
+    Cierre,
+    DocumentoSinTrabajo,
+    EstadoTrabajo,
+    Etapa,
+    NuevoTrabajo,
+    TipoPropietario,
+    Trabajo,
+)
 
 
 class AlmacenCuentas(Protocol):
@@ -103,6 +112,34 @@ class AlmacenTrabajos(Protocol):
 
     def latir(self, tokens: Collection[UUID]) -> int:
         """Renueva el latido de los trabajos `en_curso` con esos tokens; devuelve cuántos renovó."""
+        ...
+
+    def reabrir(self, trabajo_id: UUID, *, ambito_id: UUID, documento_id: UUID, owner_id: OwnerId) -> Trabajo | None:
+        """Devuelve a `pendiente`, sin intentos ni causa, un trabajo `fallido` de la licitación y anota el cambio.
+
+        `None` si no está `fallido`. `documento_id` es el del trabajo: `DocumentoRetirado` si está retirado y
+        `LicitacionPublicada` si la licitación no es un borrador; sin tocar nada.
+        """
+        ...
+
+    def reextraer(self, nuevo: NuevoTrabajo) -> int:
+        """Sube la revisión del documento `nuevo.unidad_id` y encola `nuevo`, su `lectura`, con ella; da la revisión.
+
+        Todo en una operación, que también anota el cambio en el borrador. `LicitacionPublicada`, `DocumentoRetirado` o
+        `DocumentoEnProceso` (tiene un trabajo de documento sin terminar), sin tocar nada.
+        """
+        ...
+
+    def borradores(self) -> list[tuple[UUID, OwnerId]]:
+        """Cada licitación en borrador con su propietario, de todos: solo para la reconciliación."""
+        ...
+
+    def documentos_sin_trabajo(self) -> list[DocumentoSinTrabajo]:
+        """Los documentos sin retirar, de todos, que no tienen trabajo: solo para la reconciliación.
+
+        En una licitación, que debe ser un borrador, se miran los trabajos de su versión vigente y de la revisión actual
+        del documento.
+        """
         ...
 
     def cerrar(
@@ -268,6 +305,30 @@ class RepositorioDocumentos(Protocol):
 
     def listar(self, licitacion_id: UUID, *, owner_id: OwnerId) -> list[Documento]:
         """Los documentos de la licitación de ese propietario, por orden de creación."""
+        ...
+
+    def retirar(
+        self, documento_id: UUID, *, licitacion_id: UUID, owner_id: OwnerId, retirado_en: datetime
+    ) -> list[UUID]:
+        """Retira el documento y, si es un ZIP, sus hijos, y sube `version_cambios`, todo en una operación.
+
+        Da los que no estaban ya retirados. `LicitacionPublicada` (sin tocar nada) si la licitación no es un borrador.
+        """
+        ...
+
+    def reemplazar(self, nuevo: Documento, *, owner_id: OwnerId, retirado_en: datetime) -> list[UUID]:
+        """Crea `nuevo` y retira `nuevo.reemplaza_a` como `retirar`, dejándole `reemplazado_por`, todo o nada.
+
+        `LicitacionPublicada`, `DocumentoRetirado` o `DocumentoExistente`.
+        """
+        ...
+
+    def deshacer_reemplazo(self, nuevo: Documento, retirados: Collection[UUID], *, owner_id: OwnerId) -> None:
+        """Borra `nuevo` y devuelve `retirados` a como estaban: la compensación de `reemplazar`."""
+        ...
+
+    def huellas_en_uso(self, huellas: Collection[str], *, owner_id: OwnerId) -> set[str]:
+        """Cuáles de esas huellas tiene algún documento sin retirar de ese propietario."""
         ...
 
     def corregir(
@@ -446,6 +507,10 @@ class RepositorioOcr(Protocol):
         """Guarda el resultado de la página; si ya había uno (dos lecturas a la vez), gana el último."""
         ...
 
+    def purgar_cache(self, huellas: Collection[str], *, owner_id: OwnerId) -> None:
+        """Borra lo que el motor leyó de esos archivos de ese propietario."""
+        ...
+
     def empezar(self, documento_id: UUID, total: int, *, owner_id: OwnerId) -> None:
         """Deja el avance del documento en 0 de `total`, también si ya tenía uno."""
         ...
@@ -476,10 +541,12 @@ class RepositorioRequisitos(Protocol):
         limite: int | None,
         desplazamiento: int = 0,
         excluidos: Collection[UUID] = (),
+        solo_ultima: bool = False,
     ) -> tuple[list[RequisitoConDocumento], int]:
         """Los de la licitación (de ese documento o en esos estados, si se pide) por documento y orden, y el total sin paginar.
 
-        `excluidos` son documentos cuyos requisitos no se devuelven ni se cuentan.
+        `excluidos` son documentos cuyos requisitos no se devuelven ni se cuentan. Con `solo_ultima`, tampoco los que la
+        última extracción de su documento ya no propuso (`en_ultima_extraccion`).
 
         Cada uno trae el nombre de su documento. Elementos y total salen de la misma lectura: un requisito sin documento
         no está en ninguno de los dos.
@@ -489,7 +556,7 @@ class RepositorioRequisitos(Protocol):
     def obtener(self, requisito_id: UUID, *, ambito_id: UUID, owner_id: OwnerId) -> Requisito | None: ...
 
     def pendientes(self, ambito_id: UUID, *, owner_id: OwnerId) -> list[Requisito]:
-        """Los requisitos sin decisión que la validación no dio por buenos o todavía no vio."""
+        """De la última extracción, los requisitos sin decisión que la validación no dio por buenos o no ha visto."""
         ...
 
     def decidir(self, decisiones: Sequence[Decision], *, owner_id: OwnerId) -> None:

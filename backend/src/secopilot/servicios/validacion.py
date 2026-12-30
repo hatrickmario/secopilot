@@ -10,7 +10,7 @@ transacción (ADR-008 §3.7).
 from typing import TYPE_CHECKING, Any
 
 from secopilot.dominio.cuentas import OwnerId
-from secopilot.dominio.requisitos import EstadoRevision, Requisito
+from secopilot.dominio.requisitos import EstadoRevision, EtapaOmitida, Requisito
 from secopilot.dominio.revision import (
     MOTIVO_LECTURA_DEFICIENTE,
     RespuestaValidacion,
@@ -21,6 +21,7 @@ from secopilot.dominio.trabajos import Trabajo
 from secopilot.ia.modelo import ClienteModelo
 from secopilot.ia.validacion import SalidaValidacion, cargar_sistema, peticion_de_requisito
 from secopilot.servicios.etapas import EtapaFallida
+from secopilot.servicios.precedencia import esta_retirado
 
 if TYPE_CHECKING:  # el contenedor registra esta etapa: importarlo aquí daría un ciclo
     from secopilot.servicios.contenedor import Contenedor
@@ -44,6 +45,7 @@ def validar_requisito(contenedor: "Contenedor", trabajo: Trabajo, modelo: Client
         requisito_id=requisito.id,
         estado=estado,
         motivo=motivo,
+        revision=trabajo.revision_unidad,
     )
 
 
@@ -64,9 +66,15 @@ def _preguntar_al_agente(
     return estado_tras_validacion(RespuestaValidacion(salida.respalda, salida.motivo))
 
 
-def etapa_validacion(contexto: Any, trabajo: Trabajo) -> ResultadoValidacion:
+def etapa_validacion(contexto: Any, trabajo: Trabajo) -> ResultadoValidacion | EtapaOmitida:
     """La función de la etapa `validacion` que registra el `Contenedor`. `contexto.modelo` registra cada llamada."""
     contenedor = contexto.contenedor
+    propietario = OwnerId(trabajo.owner_id)
+    requisito = contenedor.requisitos.obtener(trabajo.unidad_id, ambito_id=trabajo.ambito_id, owner_id=propietario)
+    if requisito is not None and esta_retirado(
+        contenedor, trabajo.ambito_id, requisito.documento_id, owner_id=propietario
+    ):
+        return EtapaOmitida(trabajo.tipo_propietario, propietario, trabajo.ambito_id, requisito.documento_id)
     resultado: ResultadoValidacion = validar_requisito(
         contenedor, trabajo, contexto.modelo or contenedor.cliente_modelo
     )

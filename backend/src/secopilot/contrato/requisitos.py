@@ -43,11 +43,17 @@ class Requisito(BaseModel):
     motivo_descarte: str | None = Field(default=None, description="Solo para administración.")
     documento_vigente: bool = Field(
         default=True,
-        description="`false` si su documento está sustituido o retirado: la propuesta se conserva, pero no cuenta.",
+        description="`false` si su documento está sustituido o retirado, o si la propuesta no está en la última "
+        "extracción: se conserva, pero no cuenta.",
+    )
+    en_ultima_extraccion: bool = Field(
+        default=True,
+        description="`false` si la última extracción de su documento ya no la propuso. Mientras dura una reextracción "
+        "siguen las de la anterior.",
     )
     huella: str = Field(
-        description="SHA-256 del documento, la página, el texto literal normalizado y, si la cita no cubre filas "
-        "de tabla enteras, los pares citados."
+        description="SHA-256 del linaje del documento, la unidad y el texto literal normalizado y, si la cita no "
+        "cubre filas de tabla enteras, los pares citados."
     )
 
     @classmethod
@@ -72,6 +78,7 @@ class Requisito(BaseModel):
             decidido_en=requisito.decidido_en,
             motivo_descarte=requisito.motivo_descarte,
             documento_vigente=documento_vigente,
+            en_ultima_extraccion=requisito.en_ultima_extraccion,
             huella=requisito.huella,
         )
 

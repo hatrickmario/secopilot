@@ -11,6 +11,7 @@ from uuid import UUID
 from secopilot.dominio.bloques import TipoBloque
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.documentos import ResultadoClasificacion
+from secopilot.dominio.requisitos import EtapaOmitida
 from secopilot.dominio.trabajos import Trabajo
 from secopilot.ia.clasificacion import SalidaClasificacion, cargar_sistema, peticion_de_clasificacion
 from secopilot.servicios.etapas import EtapaFallida
@@ -38,7 +39,7 @@ def _textos(contenedor: "Contenedor", documento_id: UUID, ambito_id: UUID, owner
     return textos
 
 
-def etapa_clasificacion(contexto: Any, trabajo: Trabajo) -> ResultadoClasificacion:
+def etapa_clasificacion(contexto: Any, trabajo: Trabajo) -> ResultadoClasificacion | EtapaOmitida:
     """La función de la etapa `clasificacion` que registra el `Contenedor`.
 
     `EtapaFallida` si el documento se retiró o el modelo responde sin rol; `FalloModelo` si no da una salida válida.
@@ -48,6 +49,8 @@ def etapa_clasificacion(contexto: Any, trabajo: Trabajo) -> ResultadoClasificaci
     documento = contenedor.documentos.obtener(documento_id, licitacion_id=ambito_id, owner_id=propietario)
     if documento is None:  # antes de gastar la llamada
         raise EtapaFallida(ResultadoClasificacion.causa_retirado)
+    if documento.retirado_en is not None:
+        return EtapaOmitida(trabajo.tipo_propietario, propietario, ambito_id, documento_id)
     peticion = peticion_de_clasificacion(
         cargar_sistema(contenedor.directorio_prompts),
         documento.nombre,

@@ -325,7 +325,7 @@ def test_cerrar_repite_la_transaccion_abortada_por_interbloqueo(error: Exception
     assert (fabrica.transacciones, len(esperas)) == (3, 2)
 
 
-@pytest.mark.parametrize(("codigo", "transacciones"), [(1213, 3), (2013, 1)])
+@pytest.mark.parametrize(("codigo", "transacciones"), [(1213, 3), (1020, 3), (2013, 1)])
 def test_cerrar_deja_subir_lo_que_no_se_arregla_repitiendo(codigo: int, transacciones: int) -> None:
     fabrica = _FabricaQueFalla(_SesionActualiza(), fallos=99, error=_interbloqueo(codigo))
     almacen = AlmacenTrabajosSql(fabrica, lambda: AHORA, esperar=lambda _: None)  # type: ignore[arg-type]

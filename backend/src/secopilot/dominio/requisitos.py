@@ -73,11 +73,15 @@ class Requisito:
     decidido_por: UUID | None = None
     decidido_en: datetime | None = None
     motivo_descarte: str | None = None
+    # La revisión del documento cuya extracción lo propuso por última vez, y si es la de su última extracción: se
+    # calcula al leer, y una propuesta que ya no aparece se conserva, pero no cuenta (EBI-156).
+    revision_extraccion: int = 1
+    en_ultima_extraccion: bool = True
 
 
 @dataclass(frozen=True)
-class ExtraccionOmitida:
-    """La etapa `extraccion` de un documento que ya no está vigente: `cerrar` borra el trabajo (EBI-79)."""
+class EtapaOmitida:
+    """Una etapa de un documento retirado, que no se ejecuta: `cerrar` borra el trabajo sin escribir ni encadenar."""
 
     causa_retirado: ClassVar[str] = CAUSA_DOCUMENTO_RETIRADO
 
@@ -85,6 +89,11 @@ class ExtraccionOmitida:
     owner_id: OwnerId
     ambito_id: UUID
     documento_id: UUID
+
+
+@dataclass(frozen=True)
+class ExtraccionOmitida(EtapaOmitida):
+    """La etapa `extraccion` de un documento que ya no está vigente: `cerrar` borra el trabajo (EBI-79)."""
 
 
 @dataclass(frozen=True)
@@ -166,6 +175,7 @@ class ResultadoExtraccion:
     requisitos: tuple[Requisito, ...]
     descartados: int
     paginas_sin_extraer: tuple[int, ...] = ()
+    revision: int = 1  # la del documento que se extrajo
 
     @property
     def resumen(self) -> ResumenExtraccion:
@@ -182,13 +192,15 @@ def normalizar(texto: str) -> str:
     return " ".join(p for p in palabras if p.strip("|"))
 
 
-def huella_requisito(documento_id: UUID, pagina: int, texto_literal: str, pares: str | None = None) -> str:
-    """SHA-256 del documento, la página y el texto literal normalizado.
+def huella_requisito(linaje_id: UUID, pagina: int, texto_literal: str, pares: str | None = None) -> str:
+    """SHA-256 del linaje del documento, la unidad (`pagina`) y el texto literal normalizado.
+
+    El linaje es el id del primer documento de la cadena de reemplazos: así un reemplazo conserva las decisiones.
 
     `pares` son los pares citados, ya normalizados, de una cita que no cubre filas enteras: dos requisitos de una misma
     fila tienen el mismo literal y siguen siendo dos.
     """
-    base = f"{documento_id}|{pagina}|{normalizar(texto_literal)}"
+    base = f"{linaje_id}|{pagina}|{normalizar(texto_literal)}"
     if pares is not None:
         base += f"\n{pares}"  # un texto normalizado no lleva saltos de línea
     return hashlib.sha256(base.encode()).hexdigest()
@@ -291,12 +303,13 @@ def verificar_propuesta(
     tipo: str,
     categoria: str,
     bloques: Sequence[Bloque],
+    linaje_id: UUID | None = None,
 ) -> Requisito | CausaDescarte:
     """El requisito, si su tipo y su categoría existen y su cita está en la página citada; si no, por qué se descarta.
 
     La cita se busca en el texto de la página y, si no aparece, en los pares `encabezado: valor` de sus filas de tabla:
     entonces el literal del requisito es el texto de las filas citadas enteras, no lo que copió el modelo. `bloques` son
-    los de la página citada, en orden.
+    los de la página citada, en orden. `linaje_id` es el del documento (sin él, su propio id) y solo entra en la huella.
     """
     if tipo not in TipoRequisito:
         return CausaDescarte.tipo_desconocido
@@ -317,7 +330,7 @@ def verificar_propuesta(
         bloque_id=bloque_id,
         tipo=TipoRequisito(tipo),
         categoria=CategoriaRequisito(categoria),
-        huella=huella_requisito(documento_id, pagina, texto_literal, parte),
+        huella=huella_requisito(linaje_id or documento_id, pagina, texto_literal, parte),
         fragmento_citado=fragmento_de_cita(bloque_id, bloques),
         localizador=next(b.localizador for b in bloques if b.id == bloque_id),
     )

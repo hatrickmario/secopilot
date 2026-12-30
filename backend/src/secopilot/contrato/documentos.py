@@ -108,6 +108,7 @@ class Documento(BaseModel):
     huella_sha256: str
     tamano_bytes: int
     estado: EstadoDocumento
+    revision: int = Field(default=1, description="Desde 1; sube cada vez que se reextrae el documento.")
     paginas: int | None = Field(
         default=None,
         description="Unidades de extracción: las páginas de un PDF y, en los demás formatos, tramos consecutivos del "
@@ -161,7 +162,8 @@ class Documento(BaseModel):
     rol: RolCorregible | None = Field(
         default=None,
         description="Qué es el documento. `rol`, `version`, `categorias` y `vigencia` son `null` en el repositorio de "
-        "una empresa y en un documento de licitación sin clasificar ni corregir.",
+        "una empresa y en un documento de licitación sin clasificar ni corregir (salvo `vigencia`, que aparece al "
+        "extraer sus requisitos o al retirarlo).",
     )
     version: VersionCorregible | None = None
     categorias: CategoriasCorregibles | None = Field(
@@ -169,6 +171,15 @@ class Documento(BaseModel):
     )
     vigencia: VigenciaCorregible | None = None
     formato: Formato = Field(description="El formato del documento; `zip` en el contenedor.")
+    reemplaza_a: UUID | None = Field(default=None, description="El documento al que sustituye; `null` si ninguno.")
+    reemplazado_por: UUID | None = Field(
+        default=None, description="El documento que lo sustituyó; `null` si no se ha reemplazado."
+    )
+    trabajo_fallido_id: UUID | None = Field(
+        default=None,
+        description="El trabajo `fallido` que explica su estado (el de la etapa más temprana), para "
+        "`…/trabajos/{t}/reintentar`; `null` si ninguno o si está retirado.",
+    )
     tipo_contenido: TipoContenido = Field(
         default=TipoContenido.archivo,
         description="`zip` es solo un contenedor: sin bloques ni requisitos; cuentan los documentos que salen de él.",
@@ -197,6 +208,7 @@ class Documento(BaseModel):
         umbral_calidad: float,
         paginas_ocr: AvanceOcr | None = None,
         vigencia_sistema: Vigencia | None = None,
+        trabajo_fallido_id: UUID | None = None,
     ) -> "Documento":
         """`umbral_calidad` es el vigente: la marca de «Lectura deficiente» se deriva al responder, no se guarda."""
         calidades = lectura.calidades if lectura is not None else None
@@ -207,6 +219,7 @@ class Documento(BaseModel):
             huella_sha256=documento.huella_sha256,
             tamano_bytes=documento.tamano_bytes,
             estado=estado,
+            revision=documento.revision if isinstance(documento, DocumentoDominio) else 1,
             paginas=lectura.paginas if lectura is not None else None,
             paginas_requieren_ocr=list(lectura.paginas_requieren_ocr) if lectura is not None else None,
             paginas_ocr=PaginasOcr(hechas=paginas_ocr.hechas, total=paginas_ocr.total)
@@ -226,20 +239,36 @@ class Documento(BaseModel):
             rol=_corregible(RolCorregible, clasificacion.rol),
             version=_corregible(VersionCorregible, clasificacion.version),
             categorias=_corregible(CategoriasCorregibles, clasificacion.categorias),
-            vigencia=_vigencia(documento, clasificacion, vigencia_sistema),
+            vigencia=_vigencia(documento, clasificacion, vigencia_sistema, extraido=requisitos_descartados is not None),
             formato=documento.formato,
             tipo_contenido=documento.tipo_contenido,
             origen_zip_id=documento.origen_zip_id,
             ruta_interna=documento.ruta_interna,
             rechazados=[RechazadoZip.desde_dominio(x) for x in rechazados] if rechazados is not None else None,
+            reemplaza_a=documento.reemplaza_a if isinstance(documento, DocumentoDominio) else None,
+            reemplazado_por=documento.reemplazado_por if isinstance(documento, DocumentoDominio) else None,
+            trabajo_fallido_id=trabajo_fallido_id,
         )
 
 
 def _vigencia(
-    documento: DocumentoDominio | DocumentoEmpresa, clasificacion: Clasificacion, calculada: Vigencia | None
+    documento: DocumentoDominio | DocumentoEmpresa,
+    clasificacion: Clasificacion,
+    calculada: Vigencia | None,
+    *,
+    extraido: bool,
 ) -> VigenciaCorregible | None:
-    """La vigencia del documento, con la calculada como `sistema`; un ZIP es solo un contenedor y no tiene."""
+    """La vigencia del documento, con la calculada como `sistema`; un ZIP es solo un contenedor y no tiene.
+
+    Retirado manda sobre todo, también en un ZIP. Un documento sin clasificar ni corregir no la tiene hasta que se
+    extraen sus requisitos, que ya cuentan.
+    """
     doble = clasificacion.vigencia
+    if isinstance(documento, DocumentoDominio) and documento.retirado_en is not None:
+        usuario = doble.usuario if doble is not None else None
+        return VigenciaCorregible(sistema=Vigencia.retirado, usuario=usuario, efectivo=Vigencia.retirado)
+    if doble is None and extraido and calculada is not None:
+        doble = ValorDoble(calculada, None)
     if doble is None or documento.tipo_contenido is TipoContenido.zip:
         return None
     return _corregible(VigenciaCorregible, ValorDoble(calculada or doble.sistema, doble.usuario))

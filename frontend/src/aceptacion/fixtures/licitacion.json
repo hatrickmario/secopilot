@@ -15,5 +15,16 @@
   },
   "creada_en": "2026-12-17T15:00:00Z",
   "publicada_en": null,
-  "ultima_ejecucion_id": null
+  "ultima_ejecucion_id": null,
+  "fecha_cierre": {
+    "sistema": "2027-01-27T17:00:00-05:00",
+    "usuario": null,
+    "efectivo": "2027-01-27T17:00:00-05:00"
+  },
+  "presupuesto_oficial": {
+    "sistema": "160000000",
+    "usuario": null,
+    "efectivo": "160000000"
+  },
+  "avisos": []
 }

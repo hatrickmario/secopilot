@@ -1,8 +1,10 @@
 """Lo que de `requisitos` y `extracciones` se comprueba sin base de datos (G1). El contrato real es G2."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any
-from uuid import uuid4
+from types import SimpleNamespace
+from typing import Any, NamedTuple
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine
@@ -62,13 +64,26 @@ def _resultado(cuantos: int, estado: EstadoRevision | None = None) -> ResultadoE
 
 
 class _Sesion:
-    def __init__(self) -> None:
+    def __init__(self, *filas: tuple[str, UUID, int]) -> None:
+        """`filas` son las que ya tiene el documento: huella, id y revisión de la extracción."""
         self.consultas: list[tuple[str, Any]] = []
         self.sentencias: list[Any] = []
+        self.filas = [_Previa(*fila) for fila in filas]
 
-    def execute(self, consulta: Any, valores: Any = None) -> None:
+    def execute(self, consulta: Any, valores: Any = None) -> Any:
         self.sentencias.append(consulta)
         self.consultas.append((str(consulta), valores))
+        return SimpleNamespace(all=lambda: self.filas)
+
+
+class _Previa(NamedTuple):
+    huella: str
+    id: UUID
+    revision_extraccion: int
+
+
+def _inicios(sesion: _Sesion) -> list[str]:
+    return [consulta.split(" (")[0].split(" WHERE")[0].split(" SET")[0].strip() for consulta, _ in sesion.consultas]
 
 
 @pytest.mark.parametrize("estado", [None, EstadoRevision.pendiente_revision])
@@ -85,15 +100,15 @@ def test_la_fila_vuelve_a_ser_el_requisito(estado: EstadoRevision | None) -> Non
     assert a_requisito(RequisitoFila(**valores)) == resultado.requisitos[0]
 
 
-def test_escribir_sustituye_lo_anterior_y_sin_requisitos_solo_guarda_el_resumen() -> None:
+def test_escribir_sustituye_el_resumen_y_sin_requisitos_solo_guarda_el_resumen() -> None:
     con, sin = _Sesion(), _Sesion()
 
     escribir_extraccion(con, _resultado(2))  # type: ignore[arg-type]
     escribir_extraccion(sin, _resultado(0))  # type: ignore[arg-type]
 
-    inicios = [consulta.split(" (")[0].split(" WHERE")[0].strip() for consulta, _ in con.consultas]
-    assert inicios == [
-        "DELETE FROM requisitos",
+    lectura, *escrituras = _inicios(con)
+    assert lectura.startswith("SELECT requisitos.huella")
+    assert escrituras == [
         "DELETE FROM extracciones",
         "INSERT INTO extracciones",
         "INSERT INTO requisitos",
@@ -102,6 +117,30 @@ def test_escribir_sustituye_lo_anterior_y_sin_requisitos_solo_guarda_el_resumen(
     resumen = con.sentencias[2].compile().params
     assert (resumen["requisitos_descartados"], resumen["paginas_sin_extraer"]) == (2, [3, 7])
     assert len(sin.consultas) == 3
+
+
+def test_escribir_conserva_por_huella_y_no_borra_las_de_una_revision_anterior() -> None:
+    resultado = replace(_resultado(2), revision=2)
+    repetida = (resultado.requisitos[0].huella, uuid4(), 1)
+    anterior, sustituida = ("a" * 64, uuid4(), 1), ("b" * 64, uuid4(), 2)
+    sesion = _Sesion(repetida, anterior, sustituida)
+
+    escribir_extraccion(sesion, resultado)  # type: ignore[arg-type]
+
+    assert _inicios(sesion)[1:] == [
+        "DELETE FROM requisitos",  # solo la de esta misma revisión que ya no aparece
+        "DELETE FROM extracciones",
+        "INSERT INTO extracciones",
+        "UPDATE requisitos",  # la de la misma huella conserva su fila
+        "UPDATE requisitos",  # la anterior queda detrás
+        "INSERT INTO requisitos",
+    ]
+    assert [sustituida[1]] in sesion.sentencias[1].compile().params.values()
+    conservada, apartada = (sesion.sentencias[i].compile().params for i in (4, 5))
+    assert repetida[1] in conservada.values()
+    assert (conservada["revision_extraccion"], conservada["estado_revision"]) == (2, None)
+    assert (anterior[1] in apartada.values(), apartada["orden"]) == (True, 2)
+    assert [v["huella"] for v in sesion.consultas[-1][1]] == [resultado.requisitos[1].huella]
 
 
 def test_decidir_bloquea_solo_la_licitacion_del_propietario() -> None:
@@ -141,7 +180,8 @@ def test_listar_cuenta_y_pagina_solo_los_requisitos_con_documento_y_trae_su_nomb
     """Sobre SQLite, que no aplica las claves foráneas y deja montar el requisito huérfano."""
     motor = create_engine("sqlite://")
     Base.metadata.create_all(
-        motor, tables=[Base.metadata.tables[t] for t in ("documentos", "requisitos", "decisiones_requisito")]
+        motor,
+        tables=[Base.metadata.tables[t] for t in ("documentos", "requisitos", "decisiones_requisito", "extracciones")],
     )
     fabrica = sessionmaker(motor)
     resultado = _resultado(3)

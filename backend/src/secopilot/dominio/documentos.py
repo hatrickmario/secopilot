@@ -148,6 +148,22 @@ class Clasificacion:
         return ValorDoble(Vigencia.vigente, self.vigencia_usuario)
 
 
+def clasificacion_heredada(anterior: Clasificacion) -> Clasificacion:
+    """Lo que hereda el documento que reemplaza a otro: rol, versión y categorías; la vigencia corregida, no.
+
+    Los valores del sistema son provisionales, hasta que su `clasificacion` los sobrescriba: sin ellos, reemplazar un
+    definitivo devolvería la vigencia al proyecto mientras tanto.
+    """
+    return Clasificacion(
+        rol_sistema=anterior.rol_sistema,
+        version_sistema=anterior.version_sistema,
+        categorias_sistema=anterior.categorias_sistema,
+        rol_usuario=anterior.rol_usuario,
+        version_usuario=anterior.version_usuario,
+        categorias_usuario=anterior.categorias_usuario,
+    )
+
+
 def corregir_clasificacion(actual: Clasificacion, cambios: CorreccionClasificacion) -> Clasificacion:
     """La clasificación con los valores del usuario de `cambios`; los del sistema no se tocan."""
     categorias = actual.categorias_usuario
@@ -203,6 +219,21 @@ class Documento:
     formato: Formato = Formato.pdf
     clasificacion: Clasificacion = Clasificacion()
     codigos_aviso: tuple[str, ...] = ()  # los de los términos hallados al leerlo (`dominio.precedencia`)
+    # El id del primer documento de su cadena de reemplazos (S2-plan §4.8); sin indicarlo, el propio.
+    linaje_id: UUID | None = None
+    reemplaza_a: UUID | None = None
+    reemplazado_por: UUID | None = None
+    retirado_en: datetime | None = None  # retirado: no se deshace y manda sobre cualquier vigencia
+    revision: int = 1  # sube con cada reextracción y entra en la huella de sus trabajos (EBI-156)
+
+    def __post_init__(self) -> None:
+        if self.linaje_id is None:
+            object.__setattr__(self, "linaje_id", self.id)
+
+    @property
+    def linaje(self) -> UUID:
+        assert self.linaje_id is not None  # noqa: S101 - lo fija `__post_init__`
+        return self.linaje_id
 
 
 @dataclass(frozen=True)
@@ -222,6 +253,18 @@ class DocumentoEmpresa:
 
 class DocumentoExistente(Exception):
     """La licitación (o el repositorio de la empresa) ya tiene un documento con esa huella."""
+
+
+class DocumentoRetirado(Exception):
+    """El documento está retirado: no se puede reemplazar ni reintentar sus trabajos."""
+
+
+class DocumentoEnProceso(Exception):
+    """El documento tiene un trabajo de documento sin terminar: no se puede reextraer todavía."""
+
+
+class DocumentoNoReextraible(Exception):
+    """El documento es un ZIP: solo contiene a otros, no tiene requisitos que extraer."""
 
 
 class ClaveAjena(Exception):

@@ -8,7 +8,7 @@ documento de dominio se construye y si un `duplicado` dice cuál era el que ya e
 import hashlib
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import BinaryIO, ClassVar
 from uuid import UUID, uuid4
@@ -24,6 +24,7 @@ from secopilot.dominio.documentos import (
     Formato,
     TipoContenido,
     causa_de_rechazo,
+    clasificacion_heredada,
     clave_objeto,
     clave_objeto_empresa,
     formato_de,
@@ -238,28 +239,13 @@ def guardar(
 
     Un duplicado al que le falta el trabajo `lectura` lo recupera aquí.
     """
-    umbrales = contenedor.umbrales
-    nombre = nombre_base(archivo.nombre)
-    tamano, inicio = _medir_archivo(archivo.contenido)
-    causa = causa_de_rechazo(
-        nombre,
-        destino.formatos(umbrales),
-        inicio,
-        tamano,
-        umbrales.subida_max_archivo_mb * MB,
-        admite_zip=destino.admite_zip,
-    )
-    if causa is not None:
-        return RechazoArchivo(nombre, causa)
-    huella = _huella_contenido(archivo.contenido)
+    documento = _admitir(contenedor, destino, archivo)
+    if isinstance(documento, RechazoArchivo):
+        return documento
+    nombre, huella = documento.nombre, documento.huella_sha256
     existente = _reparar_duplicado(contenedor, destino, huella, owner_id)
     if existente is not None:
         return RechazoArchivo(nombre, Causa.duplicado, destino.id_existente(existente))
-
-    # con `admite_zip`, `causa_de_rechazo` solo deja pasar un `.zip` como contenedor
-    contenedor_zip = destino.admite_zip and formato_de(nombre) == EXTENSION_ZIP
-    tipo = TipoContenido.zip if contenedor_zip else TipoContenido.archivo
-    documento = destino.documento(nombre, huella, tamano, en_utc(contenedor.reloj()), tipo, Formato(formato_de(nombre)))
     clave = destino.clave(documento.id, owner_id)
     contenedor.objetos.guardar(clave, archivo.contenido, owner_id=owner_id)
     try:
@@ -276,6 +262,85 @@ def guardar(
     return DocumentoGuardado(documento, clave)
 
 
+def _admitir(
+    contenedor: Contenedor, destino: DestinoSubida, archivo: ArchivoSubido
+) -> Documento | DocumentoEmpresa | RechazoArchivo:
+    """El documento que saldría del archivo, sin guardar nada, o por qué no se admite (formato, tamaño o firma)."""
+    umbrales = contenedor.umbrales
+    nombre = nombre_base(archivo.nombre)
+    tamano, inicio = _medir_archivo(archivo.contenido)
+    causa = causa_de_rechazo(
+        nombre,
+        destino.formatos(umbrales),
+        inicio,
+        tamano,
+        umbrales.subida_max_archivo_mb * MB,
+        admite_zip=destino.admite_zip,
+    )
+    if causa is not None:
+        return RechazoArchivo(nombre, causa)
+    huella = _huella_contenido(archivo.contenido)
+    # con `admite_zip`, `causa_de_rechazo` solo deja pasar un `.zip` como contenedor
+    contenedor_zip = destino.admite_zip and formato_de(nombre) == EXTENSION_ZIP
+    tipo = TipoContenido.zip if contenedor_zip else TipoContenido.archivo
+    return destino.documento(nombre, huella, tamano, en_utc(contenedor.reloj()), tipo, Formato(formato_de(nombre)))
+
+
+def reemplazar(
+    contenedor: Contenedor, anterior: Documento, archivo: ArchivoSubido, *, owner_id: OwnerId
+) -> tuple[Documento, list[UUID]] | RechazoArchivo:
+    """Sube `archivo` en el lugar de `anterior`: el documento nuevo y los que quedaron retirados, o el rechazo.
+
+    El nuevo hereda el linaje y las correcciones del usuario (salvo la vigencia; un ZIP no las tiene). Se anota el
+    cambio, se guarda el objeto y, en una sola transacción, se crea el nuevo y se retira el anterior: no hay momento
+    con los dos o con ninguno. Si no se puede encolar su `lectura`, se deshace entero y sale el error original.
+    `LicitacionPublicada` o `DocumentoRetirado`.
+    """
+    licitacion_id = anterior.licitacion_id
+    destino = DestinoLicitacion(licitacion_id)
+    admitido = _admitir(contenedor, destino, archivo)
+    if isinstance(admitido, RechazoArchivo):
+        return admitido
+    assert isinstance(admitido, Documento)  # noqa: S101 - lo construye este destino
+    if destino.buscar(contenedor, admitido.huella_sha256, owner_id) is not None:
+        return RechazoArchivo(admitido.nombre, Causa.duplicado)
+    nuevo = replace(admitido, linaje_id=anterior.linaje, reemplaza_a=anterior.id)
+    if nuevo.tipo_contenido is TipoContenido.archivo:
+        nuevo = replace(nuevo, clasificacion=clasificacion_heredada(anterior.clasificacion))
+    clave = destino.clave(nuevo.id, owner_id)
+
+    def escribir() -> list[UUID]:
+        contenedor.objetos.guardar(clave, archivo.contenido, owner_id=owner_id)
+        try:
+            return contenedor.documentos.reemplazar(nuevo, owner_id=owner_id, retirado_en=en_utc(contenedor.reloj()))
+        except Exception:
+            _borrar_objeto(contenedor, clave, owner_id)
+            raise
+
+    try:
+        retirados = escribir_en_borrador(
+            contenedor,
+            licitacion_id,
+            owner_id=owner_id,
+            orden="anotar_antes",
+            escribir=escribir,
+            deshacer=lambda _: None,  # `anotar_antes` nunca deshace
+        )
+    except DocumentoExistente:  # otra petición subió el mismo contenido
+        return RechazoArchivo(nuevo.nombre, Causa.duplicado)
+    try:
+        _encolar(contenedor, destino, nuevo.id, owner_id)
+    except Exception:
+        deshecho = _limpiar(
+            f"deshacer el reemplazo del documento {anterior.id}",
+            lambda: contenedor.documentos.deshacer_reemplazo(nuevo, retirados, owner_id=owner_id),
+        )
+        if deshecho:  # si la fila sigue, la reconciliación encola su lectura y necesita el original
+            _borrar_objeto(contenedor, clave, owner_id)
+        raise
+    return nuevo, retirados
+
+
 def encolar_lectura(
     contenedor: Contenedor, destino: DestinoSubida, guardado: DocumentoGuardado, *, owner_id: OwnerId
 ) -> None:
@@ -289,13 +354,15 @@ def encolar_lectura(
 
 
 def deshacer(contenedor: Contenedor, destino: DestinoSubida, guardado: DocumentoGuardado, *, owner_id: OwnerId) -> None:
-    """Borra la fila y el objeto de lo guardado. Cada paso se intenta aunque el otro falle.
+    """Borra la fila y el objeto de lo guardado; si la fila no se puede borrar, el objeto se queda.
+
+    Así, la fila que quede tiene su original y la reconciliación puede encolar su lectura.
 
     No toca la cola: solo vale mientras no hay trabajo `lectura` (antes de `encolar_lectura` o cuando esta falló).
     """
     documento_id = guardado.documento.id
-    _limpiar(f"borrar el documento {documento_id}", lambda: destino.eliminar(contenedor, documento_id, owner_id))
-    _borrar_objeto(contenedor, guardado.clave, owner_id)
+    if _limpiar(f"borrar el documento {documento_id}", lambda: destino.eliminar(contenedor, documento_id, owner_id)):
+        _borrar_objeto(contenedor, guardado.clave, owner_id)
 
 
 def _medir_archivo(contenido: BinaryIO) -> tuple[int, bytes]:
@@ -316,12 +383,14 @@ def _huella_contenido(contenido: BinaryIO) -> str:
     return resumen.hexdigest()
 
 
-def _limpiar(descripcion: str, accion: Callable[[], None]) -> None:
-    """Ejecuta una compensación: si falla, lo registra y sigue, para que salga el error que la provocó."""
+def _limpiar(descripcion: str, accion: Callable[[], None]) -> bool:
+    """Ejecuta una compensación y dice si salió; si falla, lo registra y sigue, para que salga el error original."""
     try:
         accion()
     except Exception:
         registro.exception("No se pudo %s al compensar una subida fallida", descripcion)
+        return False
+    return True
 
 
 def _borrar_objeto(contenedor: Contenedor, clave: str, owner_id: OwnerId) -> None:
@@ -339,18 +408,30 @@ def _reparar_duplicado(
     existente = destino.buscar(contenedor, huella, owner_id)
     if existente is None:
         return None
+    if isinstance(existente, Documento) and existente.retirado_en is not None:
+        return existente  # retirado: no se vuelve a leer
+    revision = existente.revision if isinstance(existente, Documento) else 1
     nuevo = destino.trabajo_lectura(contenedor, existente.id, owner_id)
     trabajos = contenedor.trabajos.listar_ambito(
         nuevo.ambito, nuevo.ambito_id, tipo_propietario=nuevo.tipo_propietario, owner_id=owner_id
     )
-    if not any(t.etapa is Etapa.lectura and t.unidad_id == existente.id for t in trabajos):
+    if not any((t.etapa, t.unidad_id, t.revision_unidad) == (Etapa.lectura, existente.id, revision) for t in trabajos):
         destino.anotar(contenedor, owner_id)
-        _encolar(contenedor, destino, existente.id, owner_id)
+        _encolar(contenedor, destino, existente.id, owner_id, revision)
     return existente
 
 
-def _encolar(contenedor: Contenedor, destino: DestinoSubida, documento_id: UUID, owner_id: OwnerId) -> None:
+def pedir_lectura(
+    contenedor: Contenedor, destino: DestinoSubida, documento_id: UUID, *, owner_id: OwnerId, revision: int = 1
+) -> None:
+    """La `lectura` de un documento que ya está guardado (la reconciliación). Encolarla dos veces no la duplica."""
+    _encolar(contenedor, destino, documento_id, owner_id, revision)
+
+
+def _encolar(
+    contenedor: Contenedor, destino: DestinoSubida, documento_id: UUID, owner_id: OwnerId, revision: int = 1
+) -> None:
     """Un trabajo `lectura` por documento y la ejecución de su versión."""
-    nuevo = destino.trabajo_lectura(contenedor, documento_id, owner_id)
+    nuevo = replace(destino.trabajo_lectura(contenedor, documento_id, owner_id), revision_unidad=revision)
     abrir_ejecucion(contenedor, nuevo)  # idempotente: solo el primer trabajo de la versión la abre
     contenedor.trabajos.encolar(nuevo)  # lo último: si falla, no queda un trabajo de un documento que se va a borrar

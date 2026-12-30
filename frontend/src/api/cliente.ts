@@ -34,11 +34,27 @@ export interface Ficha {
   url: string;
 }
 
+/** Un dato corregible: manda el del usuario si lo hay. */
+export interface ValorCorregible<T> {
+  sistema: T | null;
+  usuario: T | null;
+  efectivo: T | null;
+}
+
+export interface Aviso {
+  codigo: string;
+  texto: string;
+  detalle: Record<string, unknown> | null;
+}
+
 export interface Licitacion {
   id: string;
   codigo: string;
   estado: EstadoLicitacion;
   ficha: Ficha;
+  fecha_cierre: ValorCorregible<string>;
+  presupuesto_oficial: ValorCorregible<string>;
+  avisos: Aviso[];
   creada_en: string;
   publicada_en: string | null;
   ultima_ejecucion_id?: string | null;
@@ -76,6 +92,17 @@ export interface Documento {
   origen_zip_id?: string | null;
   ruta_interna?: string | null;
   rechazados?: RechazadoZip[] | null;
+  rol?: ValorCorregible<string> | null;
+  version?: ValorCorregible<string> | null;
+  categorias?: ValorCorregible<string[]> | null;
+  vigencia?: ValorCorregible<string> | null;
+  calidad?: number | null;
+  paginas_lectura_deficiente?: number[] | null;
+  paginas_ocr?: { hechas: number; total: number } | null;
+  reemplaza_a?: string | null;
+  reemplazado_por?: string | null;
+  trabajo_fallido_id?: string | null;
+  revision?: number;
 }
 
 export interface Rechazado {
@@ -137,6 +164,8 @@ export interface Problema {
   status: number;
   detail: string;
   condiciones_incumplidas?: CondicionPublicacion[] | null;
+  /** Solo en `archivo-rechazado`. */
+  causa?: string | null;
 }
 
 /** Respuesta de error de la API, con su cuerpo `application/problem+json` si lo hay. */
@@ -232,6 +261,47 @@ export function adjuntarDocumentos(id: string, archivos: File[]): Promise<Result
   for (const archivo of archivos) formulario.append("archivos", archivo);
   return json<ResultadoSubida>(`${ruta(id)}/documentos`, { method: "POST", body: formulario });
 }
+
+// --- Operaciones del borrador (detalle-licitacion) --------------------------------------------------------------
+
+export interface CambiosFicha {
+  fecha_cierre?: string | null;
+  presupuesto_oficial?: string | null;
+}
+
+/** Un valor fija el del usuario; `null` lo borra; un campo ausente no cambia. */
+export interface CambiosDocumento {
+  rol?: string | null;
+  version?: string | null;
+  categorias?: string[] | null;
+  vigencia?: string | null;
+}
+
+const rutaDocumento = (id: string, documentoId: string) =>
+  `${ruta(id)}/documentos/${encodeURIComponent(documentoId)}`;
+
+export const corregirFicha = (id: string, cambios: CambiosFicha) =>
+  json<Licitacion>(ruta(id), conCuerpo("PATCH", cambios));
+
+export const corregirDocumento = (id: string, documentoId: string, cambios: CambiosDocumento) =>
+  json<Documento>(rutaDocumento(id, documentoId), conCuerpo("PATCH", cambios));
+
+export function reemplazarDocumento(id: string, documentoId: string, archivo: File): Promise<Documento> {
+  const formulario = new FormData();
+  formulario.append("archivo", archivo);
+  return json<Documento>(rutaDocumento(id, documentoId), { method: "PUT", body: formulario });
+}
+
+export const retirarDocumento = (id: string, documentoId: string) =>
+  json<Documento>(rutaDocumento(id, documentoId), { method: "DELETE" });
+
+export const reintentarTrabajo = (id: string, trabajoId: string) =>
+  json<{ trabajo_id: string; estado: string }>(`${ruta(id)}/trabajos/${encodeURIComponent(trabajoId)}/reintentar`, {
+    method: "POST",
+  });
+
+export const reextraerDocumento = (id: string, documentoId: string) =>
+  json<Documento>(`${rutaDocumento(id, documentoId)}/reextraer`, { method: "POST" });
 
 const etiquetasAvance = new Map<string, { etag: string; avance: Avance }>();
 

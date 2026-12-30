@@ -5,13 +5,13 @@ mientras un trabajo se procesa. El almacén no se llama `...Repositorio` porque 
 propietarios (`@acceso_global`, §3.4) y los filtra por ellos solo cuando el llamador lo pide.
 """
 
-import random
 import time
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import Index, Integer, Select, String, Uuid, column, delete, select, table, update
+from sqlalchemy import Index, Integer, Select, String, Uuid, column, delete, exists, or_, select, table, update
 from sqlalchemy.dialects import mysql
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
@@ -19,22 +19,25 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 from secopilot.dominio.bloques import ResultadoLectura
 from secopilot.dominio.cuentas import OwnerId
 from secopilot.dominio.cumplimiento import OrigenResultado, ResultadoValoracion, valoracion_fallida
-from secopilot.dominio.documentos import ResultadoClasificacion
+from secopilot.dominio.documentos import DocumentoEnProceso, DocumentoRetirado, ResultadoClasificacion
 from secopilot.dominio.fragmentos import ResultadoIndexacion
-from secopilot.dominio.licitaciones import EstadoLicitacion
-from secopilot.dominio.requisitos import ExtraccionOmitida, ResultadoExtraccion
+from secopilot.dominio.licitaciones import EstadoLicitacion, LicitacionPublicada
+from secopilot.dominio.requisitos import EtapaOmitida, ExtraccionOmitida, ResultadoExtraccion
 from secopilot.dominio.resultados import ResultadoDeDocumento, ResultadoEtapa
 from secopilot.dominio.revision import ResultadoValidacion, estado_tras_validacion
 from secopilot.dominio.trabajos import (
     ETAPAS_DE_BORRADOR,
+    ETAPAS_DE_DOCUMENTO,
     Ambito,
     Cierre,
+    DocumentoSinTrabajo,
     EstadoTrabajo,
     Etapa,
     NuevoTrabajo,
     TipoPropietario,
     Trabajo,
     crear_trabajo,
+    escribe_en_borrador,
     hora_utc_sin_zona,
 )
 from secopilot.dominio.zip import ResultadoExpansion
@@ -46,8 +49,14 @@ from secopilot.persistencia.documentos import (
     escribir_codigos_aviso,
     escribir_expansion,
 )
+from secopilot.persistencia.interbloqueos import (
+    INTENTOS_INTERBLOQUEO as INTENTOS_INTERBLOQUEO,  # lo comprueban las pruebas
+)
+from secopilot.persistencia.interbloqueos import (
+    repetir_si_hay_interbloqueo,
+)
 from secopilot.persistencia.licitaciones import bloquear_licitacion, subir_version_cambios
-from secopilot.persistencia.requisitos import escribir_extraccion, escribir_validacion
+from secopilot.persistencia.requisitos import RequisitoFila, escribir_extraccion, escribir_validacion
 from secopilot.persistencia.resultados import escribir_valoracion
 
 # Solo las columnas que `cerrar` consulta; `documentos.py` importa de este módulo, así que no se puede importar su modelo.
@@ -56,28 +65,20 @@ _DOCUMENTOS = table(
     column("id", Uuid(native_uuid=True)),
     column("tipo_propietario", String(20)),
     column("owner_id", Uuid(native_uuid=True)),
+    column("licitacion_id", Uuid(native_uuid=True)),
+    column("retirado_en", HORA),
+    column("revision", Integer),
+)
+
+_LICITACIONES = table(
+    "licitaciones",
+    column("id", Uuid(native_uuid=True)),
+    column("owner_id", Uuid(native_uuid=True)),
+    column("estado", String(20)),
+    column("version_extraccion", Integer),
 )
 
 Reloj = Callable[[], datetime]
-
-ER_LOCK_DEADLOCK = 1213  # InnoDB abortó la transacción por interbloqueo y pide repetirla
-INTENTOS_INTERBLOQUEO = 3  # transacciones de `reclamar` o de `cerrar` como mucho, la primera incluida
-ESPERA_INTERBLOQUEO_S = 0.05  # base de la espera entre intentos; crece con cada uno y lleva algo de azar
-
-
-def es_interbloqueo(error: BaseException) -> bool:
-    """El error es, o viene de, el 1213 de MariaDB (`Deadlock found when trying to get lock; try restarting...`).
-
-    Dentro de un punto de salvaguarda llega envuelto: el aborto ya lo borró y deshacerlo falla con otro código.
-    """
-    actual: BaseException | None = error
-    while actual is not None:
-        if isinstance(actual, DBAPIError):
-            argumentos: tuple[object, ...] = getattr(actual.orig, "args", ())
-            if argumentos and argumentos[0] == ER_LOCK_DEADLOCK:
-                return True
-        actual = actual.__context__
-    return False
 
 
 class TrabajoFila(Base):
@@ -108,6 +109,14 @@ class TrabajoFila(Base):
     traceparent: Mapped[str | None] = mapped_column(String(64))
     creado_en: Mapped[datetime] = mapped_column(HORA)
     actualizado_en: Mapped[datetime] = mapped_column(HORA)
+    revision_unidad: Mapped[int] = mapped_column(Integer, server_default="1")
+
+
+# `dominio.trabajos.escribe_en_borrador` como condición SQL.
+_ESCRIBE_EN_BORRADOR = or_(
+    TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_BORRADOR]),
+    (TrabajoFila.etapa == Etapa.lectura.value) & (TrabajoFila.revision_unidad > 1),
+)
 
 
 def a_trabajo(fila: TrabajoFila) -> Trabajo:
@@ -130,6 +139,7 @@ def a_trabajo(fila: TrabajoFila) -> Trabajo:
         traceparent=fila.traceparent,
         creado_en=fila.creado_en,
         actualizado_en=fila.actualizado_en,
+        revision_unidad=fila.revision_unidad,
     )
 
 
@@ -153,6 +163,7 @@ def a_fila_trabajo(trabajo: Trabajo) -> TrabajoFila:
         traceparent=trabajo.traceparent,
         creado_en=trabajo.creado_en,
         actualizado_en=trabajo.actualizado_en,
+        revision_unidad=trabajo.revision_unidad,
     )
 
 
@@ -248,15 +259,7 @@ class AlmacenTrabajosSql:
         return self._repetir_si_hay_interbloqueo(lambda: self._reclamar_una_vez(etapas), OperationalError)
 
     def _repetir_si_hay_interbloqueo[T](self, transaccion: Callable[[], T], errores: type[DBAPIError]) -> T:
-        intento = 1
-        while True:
-            try:
-                return transaccion()
-            except errores as error:
-                if not es_interbloqueo(error) or intento >= INTENTOS_INTERBLOQUEO:
-                    raise
-            self._esperar(ESPERA_INTERBLOQUEO_S * intento * (1 + random.random()))  # noqa: S311 (no es criptografía)
-            intento += 1
+        return repetir_si_hay_interbloqueo(transaccion, errores, self._esperar)
 
     def _reclamar_una_vez(self, etapas: Collection[Etapa]) -> Trabajo | None:
         consulta = (
@@ -281,6 +284,152 @@ class AlmacenTrabajosSql:
             sesion.flush()
             return a_trabajo(fila)
 
+    def reabrir(self, trabajo_id: UUID, *, ambito_id: UUID, documento_id: UUID, owner_id: OwnerId) -> Trabajo | None:
+        """Devuelve a `pendiente`, sin intentos ni causa, un trabajo `fallido` de la licitación; `None` si no lo está.
+
+        En una transacción que bloquea licitación, documento y trabajo, en ese orden, y anota el cambio.
+        `LicitacionPublicada` si no es un borrador; `DocumentoRetirado` si `documento_id` lo está.
+        """
+
+        def transaccion() -> Trabajo | None:
+            with self._fabrica.begin() as sesion:
+                if bloquear_licitacion(sesion, ambito_id, owner_id=owner_id) is not EstadoLicitacion.borrador:
+                    raise LicitacionPublicada(ambito_id)
+                documento = sesion.execute(
+                    select(_DOCUMENTOS.c.retirado_en, _DOCUMENTOS.c.revision)
+                    .where(_DOCUMENTOS.c.id == documento_id, _DOCUMENTOS.c.owner_id == owner_id)
+                    .with_for_update()
+                ).first()
+                if documento is not None and documento.retirado_en is not None:
+                    raise DocumentoRetirado(documento_id)
+                fila = sesion.execute(
+                    select(TrabajoFila)
+                    .where(
+                        TrabajoFila.id == trabajo_id,
+                        TrabajoFila.ambito == Ambito.licitacion.value,
+                        TrabajoFila.ambito_id == ambito_id,
+                        TrabajoFila.tipo_propietario == TipoPropietario.administracion.value,
+                        TrabajoFila.owner_id == owner_id,
+                        TrabajoFila.estado == EstadoTrabajo.fallido.value,
+                    )
+                    .with_for_update()
+                ).scalar_one_or_none()
+                revision = documento.revision if documento is not None else 1
+                if fila is not None and fila.etapa == Etapa.validacion.value:
+                    propuesta = sesion.execute(
+                        select(RequisitoFila.revision_extraccion)
+                        .where(RequisitoFila.id == fila.unidad_id, RequisitoFila.owner_id == owner_id)
+                        .with_for_update()
+                    ).scalar_one_or_none()
+                    revision = propuesta if propuesta is not None else revision
+                # El de una revisión anterior ya no se reintenta.
+                if fila is None or fila.revision_unidad < revision:
+                    return None
+                fila.estado = EstadoTrabajo.pendiente.value
+                fila.intentos = 0
+                fila.token_reclamo = None
+                fila.latido = None
+                fila.causa_fallo = None
+                fila.actualizado_en = self._ahora()
+                sesion.flush()
+                subir_version_cambios(sesion, ambito_id)
+                return a_trabajo(fila)
+
+        return self._repetir_si_hay_interbloqueo(transaccion, OperationalError)
+
+    def reextraer(self, nuevo: NuevoTrabajo) -> int:
+        """Sube la revisión del documento y encola `nuevo` (su `lectura`) con ella; da la revisión.
+
+        En una transacción que bloquea licitación, documento y trabajos, en ese orden, y anota el cambio: dos
+        peticiones a la vez no suben dos revisiones, y si el encolado falla no queda nada.
+        """
+        licitacion_id, documento_id, owner_id = nuevo.ambito_id, nuevo.unidad_id, OwnerId(nuevo.owner_id)
+
+        def transaccion() -> int:
+            with self._fabrica.begin() as sesion:
+                if bloquear_licitacion(sesion, licitacion_id, owner_id=owner_id) is not EstadoLicitacion.borrador:
+                    raise LicitacionPublicada(licitacion_id)
+                propio = (_DOCUMENTOS.c.id == documento_id, _DOCUMENTOS.c.owner_id == owner_id)
+                documento = sesion.execute(
+                    select(_DOCUMENTOS.c.retirado_en, _DOCUMENTOS.c.revision).where(*propio).with_for_update()
+                ).one()
+                if documento.retirado_en is not None:
+                    raise DocumentoRetirado(documento_id)
+                sin_terminar = sesion.execute(
+                    select(TrabajoFila.id)
+                    .where(
+                        TrabajoFila.ambito == Ambito.licitacion.value,
+                        TrabajoFila.ambito_id == licitacion_id,
+                        TrabajoFila.unidad_id == documento_id,
+                        TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_DOCUMENTO]),
+                        TrabajoFila.estado.in_([EstadoTrabajo.pendiente.value, EstadoTrabajo.en_curso.value]),
+                    )
+                    .with_for_update()
+                ).first()
+                if sin_terminar is not None:
+                    raise DocumentoEnProceso(documento_id)
+                revision = int(documento.revision) + 1
+                sesion.execute(update(_DOCUMENTOS).where(*propio).values(revision=revision))
+                insertar_trabajo(sesion, replace(nuevo, revision_unidad=revision), self._ahora())
+                subir_version_cambios(sesion, licitacion_id)
+                return revision
+
+        return self._repetir_si_hay_interbloqueo(transaccion, OperationalError)
+
+    def borradores(self) -> list[tuple[UUID, OwnerId]]:
+        """Cada licitación en borrador con su propietario, de todos: solo para la reconciliación (`@acceso_global`)."""
+        consulta = select(_LICITACIONES.c.id, _LICITACIONES.c.owner_id).where(
+            _LICITACIONES.c.estado == EstadoLicitacion.borrador.value
+        )
+        with self._fabrica() as sesion:
+            return [(fila.id, OwnerId(fila.owner_id)) for fila in sesion.execute(consulta)]
+
+    def documentos_sin_trabajo(self) -> list[DocumentoSinTrabajo]:
+        """Los documentos sin retirar sin ningún trabajo, de todos los propietarios (`@acceso_global`).
+
+        En una licitación, que debe ser un borrador, se miran los trabajos de su versión vigente y de la revisión actual
+        del documento.
+        """
+        documento = _DOCUMENTOS.c
+        de_licitacion = (
+            select(
+                documento.tipo_propietario,
+                documento.owner_id,
+                documento.licitacion_id,
+                documento.id,
+                documento.revision,
+            )
+            .join(_LICITACIONES, _LICITACIONES.c.id == documento.licitacion_id)
+            .where(
+                documento.retirado_en.is_(None),
+                _LICITACIONES.c.estado == EstadoLicitacion.borrador.value,
+                ~exists().where(
+                    TrabajoFila.unidad_id == documento.id,
+                    TrabajoFila.ambito == Ambito.licitacion.value,
+                    TrabajoFila.ambito_id == documento.licitacion_id,
+                    TrabajoFila.version_ambito == _LICITACIONES.c.version_extraccion,
+                    TrabajoFila.revision_unidad == documento.revision,
+                ),
+            )
+        )
+        de_repositorio = select(
+            documento.tipo_propietario, documento.owner_id, documento.owner_id, documento.id, documento.revision
+        ).where(
+            documento.retirado_en.is_(None),
+            documento.licitacion_id.is_(None),
+            ~exists().where(
+                TrabajoFila.unidad_id == documento.id,
+                TrabajoFila.ambito == Ambito.repositorio.value,
+                TrabajoFila.ambito_id == documento.owner_id,
+            ),
+        )
+        with self._fabrica() as sesion:
+            return [
+                DocumentoSinTrabajo(TipoPropietario(tipo), owner_id, ambito_id, documento_id, revision)
+                for consulta in (de_licitacion, de_repositorio)
+                for tipo, owner_id, ambito_id, documento_id, revision in sesion.execute(consulta)
+            ]
+
     def cerrar(
         self,
         trabajo_id: UUID,
@@ -293,16 +442,17 @@ class AlmacenTrabajosSql:
         """Cierra el trabajo, escribe su resultado y encola los siguientes en la misma transacción, si el token es suyo.
 
         `perdido` si el trabajo se reencoló mientras tanto: no se escribe nada, tampoco el resultado. `descartado` si es
-        una `clasificacion`, una `extraccion`, una `validacion` o la expansión de un ZIP de una licitación ya publicada: queda `hecho` sin
-        escribir en ella. Como `reclamar`, repite la transacción entera si InnoDB la aborta por interbloqueo.
+        una `clasificacion`, una `extraccion`, una `validacion`, una relectura o la expansión de un ZIP de una
+        licitación ya publicada: queda `hecho` sin escribir en ella. Como `reclamar`, repite la transacción entera si InnoDB la aborta por interbloqueo.
         """
         ahora = self._ahora()
         licitacion_id = None
         if isinstance(resultado, ResultadoExpansion):
             if resultado.tipo_propietario is TipoPropietario.administracion:  # su ámbito es la licitación
                 licitacion_id = resultado.ambito_id
-        elif estado is not EstadoTrabajo.pendiente and not isinstance(
-            resultado, ResultadoLectura | ResultadoIndexacion | ResultadoValoracion
+        elif estado is not EstadoTrabajo.pendiente and not (
+            isinstance(resultado, ResultadoIndexacion | ResultadoValoracion)
+            or (isinstance(resultado, ResultadoLectura) and resultado.revision == 1)  # la primera no se descarta
         ):
             licitacion_id = self._licitacion_de_requisitos(trabajo_id)
         # Solo una `clasificacion` fallida encola otra etapa, y solo con rol del usuario (`_cerrar_una_vez`).
@@ -333,9 +483,27 @@ class AlmacenTrabajosSql:
                 estado, causa, siguientes, resultado = EstadoTrabajo.hecho, None, (), None
                 licitacion_id, cierre = None, Cierre.descartado
             pendiente = resultado if estado is EstadoTrabajo.hecho else None
-            if isinstance(pendiente, ResultadoDeDocumento) and not self._documento_vigente(sesion, pendiente):
-                # El documento se retiró mientras corría la etapa: escribir violaría la FK. Se cierra sin escribir nada.
-                estado, causa, siguientes, pendiente = EstadoTrabajo.fallido, pendiente.causa_retirado, (), None
+            if isinstance(pendiente, ResultadoDeDocumento):
+                revision = self._revision_del_documento(sesion, pendiente)
+                if revision is None:
+                    # El documento se quitó mientras corría la etapa: escribir violaría la FK. Se cierra sin escribir.
+                    estado, causa, siguientes, pendiente = EstadoTrabajo.fallido, pendiente.causa_retirado, (), None
+                elif isinstance(pendiente, ResultadoExtraccion) and pendiente.revision < revision:
+                    # La extracción de una revisión anterior llegó después de la reextracción: se omite.
+                    siguientes, pendiente = (
+                        (),
+                        ExtraccionOmitida(
+                            pendiente.tipo_propietario, pendiente.owner_id, pendiente.ambito_id, pendiente.documento_id
+                        ),
+                    )
+            if isinstance(pendiente, ResultadoExpansion) and self._documento_retirado(sesion, pendiente):
+                # El ZIP se retiró mientras se expandía: sus archivos no se crean.
+                siguientes, pendiente = (
+                    (),
+                    EtapaOmitida(
+                        pendiente.tipo_propietario, pendiente.owner_id, pendiente.ambito_id, pendiente.documento_id
+                    ),
+                )
             if (
                 estado is EstadoTrabajo.fallido
                 and siguientes
@@ -347,7 +515,20 @@ class AlmacenTrabajosSql:
                 TrabajoFila.token_reclamo == token_reclamo,
                 TrabajoFila.estado == EstadoTrabajo.en_curso.value,
             )
-            if isinstance(pendiente, ExtraccionOmitida):
+            if type(pendiente) is EtapaOmitida and not self._documento_retirado(sesion, pendiente):
+                # Se omitió por retirado y un ZIP nuevo lo recuperó mientras tanto: se ejecuta otra vez.
+                actualizado = sesion.execute(
+                    update(TrabajoFila)
+                    .where(*suyo)
+                    .values(
+                        estado=EstadoTrabajo.pendiente.value,
+                        intentos=0,
+                        token_reclamo=None,
+                        latido=None,
+                        actualizado_en=ahora,
+                    )
+                )
+            elif isinstance(pendiente, EtapaOmitida):
                 # Sin fila, se puede volver a encolar con la misma huella si el documento recupera la vigencia.
                 actualizado = sesion.execute(delete(TrabajoFila).where(*suyo))
             else:
@@ -371,6 +552,7 @@ class AlmacenTrabajosSql:
                     owner_id=pendiente.owner_id,
                     estado=pendiente.estado,
                     motivo=pendiente.motivo,
+                    revision=pendiente.revision,
                 )
             elif isinstance(pendiente, ResultadoValoracion):
                 escribir_valoracion(sesion, pendiente)
@@ -379,7 +561,7 @@ class AlmacenTrabajosSql:
             elif isinstance(pendiente, ResultadoExpansion):
                 omitidos = escribir_expansion(sesion, pendiente)
                 siguientes = [n for n in siguientes if n.unidad_id not in omitidos]
-            elif pendiente is not None and not isinstance(pendiente, ExtraccionOmitida):
+            elif pendiente is not None and not isinstance(pendiente, EtapaOmitida):
                 escribir_resultado(sesion, pendiente)
                 if isinstance(pendiente, ResultadoLectura):
                     escribir_codigos_aviso(sesion, pendiente)
@@ -399,7 +581,7 @@ class AlmacenTrabajosSql:
         consulta = select(TrabajoFila.ambito_id).where(
             TrabajoFila.id == trabajo_id,
             TrabajoFila.ambito == Ambito.licitacion.value,
-            TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_BORRADOR]),
+            _ESCRIBE_EN_BORRADOR,
         )
         with self._fabrica() as sesion:
             return sesion.execute(consulta).scalar_one_or_none()
@@ -420,7 +602,14 @@ class AlmacenTrabajosSql:
         """
         if fila.etapa == Etapa.validacion.value:
             estado, motivo = estado_tras_validacion(None)
-            escribir_validacion(sesion, fila.unidad_id, owner_id=fila.owner_id, estado=estado, motivo=motivo)
+            escribir_validacion(
+                sesion,
+                fila.unidad_id,
+                owner_id=fila.owner_id,
+                estado=estado,
+                motivo=motivo,
+                revision=fila.revision_unidad,
+            )
         elif fila.etapa == Etapa.valoracion.value:
             escribir_valoracion(
                 sesion,
@@ -436,10 +625,22 @@ class AlmacenTrabajosSql:
             )
 
     @staticmethod
-    def _documento_vigente(sesion: Session, resultado: ResultadoDeDocumento) -> bool:
-        """El documento sigue en `documentos` con ese propietario; la fila queda bloqueada hasta el commit."""
+    def _documento_retirado(sesion: Session, resultado: ResultadoDeDocumento) -> bool:
+        retirado_en = sesion.execute(
+            select(_DOCUMENTOS.c.retirado_en)
+            .where(_DOCUMENTOS.c.id == resultado.documento_id, _DOCUMENTOS.c.owner_id == resultado.owner_id)
+            .with_for_update()
+        ).scalar_one_or_none()
+        return retirado_en is not None
+
+    @staticmethod
+    def _revision_del_documento(sesion: Session, resultado: ResultadoDeDocumento) -> int | None:
+        """La revisión del documento, o `None` si ya no está en `documentos` con ese propietario.
+
+        La fila queda bloqueada hasta el commit.
+        """
         fila = sesion.execute(
-            select(_DOCUMENTOS.c.id)
+            select(_DOCUMENTOS.c.revision)
             .where(
                 _DOCUMENTOS.c.id == resultado.documento_id,
                 _DOCUMENTOS.c.tipo_propietario == resultado.tipo_propietario.value,
@@ -447,7 +648,7 @@ class AlmacenTrabajosSql:
             )
             .with_for_update()
         ).first()
-        return fila is not None
+        return int(fila[0]) if fila is not None else None
 
     def latir(self, tokens: Collection[UUID]) -> int:
         """Actualiza el latido de los trabajos `en_curso` con esos tokens."""
@@ -486,7 +687,7 @@ class AlmacenTrabajosSql:
                 TrabajoFila.latido < limite,
                 TrabajoFila.intentos >= intentos_max,
                 TrabajoFila.ambito == Ambito.licitacion.value,
-                TrabajoFila.etapa.in_([e.value for e in ETAPAS_DE_BORRADOR]),
+                _ESCRIBE_EN_BORRADOR,
             )
             .distinct()
         )
@@ -502,9 +703,8 @@ class AlmacenTrabajosSql:
                 fila.token_reclamo = None
                 fila.latido = None
                 fila.actualizado_en = ahora
-                publicada = (
-                    fila.etapa in ETAPAS_DE_BORRADOR and estados.get(fila.ambito_id) is EstadoLicitacion.publicada
-                )
+                en_borrador = escribe_en_borrador(Etapa(fila.etapa), fila.revision_unidad)
+                publicada = en_borrador and estados.get(fila.ambito_id) is EstadoLicitacion.publicada
                 if fila.intentos >= intentos_max and publicada:
                     fila.estado = EstadoTrabajo.hecho.value
                 elif fila.intentos >= intentos_max:
@@ -515,7 +715,7 @@ class AlmacenTrabajosSql:
                         for nuevo in tras_agotar(a_trabajo(fila)):
                             if con_rol_del_usuario(sesion, nuevo.unidad_id, owner_id=nuevo.owner_id):
                                 insertar_trabajo(sesion, nuevo, self._ahora())
-                    if fila.etapa in ETAPAS_DE_BORRADOR and estados.get(fila.ambito_id) is not None:
+                    if en_borrador and estados.get(fila.ambito_id) is not None:
                         subir_version_cambios(sesion, fila.ambito_id)
                 else:
                     fila.estado = EstadoTrabajo.pendiente.value
