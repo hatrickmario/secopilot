@@ -4,11 +4,18 @@ Objetivo: cualquier proceso del dataset entra completo en el borrador: ZIP, todo
 proyecto y definitivo, adendas cargadas al crear y la ficha completa de SECOP II (`S2-plan.md`).
 Fechas: 19 a 26 de diciembre; close (S2-12, EBI-104) previsto el 26-dic y sin fecha nueva.
 Estado: run en marcha desde el 23-dic (planning fusionado en #122, HITL-1 de MJ).
-Actualizado: 2026-12-30, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
+Actualizado: 2026-12-31, por MJ con la sesión del run (Claude Code). Fuente de verdad: Linear y GitHub; si
 este archivo no coincide con ellos, mandan ellos y se corrige aquí.
-Próxima acción: un ingeniero revisa a mano la lectura del pliego (los HTML están en el Mac de MJ) y, si está bien, pone
-`hitl-approved` y fusiona, con commit de merge y en este orden, #170 (EBI-159) y #172 (EBI-160). Al fusionar #170, la sesión
-del run pasa #172 a `master` y repite la CI. Con las dos fusionadas acaba el run: quedan S2-11 (Fabián) y `/sprint-close 2`.
+Próxima acción: **pausa por año nuevo; se retoma el 1 de enero.** Todo está subido y no queda nada corriendo. Para retomar:
+1. Un ingeniero revisa a mano la lectura del pliego de #170 (EBI-159): páginas 4, 12, 14 a 17, 19, 25, 29, 32, 35, 44 y 49. El
+   HTML está en el Mac de MJ, en `evaluacion-2026-12-30-ebi-159-lectura-corregida/`. Si está bien, pone `hitl-approved` y lo
+   fusiona con commit de merge (`36f93f1`).
+2. La sesión del run pasa #172 (EBI-160, `0a89fd4`) a `master` y repite la CI.
+3. Un ingeniero revisa #172, empezando por las páginas 19, 26, 37 y 43 (`evaluacion-2026-12-30-ebi-160-lectura-f2eca0a/`), pone
+   `hitl-approved` y lo fusiona igual.
+4. Acaba el run: quedan S2-11 (Fabián) y `/sprint-close 2`.
+
+No queda ninguna autorización abierta para lanzar evaluaciones con el modelo.
 
 ## Historias
 
@@ -41,7 +48,7 @@ solo para EBI-145, EBI-135 y S2-05 (P7, `S2-plan.md` §4.11).
 | 2 | 3 | S2-09 · EBI-101 · Detalle de la licitación | `detalle-licitacion` | 8 | merged | [#166](https://github.com/hatrickmario/secopilot/pull/166) | `make e2e-navegador`: 4 de 4 en el Mac de MJ (30-dic) |
 | 3 | 1 | S2-10 · EBI-102 · Harness: precedencia y OCR | `harness-precedencia` | 5 | merged | [#165](https://github.com/hatrickmario/secopilot/pull/165) | `make eval CONJUNTO=dev` espera a S2-11 |
 | 4 | 1 | EBI-159 · Texto con fondo y texto superpuesto | `fondos-y-texto-superpuesto` | 5 | awaiting-human | [#170](https://github.com/hatrickmario/secopilot/pull/170) | Gate 1 y Gate 2 en verde. Evaluación local hecha (30-dic): 98,4 % de citas verificadas y sin pérdida de texto. Falta la revisión a mano y `hitl-approved` |
-| 4 | 2 | EBI-160 · Encabezados y filas entre páginas | `encabezados-entre-paginas` | 5 | awaiting-human | [#172](https://github.com/hatrickmario/secopilot/pull/172) | Gate 1 y Gate 2 en verde. Evaluación local hecha (30-dic): 99,7 % de citas verificadas. Duda abierta: la p. 38 pasa de 9 requisitos a 0. Falta la revisión a mano y `hitl-approved` |
+| 4 | 2 | EBI-160 · Encabezados y filas entre páginas | `encabezados-entre-paginas` | 5 | awaiting-human | [#172](https://github.com/hatrickmario/secopilot/pull/172) | Gate 1 y Gate 2 en verde. Evaluación local hecha (30-dic): 99,7 % de citas verificadas. La p. 38 dio 0 requisitos una vez y 11 al repetir: es el modelo. Falta la revisión a mano y `hitl-approved` |
 
 Fuera del run:
 
@@ -78,6 +85,7 @@ Las del planning están en `S2-plan.md` §3 (P0 a P18, Fabián, 19-dic).
 - 30-dic, MJ: autoriza `S1-06-extraccion` en su Mac para EBI-159, una vez.
 - 30-dic, MJ: autoriza repetir `S1-06-extraccion` para EBI-159 con el lector corregido, y avanzar todo lo posible para cerrar el
   sprint hoy. Con esa autorización se lanzó también la corrida de EBI-160.
+- 31-dic, MJ: autoriza repetir una vez `S1-06-extraccion` para EBI-160 (hecha) y pausa el sprint hasta el 1 de enero.
 
 ## Pendiente de decidir
 
